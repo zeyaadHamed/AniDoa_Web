@@ -82,6 +82,30 @@ describe("provider catalog parsing", () => {
     );
     assert.equal(series.episodeCount, 45);
   });
+  it("retries the same episode path on configured WIT mirrors after a 403", async () => {
+    const calls = [];
+    const player = await fetchProviderEpisode(
+      "witanime",
+      "https://witanime.net/anime/episode-1/",
+      async (url) => {
+        calls.push(url);
+        if (url.includes("witanime.net")) return new Response("blocked", { status: 403 });
+        if (url.includes("witanime.site")) {
+          return new Response(
+            '<iframe src="https://videa.hu/player?v=AbCdEf1234567890"></iframe>',
+            { status: 200 }
+          );
+        }
+        return new Response("not found", { status: 404 });
+      }
+    );
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0], "https://witanime.net/anime/episode-1/");
+    assert.equal(calls[1], "https://witanime.site/anime/episode-1/");
+    assert.equal(player.playerType, "videa");
+    assert.equal(player.episodeUrl, "https://witanime.site/anime/episode-1/");
+  });
+
   it("recognizes Videa iframe embeds and extracts the 16-character video id", async () => {
     const html = '<iframe src="//videa.hu/player?v=AbCdEf1234567890"></iframe>';
     const player = await fetchProviderEpisode("witanime", "https://witanime.net/anime/episode-1/", async () =>
