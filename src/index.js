@@ -27,9 +27,9 @@
 
 import { getEnglishSubtitles, parseSRT, parseVTT, NoSubtitlesError, fetchWithTimeout } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
-import { searchProviderCatalog, fetchProviderSeries, fetchAllProviderLatest } from "./catalog.js";
+import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest } from "./catalog.js";
 import { translateSubtitles, getActiveModel } from "./translator.js";
-import { renderHome, renderWatchPage, renderErrorPage, logoSVG } from "./ui.js";
+import { renderHome, renderWatchPage, renderExternalWatchPage, renderErrorPage, logoSVG } from "./ui.js";
 import {
   withSecurityHeaders,
   extractPlaylistId,
@@ -476,7 +476,7 @@ async function handleGetSubtitles(request, env, url) {
       subtitles: cached.subtitles,
     });
   }
-  let english;
+  if (videoId.startsWith("DM_")) {\n    return errorResponse("لا توجد ترجمة نصية قابلة للسحب تلقائياً من هذا المشغل. ارفع ملف SRT أو VTT لترجمته.", 404, { code: "NO_SUBTITLES", manual: true });\n  }\n  let english;
   try {
     english = await getEnglishSubtitles(videoId, env);
   } catch (e) {
@@ -607,6 +607,69 @@ async function handleTranslateManual(request, env) {
   }
 }
 
+async function stableSourceId(prefix, value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(value)));
+  const hex = Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return prefix + hex.slice(0, 24);
+}
+
+async function handleImportProviderSeries(request, env) {
+  const parsed = await readJsonBody(request, MAX_ADMIN_REQUEST_BYTES);
+  if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
+  const body = parsed.value || {};
+  const admin = requireAdmin(request, env, body.adminSecret);
+  if (!admin.ok) return errorResponse(admin.error, 401);
+  const providerId = typeof body.providerId === "string" ? body.providerId : "";
+  const sourceUrl = typeof body.url === "string" ? body.url : "";
+  try {
+    const found = await fetchProviderSeries(providerId, sourceUrl);
+    if (!found.episodes.length) return errorResponse("لم أجد حلقات قابلة للاستيراد في صفحة المسلسل.", 422);
+    const playlistId = await stableSourceId("SRC_", providerId + ":" + found.sourceUrl);
+    const episodes = await Promise.all(found.episodes.map(async (episode) => ({
+      videoId: await stableSourceId("DM_", providerId + ":" + episode.url),
+      title: episode.title,
+      thumbnail: "",
+      position: episode.position,
+      publishedAt: "",
+      providerId,
+      sourceUrl: episode.url,
+      sourceType: "provider",
+    })));
+    const series = {
+      playlistId,
+      providerId,
+      sourceType: "provider",
+      title: found.title,
+      thumbnail: found.thumbnail,
+      episodes,
+      fetchedAt: new Date().toISOString(),
+      truncated: found.episodeCount >= 500,
+      totalFetched: episodes.length,
+      totalAvailable: found.episodeCount,
+    };
+    await kvPutJson(env, "playlist:" + playlistId, series);
+    const index = await listSeriesIndex(env);
+    const existingAt = index.findIndex((item) => item.playlistId === playlistId);
+    const entry = {
+      playlistId,
+      providerId,
+      sourceType: "provider",
+      title: series.title,
+      thumbnail: series.thumbnail,
+      episodeCount: episodes.length,
+      truncated: series.truncated,
+      addedAt: existingAt >= 0 ? index[existingAt].addedAt : new Date().toISOString(),
+    };
+    if (existingAt >= 0) index[existingAt] = entry;
+    else index.unshift(entry);
+    await saveSeriesIndex(env, index);
+    return jsonResponse({ ok: true, message: "تمت إضافة المسلسل إلى مكتبة AniDoa.", series: entry });
+  } catch (error) {
+    console.error("[AniDoa] Provider import failed:", error && error.message);
+    return errorResponse(error && error.message ? error.message : "فشل استيراد المسلسل.", 502);
+  }
+}
+
 async function refreshProviderHealth(env) {
   const health = await checkProviderMirrors();
   await kvPutJson(env, "providers:health", health);
@@ -671,6 +734,14 @@ async function handleWatch(env, url) {
     }
   } else {
     episode = episodes[0];
+  }
+  if (series.sourceType === "provider" || episode.sourceType === "provider") {
+    try {
+      const player = await fetchProviderEpisode(series.providerId || episode.providerId, episode.sourceUrl);
+      return htmlResponse(renderExternalWatchPage(series, episode, episodes, player));
+    } catch (error) {
+      return htmlResponse(renderErrorPage("تعذر تشغيل الحلقة داخل AniDoa", (error && error.message ? error.message : "المشغل غير مدعوم.") + " يمكنك فتح الحلقة من المصدر الأصلي: " + episode.sourceUrl), 502);
+    }
   }
   return htmlResponse(renderWatchPage(series, episode, episodes));
 }
@@ -737,6 +808,10 @@ export default {
         const providers = ["anime4up", "witanime", "animxin"];
         const results = await Promise.all(providers.map((id) => kvGetJson(env, "catalog:latest:" + id)));
         return jsonResponse({ providers: results.filter(Boolean) });
+      }
+
+      if (path === "/api/catalog/import" && method === "POST") {
+        return await handleImportProviderSeries(request, env);
       }
 
       if (path === "/api/catalog/series" && method === "GET") {
