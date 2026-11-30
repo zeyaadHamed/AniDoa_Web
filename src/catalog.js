@@ -149,3 +149,55 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
     fetchedAt: new Date().toISOString(),
   };
 }
+
+export async function fetchProviderLatest(providerId, fetchImpl = fetch) {
+  const provider = safeProvider(providerId);
+  if (!provider) throw new Error("مصدر الحلقات غير معروف.");
+  const errors = [];
+  for (const origin of provider.mirrors) {
+    try {
+      const response = await fetchImpl(origin, {
+        method: "GET",
+        redirect: "follow",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+        headers: { "Accept": "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AniDoaCatalog/1.0)" },
+      });
+      if (!response.ok) {
+        errors.push(origin + " HTTP " + response.status);
+        continue;
+      }
+      const finalUrl = response.url || origin;
+      const finalHost = new URL(finalUrl).hostname;
+      if (!provider.mirrors.some((mirror) => new URL(mirror).hostname === finalHost)) {
+        errors.push(origin + " redirected outside configured mirrors");
+        continue;
+      }
+      const html = await response.text();
+      const episodes = parseCatalogLinks(html, finalUrl, providerId, "", 1000)
+        .filter((item) => item.kind === "episode")
+        .slice(0, 30)
+        .map((item, index) => ({ ...item, position: index }));
+      return {
+        providerId,
+        providerName: provider.name,
+        checkedAt: new Date().toISOString(),
+        source: origin,
+        episodes,
+        error: episodes.length ? null : "لم يتم العثور على روابط حلقات في الصفحة الرئيسية.",
+      };
+    } catch (error) {
+      errors.push(origin + " " + (error && error.name === "TimeoutError" ? "timeout" : "unreachable"));
+    }
+  }
+  return {
+    providerId,
+    providerName: provider.name,
+    checkedAt: new Date().toISOString(),
+    episodes: [],
+    error: errors.join("; ") || "لا توجد نطاقات متاحة.",
+  };
+}
+
+export async function fetchAllProviderLatest(fetchImpl = fetch) {
+  return await Promise.all(PROVIDERS.map((provider) => fetchProviderLatest(provider.id, fetchImpl)));
+}
