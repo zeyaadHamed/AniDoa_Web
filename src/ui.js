@@ -361,16 +361,7 @@ export function renderWatchPage(series, episode, episodes) {
       : "") +
     '<div class="player-wrap"><div id="yt-player"></div>' +
     '<div class="subtitle-overlay" id="subtitleOverlay" aria-live="off"><span id="subtitleText" style="display:none"></span></div></div>' +
-    (Array.isArray(playerConfig.players) && playerConfig.players.length > 1
-      ? '<div class="controls"><div class="controls-row"><span class="controls-label">مصادر التشغيل</span>' +
-        playerConfig.players.map(function (item, playerIndex) {
-          const active = playerIndex === playerConfig.selectedPlayerIndex;
-          const href = '/watch?playlist=' + encodeURIComponent(series.playlistId) + '&episode=' + encodeURIComponent(episode.videoId) + '&player=' + playerIndex;
-          return '<a class="chip' + (active ? ' active' : '') + '" href="' + href + '">' + escapeHtml(item.label || item.playerType) + ' ' + (playerIndex + 1) + '</a>';
-        }).join('') +
-        '</div></div>'
-      : '') +
-    '<div id="subStatus' class="alert info show" style="margin-top:12px"><span class="spinner"></span> جارٍ تحميل الترجمة العربية...</div>' +
+    '<div id="subStatus" class="alert info show" style="margin-top:12px"><span class="spinner"></span> جارٍ تحميل الترجمة العربية...</div>' +
     '<div class="controls">' +
     '<div class="controls-row"><span class="controls-label">حجم الخط</span>' +
     '<button class="chip" id="fontDown" type="button">− تصغير</button>' +
