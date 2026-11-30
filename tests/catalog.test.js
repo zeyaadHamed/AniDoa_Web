@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { parseCatalogLinks, searchProviderCatalog } from "../src/catalog.js";
+import { parseCatalogLinks, searchProviderCatalog, fetchProviderSeries } from "../src/catalog.js";
 
 describe("provider catalog parsing", () => {
   it("extracts same-site matching series and episode links", () => {
