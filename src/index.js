@@ -27,7 +27,7 @@
 
 import { getEnglishSubtitles, parseSRT, parseVTT, NoSubtitlesError, fetchWithTimeout } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
-import { searchProviderCatalog, fetchProviderSeries } from "./catalog.js";
+import { searchProviderCatalog, fetchProviderSeries, fetchAllProviderLatest } from "./catalog.js";
 import { translateSubtitles, getActiveModel } from "./translator.js";
 import { renderHome, renderWatchPage, renderErrorPage, logoSVG } from "./ui.js";
 import {
@@ -613,6 +613,12 @@ async function refreshProviderHealth(env) {
   return health;
 }
 
+async function refreshProviderCatalog(env) {
+  const results = await fetchAllProviderLatest();
+  await Promise.all(results.map((result) => kvPutJson(env, "catalog:latest:" + result.providerId, result)));
+  return results;
+}
+
 async function handleHome(env) {
   const seriesList = await listSeriesIndex(env);
   return htmlResponse(renderHome(seriesList));
@@ -727,6 +733,12 @@ export default {
         );
       }
 
+      if (path === "/api/catalog/latest" && method === "GET") {
+        const providers = ["anime4up", "witanime", "animxin"];
+        const results = await Promise.all(providers.map((id) => kvGetJson(env, "catalog:latest:" + id)));
+        return jsonResponse({ providers: results.filter(Boolean) });
+      }
+
       if (path === "/api/catalog/series" && method === "GET") {
         const provider = url.searchParams.get("provider") || "";
         const sourceUrl = url.searchParams.get("url") || "";
@@ -801,8 +813,11 @@ export default {
     }
   },
   async scheduled(controller, env, ctx) {
-    const task = refreshProviderHealth(env).catch((error) => {
-      console.error("[AniDoa] Scheduled provider health check failed:", error && error.message);
+    const task = Promise.all([
+      refreshProviderHealth(env),
+      refreshProviderCatalog(env),
+    ]).catch((error) => {
+      console.error("[AniDoa] Scheduled provider refresh failed:", error && error.message);
     });
     if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(task);
     else await task;
