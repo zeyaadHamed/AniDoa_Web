@@ -8,12 +8,12 @@
 
 const CSP_DIRECTIVES = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://www.youtube.com https://s.ytimg.com https://geo.dailymotion.com",
+  "script-src 'self' 'unsafe-inline' https://www.youtube.com https://s.ytimg.com https://geo.dailymotion.com https://videa.hu",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
   "img-src 'self' data: https://i.ytimg.com https://yt3.ggpht.com https://*.dmcdn.net https://animxin.asia https://animexin.dev https://animexin.xyz https://animexin.vip https://anime4up.moe https://anime4up.rest https://anime4up.com https://witanime.net https://witanime.site https://witanime.rest https://witanime.xyz",
-  "frame-src https://www.youtube.com https://www.youtube-nocookie.com https://geo.dailymotion.com https://*.dailymotion.com",
-  "connect-src 'self' https://*.dailymotion.com https://*.dmcdn.net",
+  "frame-src https://www.youtube.com https://www.youtube-nocookie.com https://geo.dailymotion.com https://*.dailymotion.com https://videa.hu",
+  "connect-src 'self' https://*.dailymotion.com https://*.dmcdn.net https://videa.hu",
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'none'",
