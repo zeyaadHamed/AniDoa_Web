@@ -25,7 +25,7 @@ function safeProvider(providerId) {
   return PROVIDERS.find((provider) => provider.id === providerId);
 }
 
-export function parseCatalogLinks(html, pageUrl, providerId, query) {
+export function parseCatalogLinks(html, pageUrl, providerId, query, maxResults) {
   const provider = safeProvider(providerId);
   if (!provider || typeof html !== "string") return [];
   const page = new URL(pageUrl);
@@ -34,7 +34,7 @@ export function parseCatalogLinks(html, pageUrl, providerId, query) {
   const seen = new Set();
   const anchorPattern = /<a\b([^>]*?)href\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))([^>]*)>([\s\S]*?)<\/a>/gi;
   let match;
-  while ((match = anchorPattern.exec(html)) && results.length < MAX_RESULTS) {
+  while ((match = anchorPattern.exec(html)) && results.length < (Number.isInteger(maxResults) ? Math.min(Math.max(maxResults, 1), 1000) : MAX_RESULTS)) {
     const href = decodeEntities(match[2] || match[3] || match[4] || "").trim();
     const title = stripTags(match[6]);
     if (!href || !title || title.length < 2) continue;
