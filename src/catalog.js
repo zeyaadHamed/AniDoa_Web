@@ -231,6 +231,7 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
     const src = decodeEntities(match[1] || match[2] || match[3] || "").trim();
     let embed;
     try { embed = new URL(src, finalUrl); } catch { continue; }
+    if (embed.protocol !== "https:" || embed.username || embed.password) continue;
     let player = null;
     if (embed.hostname === "videa.hu" && embed.pathname === "/player") {
       const videaVideoId = embed.searchParams.get("v");
