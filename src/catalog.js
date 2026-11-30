@@ -109,3 +109,43 @@ export async function searchProviderCatalog(providerId, query, fetchImpl = fetch
 export function getProvider(providerId) {
   return safeProvider(providerId) || null;
 }
+
+export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fetch) {
+  const provider = safeProvider(providerId);
+  if (!provider) throw new Error("مصدر المسلسل غير معروف.");
+  let requested;
+  try { requested = new URL(seriesUrl); } catch { throw new Error("رابط صفحة المسلسل غير صالح."); }
+  if (requested.protocol !== "https:" || !provider.mirrors.some((mirror) => new URL(mirror).hostname === requested.hostname)) {
+    throw new Error("الرابط لا ينتمي إلى نطاق معروف لهذا المصدر.");
+  }
+  const response = await fetchImpl(requested.toString(), {
+    method: "GET",
+    redirect: "follow",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+    headers: { "Accept": "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AniDoaCatalog/1.0)" },
+  });
+  if (!response.ok) throw new Error("تعذر فتح صفحة المسلسل (HTTP " + response.status + ").");
+  const finalUrl = response.url || requested.toString();
+  const finalHost = new URL(finalUrl).hostname;
+  if (!provider.mirrors.some((mirror) => new URL(mirror).hostname === finalHost)) {
+    throw new Error("تم تحويل الرابط إلى نطاق خارج قائمة المصدر.");
+  }
+  const html = await response.text();
+  const titleMatch = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i) ||
+    html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i);
+  const imageMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i);
+  const episodes = parseCatalogLinks(html, finalUrl, providerId, "")
+    .filter((item) => item.kind === "episode")
+    .slice(0, 500)
+    .map((item, index) => ({ ...item, position: index }));
+  return {
+    providerId,
+    providerName: provider.name,
+    title: stripTags(titleMatch && titleMatch[1]) || provider.name,
+    thumbnail: decodeEntities(imageMatch && imageMatch[1] || ""),
+    sourceUrl: finalUrl,
+    episodes,
+    episodeCount: episodes.length,
+    fetchedAt: new Date().toISOString(),
+  };
+}
