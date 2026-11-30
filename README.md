@@ -117,6 +117,7 @@ Cloudflare Worker (src/index.js)
 | `GEMINI_API_KEY` | ✅ نعم | [Google AI Studio](https://aistudio.google.com/apikey) — أنشئ مفتاحاً مجانياً |
 | `ADMIN_SECRET` | ✅ نعم | أي كلمة سر قوية تختارها أنت (مثلاً `AniDoa-2026-Secret!`) — تحمي إضافة المسلسلات والترجمة اليدوية |
 | `SUPADATA_API_KEY` | اختياري | [supadata.ai](https://supadata.ai) — مستوى احتياطي ثالث لسحب الترجمة |
+| `VIDEA_API_KEY` | اختياري | مفتاح Videa PlayerAPI؛ التسجيل مجاني، ويجب إضافة دومين موقعك ضمن الدومينات المسموحة حتى تعمل مزامنة الترجمة. بدون المفتاح يعمل تضمين الفيديو لكن لا تعمل طبقة الترجمة المتزامنة. |
 
 **متغير عادي** (بدون Encrypt):
 
