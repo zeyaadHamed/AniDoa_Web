@@ -251,7 +251,7 @@ export function renderHome(seriesList) {
     '<div class="section-kicker">YOUR LIBRARY</div><h1 id="library">مكتبة العوالم</h1>' +
     '<p class="subtitle">ابحث في مسلسلاتك المحفوظة وتابع المشاهدة من حيث توقفت.</p>' +
     '<div class="searchbar"><input id="searchInput" type="search" placeholder="ابحث عن مسلسل..." aria-label="بحث"></div>' +
-    '<div class="source-strip"><span class="source-strip-label">المصادر</span><span class="source-chip active">YouTube <small>متصل حالياً</small></span><span class="source-chip">Anime4Up <small>يتطلب ربطاً</small></span><span class="source-chip">WIT <small>يتطلب ربطاً</small></span><span class="source-chip">Animxin <small>يتطلب ربطاً</small></span></div>' +
+    '<div class="source-strip"><span class="source-strip-label">حالة نطاقات المصادر</span><span class="source-chip" id="provider-anime4up">Anime4Up <small>لم يُفحص بعد</small></span><span class="source-chip" id="provider-witanime">WIT <small>لم يُفحص بعد</small></span><span class="source-chip" id="provider-animxin">AnimXin <small>لم يُفحص بعد</small></span></div>' +
     '<div id="resumeBar" class="resume-bar"></div>' +
     (list.length === 0
       ? '<div class="empty"><b>لا توجد مسلسلات بعد</b>أضف أول مسلسل من النموذج بالأسفل عبر رابط قائمة تشغيل يوتيوب.</div>'
@@ -272,6 +272,8 @@ export function renderHome(seriesList) {
   const script =
     "<script>\n" +
     "var SERIES_INDEX = " + safeJsonForHtml(list) + ";\n" +
+    "fetch('/api/providers').then(function(r){return r.json()}).then(function(data){(data.providers||[]).forEach(function(p){var el=document.getElementById('provider-'+p.id);if(!el)return;var online=(p.mirrors||[]).filter(function(m){return m.status==='online'}).length;var total=(p.mirrors||[]).length;var small=el.querySelector('small');if(small)small.textContent=online+'/'+total+' نطاقات متاحة';el.classList.toggle('active',online>0)})}).catch(function(){});\\n" +
+
     "function showAlert(id, msg, kind) {\n" +
     "  var el = document.getElementById(id);\n" +
     "  el.textContent = msg;\n" +
