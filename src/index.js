@@ -642,6 +642,7 @@ async function handleImportProviderSeries(request, env) {
       playlistId,
       providerId,
       sourceType: "provider",
+      sourceUrl: found.sourceUrl,
       title: found.title,
       thumbnail: found.thumbnail,
       episodes,
@@ -683,6 +684,53 @@ async function refreshProviderCatalog(env) {
   const results = await fetchAllProviderLatest();
   await Promise.all(results.map((result) => kvPutJson(env, "catalog:latest:" + result.providerId, result)));
   return results;
+}
+
+async function refreshImportedProviderSeries(env) {
+  const index = await listSeriesIndex(env);
+  const candidates = index.filter((entry) => entry && entry.sourceType === "provider").slice(0, 5);
+  const outcomes = await Promise.all(candidates.map(async (entry) => {
+    const existing = await kvGetJson(env, "playlist:" + entry.playlistId);
+    if (!existing || !existing.sourceUrl || !existing.providerId) return { playlistId: entry.playlistId, skipped: true };
+    try {
+      const fresh = await fetchProviderSeries(existing.providerId, existing.sourceUrl);
+      if (!fresh.episodes.length) return { playlistId: entry.playlistId, skipped: true };
+      const oldByUrl = new Map((existing.episodes || []).map((episode) => [episode.sourceUrl, episode]));
+      const episodes = await Promise.all(fresh.episodes.map(async (episode) => {
+        const old = oldByUrl.get(episode.url);
+        return {
+          ...(old || {}),
+          videoId: old ? old.videoId : await stableSourceId("DM_", existing.providerId + ":" + episode.url),
+          title: episode.title,
+          thumbnail: old && old.thumbnail || "",
+          position: episode.position,
+          publishedAt: old && old.publishedAt || "",
+          providerId: existing.providerId,
+          sourceUrl: episode.url,
+          sourceType: "provider",
+        };
+      }));
+      const updated = {
+        ...existing,
+        title: fresh.title || existing.title,
+        thumbnail: fresh.thumbnail || existing.thumbnail || "",
+        episodes,
+        fetchedAt: new Date().toISOString(),
+        truncated: fresh.episodeCount >= 500,
+        totalFetched: episodes.length,
+        totalAvailable: fresh.episodeCount,
+      };
+      await kvPutJson(env, "playlist:" + entry.playlistId, updated);
+      const at = index.findIndex((item) => item.playlistId === entry.playlistId);
+      if (at >= 0) index[at] = { ...index[at], title: updated.title, thumbnail: updated.thumbnail, episodeCount: episodes.length, truncated: updated.truncated };
+      return { playlistId: entry.playlistId, episodeCount: episodes.length };
+    } catch (error) {
+      console.error("[AniDoa] Provider series refresh failed:", entry.playlistId, error && error.message);
+      return { playlistId: entry.playlistId, error: error && error.message };
+    }
+  }));
+  await saveSeriesIndex(env, index);
+  return outcomes;
 }
 
 async function handleHome(env) {
@@ -894,6 +942,7 @@ export default {
     const task = Promise.all([
       refreshProviderHealth(env),
       refreshProviderCatalog(env),
+      refreshImportedProviderSeries(env),
     ]).catch((error) => {
       console.error("[AniDoa] Scheduled provider refresh failed:", error && error.message);
     });
