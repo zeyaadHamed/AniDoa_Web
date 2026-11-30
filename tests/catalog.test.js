@@ -62,6 +62,26 @@ describe("provider catalog parsing", () => {
       /لا ينتمي/
     );
   });
+  it("retries a provider series page on configured mirrors after a 403", async () => {
+    const calls = [];
+    const series = await fetchProviderSeries(
+      "witanime",
+      "https://witanime.net/anime/example/",
+      async (url) => {
+        calls.push(url);
+        if (url.includes("witanime.net")) return new Response("blocked", { status: 403 });
+        if (url.includes("witanime.site")) {
+          return new Response('<title>Example</title><a href="/example-episode-1/">Example Episode 1</a>', { status: 200 });
+        }
+        return new Response("not found", { status: 404 });
+      }
+    );
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1], "https://witanime.site/anime/example/");
+    assert.equal(series.sourceUrl, "https://witanime.site/anime/example/");
+    assert.equal(series.episodeCount, 1);
+  });
+
   it("discovers recent episode links from a provider homepage", async () => {
     const latest = await fetchProviderLatest("animxin", async () =>
       new Response(
