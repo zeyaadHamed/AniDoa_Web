@@ -82,4 +82,13 @@ describe("provider catalog parsing", () => {
     );
     assert.equal(series.episodeCount, 45);
   });
+  it("recognizes Videa iframe embeds and extracts the 16-character video id", async () => {
+    const html = '<iframe src="//videa.hu/player?v=AbCdEf1234567890"></iframe>';
+    const player = await fetchProviderEpisode("witanime", "https://witanime.net/anime/episode-1/", async () =>
+      new Response(html, { status: 200 })
+    );
+    assert.equal(player.playerType, "videa");
+    assert.equal(player.videaVideoId, "AbCdEf1234567890");
+    assert.equal(player.embedUrl, "https://videa.hu/player?v=AbCdEf1234567890");
+  });
 });

@@ -139,4 +139,17 @@ describe("renderExternalWatchPage", () => {
     assert.ok(html.includes("/api/translate-manual"));
     assert.ok(html.includes('id="manualAdminSecret"'));
   });
+
+  it("renders a synchronized Videa player when its optional API key is configured", () => {
+    const html = renderExternalWatchPage(
+      { playlistId: "SRC_" + "a".repeat(24), title: "WIT Donghua" },
+      { videoId: "DM_" + "b".repeat(24), title: "Episode 1", sourceUrl: "https://witanime.net/episode-1/" },
+      [{ videoId: "DM_" + "b".repeat(24), title: "Episode 1", sourceUrl: "https://witanime.net/episode-1/" }],
+      { playerType: "videa", videaVideoId: "AbCdEf1234567890", embedUrl: "https://videa.hu/player?v=AbCdEf1234567890", apiKey: "test-videa-key" }
+    );
+    assert.ok(html.includes('id="videa_player_iframe"'));
+    assert.ok(html.includes("enableJsApi=1&amp;apiKey=test-videa-key"));
+    assert.ok(html.includes("videa.hu/static/api/player_api_v1.0.3.js"));
+    assert.ok(html.includes("getCurrentTime()"));
+  });
 });
