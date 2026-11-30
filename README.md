@@ -117,7 +117,7 @@ Cloudflare Worker (src/index.js)
 | `GEMINI_API_KEY` | ✅ نعم | [Google AI Studio](https://aistudio.google.com/apikey) — أنشئ مفتاحاً مجانياً |
 | `ADMIN_SECRET` | ✅ نعم | أي كلمة سر قوية تختارها أنت (مثلاً `AniDoa-2026-Secret!`) — تحمي إضافة المسلسلات والترجمة اليدوية |
 | `SUPADATA_API_KEY` | اختياري | [supadata.ai](https://supadata.ai) — مستوى احتياطي ثالث لسحب الترجمة |
-| `VIDEA_API_KEY` | اختياري | مفتاح Videa PlayerAPI؛ التسجيل مجاني، ويجب إضافة دومين موقعك ضمن الدومينات المسموحة حتى تعمل مزامنة الترجمة. بدون المفتاح يعمل تضمين الفيديو لكن لا تعمل طبقة الترجمة المتزامنة. |
+| `VIDEA_API_KEY` | اختياري | مفتاح [Videa PlayerAPI](https://videa.hu/developers)؛ التسجيل مجاني، ويجب إضافة دومين موقعك ضمن الدومينات المسموحة حتى تعمل مزامنة الترجمة. بدون المفتاح يعمل تضمين الفيديو لكن لا تعمل طبقة الترجمة المتزامنة. |
 
 **متغير عادي** (بدون Encrypt):
 
@@ -131,7 +131,7 @@ Cloudflare Worker (src/index.js)
 
 1. بعد ضبط الـ KV والأسرار، اضغط **Deploy** أو **Retry deployment** من صفحة الـ Worker.
 2. افتح رابط الـ Worker (مثل `https://anidoa.<subdomain>.workers.dev`).
-3. تحقق من الصحة: افتح `<رابط الـ Worker>/api/health`. الجاهزية ترجع HTTP 200 و`ok: true` و`kv: "ok"` و`configuration.rateLimiter: true`. إذا نقص Secret أو ربط Durable Object سترجع HTTP 503 و`ok: false`.
+3. تحقق من الصحة: افتح `<رابط الـ Worker>/api/health`. الجاهزية ترجع HTTP 200 و`ok: true` و`kv: "ok"` و`configuration.rateLimiter: true`. وتعرض `configuration.videaSync` هل مزامنة Videa مفعّلة. إذا نقص Secret أو ربط Durable Object سترجع HTTP 503 و`ok: false`.
 4. ابحث عن الدونغهوا من قسم المصادر، ثم اختر "إضافة للمكتبة" وأدخل كلمة سر المدير.
 5. ستُحدّث قائمة أحدث الحلقات كل ساعة بواسطة Cron بعد نشر Worker.
 6. افتح الحلقة؛ إذا كان المصدر يوفر مشغل Dailymotion مدعوماً فسيعمل داخل AniDoa. إذا لم يتوفر مسار عربي، ارفع ملف SRT/VTT لترجمته ومزامنته.
