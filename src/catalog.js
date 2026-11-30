@@ -201,3 +201,47 @@ export async function fetchProviderLatest(providerId, fetchImpl = fetch) {
 export async function fetchAllProviderLatest(fetchImpl = fetch) {
   return await Promise.all(PROVIDERS.map((provider) => fetchProviderLatest(provider.id, fetchImpl)));
 }
+
+export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = fetch) {
+  const provider = safeProvider(providerId);
+  if (!provider) throw new Error("مصدر الحلقة غير معروف.");
+  let requested;
+  try { requested = new URL(episodeUrl); } catch { throw new Error("رابط الحلقة غير صالح."); }
+  if (requested.protocol !== "https:" || !provider.mirrors.some((mirror) => new URL(mirror).hostname === requested.hostname)) {
+    throw new Error("رابط الحلقة لا ينتمي إلى نطاق معروف لهذا المصدر.");
+  }
+  const response = await fetchImpl(requested.toString(), {
+    method: "GET",
+    redirect: "follow",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+    headers: { "Accept": "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AniDoaPlayer/1.0)" },
+  });
+  if (!response.ok) throw new Error("تعذر فتح صفحة الحلقة (HTTP " + response.status + ").");
+  const finalUrl = response.url || requested.toString();
+  const finalHost = new URL(finalUrl).hostname;
+  if (!provider.mirrors.some((mirror) => new URL(mirror).hostname === finalHost)) {
+    throw new Error("تم تحويل صفحة الحلقة إلى نطاق خارج قائمة المصدر.");
+  }
+  const html = await response.text();
+  const iframePattern = /<iframe\\b[^>]*?src\\s*=\\s*(?:"([^"]+)"|'([^']+)'|([^\\s>]+))[^>]*>/gi;
+  let match;
+  while ((match = iframePattern.exec(html))) {
+    const src = decodeEntities(match[1] || match[2] || match[3] || "").trim();
+    let embed;
+    try { embed = new URL(src, finalUrl); } catch { continue; }
+    if (embed.hostname !== "geo.dailymotion.com") continue;
+    const playerMatch = embed.pathname.match(/^\\/player\\/([A-Za-z0-9_-]+)\\.html$/);
+    const dailymotionVideoId = embed.searchParams.get("video");
+    if (!playerMatch || !dailymotionVideoId || !/^[A-Za-z0-9_-]{5,40}$/.test(dailymotionVideoId)) continue;
+    return {
+      providerId,
+      providerName: provider.name,
+      episodeUrl: finalUrl,
+      playerType: "dailymotion",
+      playerId: playerMatch[1],
+      dailymotionVideoId,
+      embedUrl: embed.toString(),
+    };
+  }
+  throw new Error("لم أجد مشغلاً داخلياً مدعوماً في صفحة الحلقة. يمكنك فتحها على المصدر الأصلي.");
+}
