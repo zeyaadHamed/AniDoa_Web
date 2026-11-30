@@ -223,7 +223,7 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
     throw new Error("تم تحويل صفحة الحلقة إلى نطاق خارج قائمة المصدر.");
   }
   const html = await response.text();
-  const iframePattern = /<iframe\\b[^>]*?src\\s*=\\s*(?:"([^"]+)"|'([^']+)'|([^\\s>]+))[^>]*>/gi;
+  const iframePattern = /<iframe\b[^>]*?src\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>/gi;
   const players = [];
   const seen = new Set();
   let match;
@@ -238,7 +238,7 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
         player = { playerType: "videa", videaVideoId, embedUrl: embed.toString(), label: "Videa" };
       }
     } else if (embed.hostname === "geo.dailymotion.com") {
-      const playerMatch = embed.pathname.match(/^\\/player\\/([A-Za-z0-9_-]+)\\.html$/);
+      const playerMatch = embed.pathname.match(/^\/player\/([A-Za-z0-9_-]+)\.html$/);
       const dailymotionVideoId = embed.searchParams.get("video");
       if (playerMatch && dailymotionVideoId && /^[A-Za-z0-9_-]{5,40}$/.test(dailymotionVideoId)) {
         player = {
