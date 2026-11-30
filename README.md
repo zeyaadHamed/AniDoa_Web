@@ -134,7 +134,7 @@ Cloudflare Worker (src/index.js)
 3. تحقق من الصحة: افتح `<رابط الـ Worker>/api/health`. الجاهزية ترجع HTTP 200 و`ok: true` و`kv: "ok"` و`configuration.rateLimiter: true`. وتعرض `configuration.videaSync` هل مزامنة Videa مفعّلة. إذا نقص Secret أو ربط Durable Object سترجع HTTP 503 و`ok: false`.
 4. ابحث عن الدونغهوا من قسم المصادر، ثم اختر "إضافة للمكتبة" وأدخل كلمة سر المدير.
 5. ستُحدّث قائمة أحدث الحلقات كل ساعة بواسطة Cron بعد نشر Worker.
-6. افتح الحلقة؛ إذا كان المصدر يوفر مشغل Dailymotion مدعوماً فسيعمل داخل AniDoa. إذا لم يتوفر مسار عربي، ارفع ملف SRT/VTT لترجمته ومزامنته.
+6. افتح الحلقة؛ إذا كان المصدر يوفر مشغل Dailymotion أو Videa مدعوماً فسيعمل داخل AniDoa. إذا لم يتوفر مسار عربي، ارفع ملف SRT/VTT لترجمته ومزامنته.
 
 ---
 
