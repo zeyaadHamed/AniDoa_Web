@@ -14,6 +14,18 @@ describe("provider catalog parsing", () => {
     assert.equal(results[1].url, "https://animxin.asia/renegade-immortal-episode-169/");
   });
 
+
+  it("accepts the currently indexed Anime4Up w1 mirror after a redirect", async () => {
+    const result = await searchProviderCatalog("anime4up", "Digimon", async (url) => {
+      if (url.includes("anime4up.moe")) return new Response("blocked", { status: 403 });
+      return new Response('<a href="/anime/digimon/">Digimon</a>', {
+        status: 200,
+        headers: { "Content-Type": "text/html" },
+      });
+    });
+    assert.equal(result.results.length, 1);
+    assert.equal(result.results[0].url, "https://w1.anime4up.rest/anime/digimon/");
+  });
   it("rejects unknown providers and short searches", async () => {
     await assert.rejects(() => searchProviderCatalog("unknown", "test"), /غير معروف/);
     await assert.rejects(() => searchProviderCatalog("animxin", "a"), /حرفين/);
