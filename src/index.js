@@ -815,14 +815,15 @@ export default {
           kvStatus = "error";
         }
         const configuration = {
-          youtube: !!(env && env.YOUTUBE_API_KEY),
+          providerCatalog: true,
+          dailymotionPlayer: true,
+          youtubeLegacy: !!(env && env.YOUTUBE_API_KEY),
           gemini: !!(env && env.GEMINI_API_KEY),
           admin: !!(env && env.ADMIN_SECRET),
           rateLimiter: !!(env && env.ANIDOA_RATE_LIMITER),
         };
         const ready =
           kvStatus === "ok" &&
-          configuration.youtube &&
           configuration.gemini &&
           configuration.admin &&
           configuration.rateLimiter;
