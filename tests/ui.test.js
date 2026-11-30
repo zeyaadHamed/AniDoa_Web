@@ -32,7 +32,7 @@ describe("logoSVG", () => {
 });
 
 describe("renderHome", () => {
-  it("renders the library with logo, search and the add-series form", () => {
+  it("renders the library with source search and catalog discovery", () => {
     const html = renderHome([SAMPLE_SERIES]);
     assert.ok(html.includes("<svg"), "logo SVG missing");
     assert.ok(html.includes("ارتقِ إلى"), "cultivation hero missing");
@@ -40,8 +40,8 @@ describe("renderHome", () => {
     assert.ok(html.includes("Animxin"), "Animxin source badge missing");
     assert.ok(html.includes("Test Series"), "series title missing");
     assert.ok(html.includes('id="searchInput"'), "search input missing");
-    assert.ok(html.includes('id="addForm"'), "add-series form missing");
-    assert.ok(html.includes('id="adminSecret"'), "admin secret field missing");
+    assert.ok(html.includes('id="catalogSearch"'), "source catalog search missing");
+    assert.ok(html.includes('id="catalogProvider"'), "provider selector missing");
     assert.ok(html.includes("/watch?playlist=PL1234567890abcdef"), "watch link missing");
   });
 
