@@ -2,7 +2,7 @@
  * AniDoa — src/ui.js
  * كل واجهات المنصة: HTML + CSS + JavaScript المضمّن.
  * Mobile-First Dark Mode، RTL، خط Cairo.
- * الألوان: خلفية #0B0F19، كروت #151C2C، أساسي #10B981، ثانوي #F59E0B.
+ * الألوان: خلفية #0B0F19، كروت #151C2C، أساسي قرمزي #C83C52، ثانوي ذهبي #D7B779.
  */
 
 import { findActiveCue, cuesToSrt, sortCues } from "./cues.js";
@@ -33,7 +33,7 @@ export function logoSVG(size) {
     '<circle cx="32" cy="32" r="22" stroke="#C83C52" stroke-width="1.5" stroke-dasharray="4 5" opacity="0.55"/>' +
     '<circle cx="50" cy="14" r="3.2" fill="#D7B779"/>' +
     '<circle cx="14" cy="48" r="2.4" fill="#C83C52"/>' +
-    '<path d="M27 21.5v21c0 1.6 1.7 2.6 3.1 1.8l16.5-10.5c1.3-.8 1.3-2.7 0-3.6L30.1 19.7c-1.4-.8-3.1.2-3.1 1.8z" fill="#10B981"/>' +
+    '<path d="M27 21.5v21c0 1.6 1.7 2.6 3.1 1.8l16.5-10.5c1.3-.8 1.3-2.7 0-3.6L30.1 19.7c-1.4-.8-3.1.2-3.1 1.8z" fill="#C83C52"/>' +
     "</svg>"
   );
 }
