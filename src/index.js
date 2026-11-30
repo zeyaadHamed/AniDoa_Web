@@ -27,6 +27,7 @@
 
 import { getEnglishSubtitles, parseSRT, parseVTT, NoSubtitlesError, fetchWithTimeout } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
+import { searchProviderCatalog } from "./catalog.js";
 import { translateSubtitles, getActiveModel } from "./translator.js";
 import { renderHome, renderWatchPage, renderErrorPage, logoSVG } from "./ui.js";
 import {
@@ -726,7 +727,7 @@ export default {
         );
       }
 
-      if (path === "/api/providers" && method === "GET") {
+      if (path === "/api/catalog/search" && method === "GET") {\n        const provider = url.searchParams.get("provider") || "";\n        const query = url.searchParams.get("q") || "";\n        try {\n          const result = await searchProviderCatalog(provider, query);\n          return jsonResponse(result);\n        } catch (error) {\n          return errorResponse(error && error.message ? error.message : "تعذر البحث في المصدر.", 400);\n        }\n      }\n\n      if (path === "/api/providers" && method === "GET") {
         const health = await kvGetJson(env, "providers:health");
         return jsonResponse({ providers: publicProviderRegistry(health), checkedAt: health && health.checkedAt || null });
       }
