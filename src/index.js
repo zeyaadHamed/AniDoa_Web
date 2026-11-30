@@ -820,6 +820,7 @@ export default {
         const configuration = {
           providerCatalog: true,
           dailymotionPlayer: true,
+          videaSync: !!(env && env.VIDEA_API_KEY),
           youtubeLegacy: !!(env && env.YOUTUBE_API_KEY),
           gemini: !!(env && env.GEMINI_API_KEY),
           admin: !!(env && env.ADMIN_SECRET),
