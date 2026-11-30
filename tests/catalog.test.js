@@ -18,10 +18,12 @@ describe("provider catalog parsing", () => {
   it("accepts the currently indexed Anime4Up w1 mirror after a redirect", async () => {
     const result = await searchProviderCatalog("anime4up", "Digimon", async (url) => {
       if (url.includes("anime4up.moe")) return new Response("blocked", { status: 403 });
-      return new Response('<a href="/anime/digimon/">Digimon</a>', {
+      return {
+        ok: true,
         status: 200,
-        headers: { "Content-Type": "text/html" },
-      });
+        url: "https://w1.anime4up.rest/?s=Digimon",
+        text: async () => '<a href="/anime/digimon/">Digimon</a>',
+      };
     });
     assert.equal(result.results.length, 1);
     assert.equal(result.results[0].url, "https://w1.anime4up.rest/anime/digimon/");
