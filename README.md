@@ -60,7 +60,10 @@ Cloudflare Worker (src/index.js)
       ├── worker.js            → نقطة الدخول + Durable Object للحصص
       ├── rate-limit-core.js   → قواعد قرار حدود الترجمة
       ├── cues.js              → محرك أسطر الترجمة (بحث ثنائي + تصدير SRT)
-      ├── providers.js         → قائمة المرايا وفحص النطاقات\n      ├── catalog.js           → البحث وقراءة الحلقات واكتشاف مشغل Dailymotion\n      ├── Cloudflare Cron      → تحديث النطاقات وآخر الحلقات كل ساعة\n      ├── YouTube Data API v3  → دعم قديم اختياري فقط
+      ├── providers.js         → قائمة المرايا وفحص النطاقات
+      ├── catalog.js           → البحث وقراءة الحلقات واكتشاف مشغل Dailymotion
+      ├── Cloudflare Cron      → تحديث النطاقات وآخر الحلقات كل ساعة
+      ├── YouTube Data API v3  → دعم قديم اختياري فقط
       ├── subtitles.js         → سحب الترجمة الإنجليزية (4 مستويات Fallback)
       ├── translator.js        → ترجمة Gemini 3.5 Flash-Lite (دفعات 50 + سياق + إعادة محاولة)
       ├── Durable Object SQLite (ANIDOA_RATE_LIMITER)
@@ -128,8 +131,9 @@ Cloudflare Worker (src/index.js)
 1. بعد ضبط الـ KV والأسرار، اضغط **Deploy** أو **Retry deployment** من صفحة الـ Worker.
 2. افتح رابط الـ Worker (مثل `https://anidoa.<subdomain>.workers.dev`).
 3. تحقق من الصحة: افتح `<رابط الـ Worker>/api/health`. الجاهزية ترجع HTTP 200 و`ok: true` و`kv: "ok"` و`configuration.rateLimiter: true`. إذا نقص Secret أو ربط Durable Object سترجع HTTP 503 و`ok: false`.
-4. ابحث عن الدونغهوا من قسم المصادر، ثم اختر "إضافة للمكتبة" وأدخل كلمة سر المدير.\n5. ستُحدّث قائمة أحدث الحلقات كل ساعة بواسطة Cron بعد نشر Worker.\n6. عند مشاهدة حلقة من AnimXin، يستخدم AniDoa مشغل Dailymotion إذا كان موجوداً في صفحة الحلقة؛ ويمكنك رفع SRT/VTT لترجمته ومزامنته.
-5. افتح أي حلقة — ستُترجم أول مرة خلال دقيقة تقريباً، ثم تفتح بعدها فوراً من الذاكرة.
+4. ابحث عن الدونغهوا من قسم المصادر، ثم اختر "إضافة للمكتبة" وأدخل كلمة سر المدير.
+5. ستُحدّث قائمة أحدث الحلقات كل ساعة بواسطة Cron بعد نشر Worker.
+6. افتح الحلقة؛ إذا كان المصدر يوفر مشغل Dailymotion مدعوماً فسيعمل داخل AniDoa. إذا لم يتوفر مسار عربي، ارفع ملف SRT/VTT لترجمته ومزامنته.
 
 ---
 

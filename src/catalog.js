@@ -134,7 +134,7 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
   const titleMatch = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i) ||
     html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const imageMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i);
-  const episodes = parseCatalogLinks(html, finalUrl, providerId, "")
+  const episodes = parseCatalogLinks(html, finalUrl, providerId, "", 1000)
     .filter((item) => item.kind === "episode")
     .slice(0, 500)
     .map((item, index) => ({ ...item, position: index }));

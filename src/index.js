@@ -662,6 +662,7 @@ async function handleImportProviderSeries(request, env) {
       thumbnail: series.thumbnail,
       episodeCount: episodes.length,
       truncated: series.truncated,
+      fetchedAt: series.fetchedAt,
       addedAt: existingAt >= 0 ? index[existingAt].addedAt : new Date().toISOString(),
     };
     if (existingAt >= 0) index[existingAt] = entry;
@@ -688,7 +689,9 @@ async function refreshProviderCatalog(env) {
 
 async function refreshImportedProviderSeries(env) {
   const index = await listSeriesIndex(env);
-  const candidates = index.filter((entry) => entry && entry.sourceType === "provider").slice(0, 5);
+  const candidates = index.filter((entry) => entry && entry.sourceType === "provider")
+    .sort((a, b) => String(a.fetchedAt || a.addedAt || "").localeCompare(String(b.fetchedAt || b.addedAt || "")))
+    .slice(0, 5);
   const outcomes = await Promise.all(candidates.map(async (entry) => {
     const existing = await kvGetJson(env, "playlist:" + entry.playlistId);
     if (!existing || !existing.sourceUrl || !existing.providerId) return { playlistId: entry.playlistId, skipped: true };
@@ -722,7 +725,7 @@ async function refreshImportedProviderSeries(env) {
       };
       await kvPutJson(env, "playlist:" + entry.playlistId, updated);
       const at = index.findIndex((item) => item.playlistId === entry.playlistId);
-      if (at >= 0) index[at] = { ...index[at], title: updated.title, thumbnail: updated.thumbnail, episodeCount: episodes.length, truncated: updated.truncated };
+      if (at >= 0) index[at] = { ...index[at], title: updated.title, thumbnail: updated.thumbnail, episodeCount: episodes.length, truncated: updated.truncated, fetchedAt: updated.fetchedAt };
       return { playlistId: entry.playlistId, episodeCount: episodes.length };
     } catch (error) {
       console.error("[AniDoa] Provider series refresh failed:", entry.playlistId, error && error.message);
