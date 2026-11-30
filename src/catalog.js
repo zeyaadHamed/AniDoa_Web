@@ -210,51 +210,70 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
   if (requested.protocol !== "https:" || !provider.mirrors.some((mirror) => new URL(mirror).hostname === requested.hostname)) {
     throw new Error("رابط الحلقة لا ينتمي إلى نطاق معروف لهذا المصدر.");
   }
-  const response = await fetchImpl(requested.toString(), {
-    method: "GET",
-    redirect: "follow",
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-    headers: { "Accept": "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AniDoaPlayer/1.0)" },
-  });
-  if (!response.ok) throw new Error("تعذر فتح صفحة الحلقة (HTTP " + response.status + ").");
-  const finalUrl = response.url || requested.toString();
-  const finalHost = new URL(finalUrl).hostname;
-  if (!provider.mirrors.some((mirror) => new URL(mirror).hostname === finalHost)) {
-    throw new Error("تم تحويل صفحة الحلقة إلى نطاق خارج قائمة المصدر.");
-  }
-  const html = await response.text();
-  const iframePattern = /<iframe\b[^>]*?src\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>/gi;
-  let match;
-  while ((match = iframePattern.exec(html))) {
-    const src = decodeEntities(match[1] || match[2] || match[3] || "").trim();
-    let embed;
-    try { embed = new URL(src, finalUrl); } catch { continue; }
-    if (embed.hostname === "videa.hu" && embed.pathname === "/player") {
-      const videaVideoId = embed.searchParams.get("v");
-      if (/^[A-Za-z0-9_-]{16}$/.test(videaVideoId || "")) {
+
+  // Retry the same public episode path on configured mirrors. This is ordinary
+  // mirror failover, not a Cloudflare challenge bypass or proxy rotation.
+  const orderedMirrors = [
+    requested.origin,
+    ...provider.mirrors.filter((mirror) => new URL(mirror).hostname !== requested.hostname),
+  ];
+  const failures = [];
+  for (const origin of orderedMirrors) {
+    const candidate = new URL(requested.pathname + requested.search + requested.hash, origin);
+    try {
+      const response = await fetchImpl(candidate.toString(), {
+        method: "GET",
+        redirect: "follow",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+        headers: {
+          "Accept": "text/html,application/xhtml+xml",
+          "User-Agent": "Mozilla/5.0 (compatible; AniDoaPlayer/1.0)",
+        },
+      });
+      if (!response.ok) {
+        failures.push(origin + " HTTP " + response.status);
+        continue;
+      }
+      const finalUrl = response.url || candidate.toString();
+      const finalHost = new URL(finalUrl).hostname;
+      if (!provider.mirrors.some((mirror) => new URL(mirror).hostname === finalHost)) {
+        failures.push(origin + " redirected outside configured mirrors");
+        continue;
+      }
+      const html = await response.text();
+      const iframePattern = /<iframe\\b[^>]*?src\\s*=\\s*(?:"([^"]+)"|'([^']+)'|([^\\s>]+))[^>]*>/gi;
+      let match;
+      while ((match = iframePattern.exec(html))) {
+        const src = decodeEntities(match[1] || match[2] || match[3] || "").trim();
+        let embed;
+        try { embed = new URL(src, finalUrl); } catch { continue; }
+        if (embed.protocol !== "https:" || embed.username || embed.password) continue;
+        if (embed.hostname === "videa.hu" && embed.pathname === "/player") {
+          const videaVideoId = embed.searchParams.get("v");
+          if (/^[A-Za-z0-9_-]{16}$/.test(videaVideoId || "")) {
+            return {
+              providerId, providerName: provider.name, episodeUrl: finalUrl,
+              playerType: "videa", videaVideoId, embedUrl: embed.toString(),
+            };
+          }
+        }
+        if (embed.hostname !== "geo.dailymotion.com") continue;
+        const playerMatch = embed.pathname.match(/^\\/player\\/([A-Za-z0-9_-]+)\\.html$/);
+        const dailymotionVideoId = embed.searchParams.get("video");
+        if (!playerMatch || !dailymotionVideoId || !/^[A-Za-z0-9_-]{5,40}$/.test(dailymotionVideoId)) continue;
         return {
-          providerId,
-          providerName: provider.name,
-          episodeUrl: finalUrl,
-          playerType: "videa",
-          videaVideoId,
-          embedUrl: embed.toString(),
+          providerId, providerName: provider.name, episodeUrl: finalUrl,
+          playerType: "dailymotion", playerId: playerMatch[1],
+          dailymotionVideoId, embedUrl: embed.toString(),
         };
       }
+      failures.push(origin + " no supported public embed found");
+    } catch (error) {
+      failures.push(origin + " " + (error && error.name === "TimeoutError" ? "timeout" : "unreachable"));
     }
-    if (embed.hostname !== "geo.dailymotion.com") continue;
-    const playerMatch = embed.pathname.match(/^\/player\/([A-Za-z0-9_-]+)\.html$/);
-    const dailymotionVideoId = embed.searchParams.get("video");
-    if (!playerMatch || !dailymotionVideoId || !/^[A-Za-z0-9_-]{5,40}$/.test(dailymotionVideoId)) continue;
-    return {
-      providerId,
-      providerName: provider.name,
-      episodeUrl: finalUrl,
-      playerType: "dailymotion",
-      playerId: playerMatch[1],
-      dailymotionVideoId,
-      embedUrl: embed.toString(),
-    };
   }
-  throw new Error("لم أجد مشغلاً داخلياً مدعوماً في صفحة الحلقة. يمكنك فتحها على المصدر الأصلي.");
+  throw new Error(
+    "تعذر الوصول إلى صفحة الحلقة أو لم يظهر مشغل مدعوم عبر مرايا المصدر المعلنة. " +
+    (failures.length ? failures.join("; ") : "")
+  );
 }
