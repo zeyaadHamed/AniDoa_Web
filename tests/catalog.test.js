@@ -73,4 +73,13 @@ describe("provider catalog parsing", () => {
       /لا ينتمي/
     );
   });
+  it("does not stop at the 30-result search limit when importing a series", async () => {
+    const links = Array.from({ length: 45 }, (_, index) =>
+      '<a href="/series-episode-' + (index + 1) + '/">Series Episode ' + (index + 1) + '</a>'
+    ).join("");
+    const series = await fetchProviderSeries("animxin", "https://animxin.asia/anime/series/", async () =>
+      new Response('<title>Series</title>' + links, { status: 200 })
+    );
+    assert.equal(series.episodeCount, 45);
+  });
 });
