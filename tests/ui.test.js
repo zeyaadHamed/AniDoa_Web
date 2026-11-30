@@ -6,7 +6,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { renderHome, renderWatchPage, renderErrorPage, logoSVG } from "../src/ui.js";
+import { renderHome, renderWatchPage, renderExternalWatchPage, renderErrorPage, logoSVG } from "../src/ui.js";
 
 const SAMPLE_SERIES = {
   playlistId: "PL1234567890abcdef",
@@ -122,5 +122,21 @@ describe("renderErrorPage", () => {
     const html = renderErrorPage("المسلسل غير موجود في مكتبة AniDoa", "اختر مسلسلاً من المكتبة.");
     assert.ok(html.includes("المسلسل غير موجود في مكتبة AniDoa"));
     assert.ok(html.includes('href="/"'));
+  });
+});
+
+
+describe("renderExternalWatchPage", () => {
+  it("renders a Dailymotion player, Arabic subtitle overlay, and manual SRT translation", () => {
+    const html = renderExternalWatchPage(
+      { playlistId: "SRC_" + "a".repeat(24), title: "External Donghua" },
+      { videoId: "DM_" + "b".repeat(24), title: "Episode 1", sourceUrl: "https://animxin.asia/episode-1/" },
+      [{ videoId: "DM_" + "b".repeat(24), title: "Episode 1", sourceUrl: "https://animxin.asia/episode-1/" }],
+      { playerId: "xhojl", dailymotionVideoId: "k3bfVnc1ZofnF7Nb81E", episodeUrl: "https://animxin.asia/episode-1/" }
+    );
+    assert.ok(html.includes("geo.dailymotion.com/libs/player/xhojl.js"));
+    assert.ok(html.includes("id=\\"subtitleOverlay\\""));
+    assert.ok(html.includes("/api/translate-manual"));
+    assert.ok(html.includes("id=\\"manualAdminSecret\\""));
   });
 });
