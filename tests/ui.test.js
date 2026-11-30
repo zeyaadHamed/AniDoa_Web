@@ -135,8 +135,8 @@ describe("renderExternalWatchPage", () => {
       { playerId: "xhojl", dailymotionVideoId: "k3bfVnc1ZofnF7Nb81E", episodeUrl: "https://animxin.asia/episode-1/" }
     );
     assert.ok(html.includes("geo.dailymotion.com/libs/player/xhojl.js"));
-    assert.ok(html.includes("id=\\"subtitleOverlay\\""));
+    assert.ok(html.includes('id="subtitleOverlay"'));
     assert.ok(html.includes("/api/translate-manual"));
-    assert.ok(html.includes("id=\\"manualAdminSecret\\""));
+    assert.ok(html.includes('id="manualAdminSecret"'));
   });
 });
