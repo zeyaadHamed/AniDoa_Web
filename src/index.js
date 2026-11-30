@@ -662,6 +662,7 @@ async function handleImportProviderSeries(request, env) {
       thumbnail: series.thumbnail,
       episodeCount: episodes.length,
       truncated: series.truncated,
+      fetchedAt: series.fetchedAt,
       addedAt: existingAt >= 0 ? index[existingAt].addedAt : new Date().toISOString(),
     };
     if (existingAt >= 0) index[existingAt] = entry;
