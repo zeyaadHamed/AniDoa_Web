@@ -8,12 +8,12 @@
 
 const CSP_DIRECTIVES = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://www.youtube.com https://s.ytimg.com",
+  "script-src 'self' 'unsafe-inline' https://www.youtube.com https://s.ytimg.com https://geo.dailymotion.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
-  "img-src 'self' data: https://i.ytimg.com https://yt3.ggpht.com",
-  "frame-src https://www.youtube.com https://www.youtube-nocookie.com",
-  "connect-src 'self'",
+  "img-src 'self' data: https://i.ytimg.com https://yt3.ggpht.com https://*.dmcdn.net",
+  "frame-src https://www.youtube.com https://www.youtube-nocookie.com https://geo.dailymotion.com https://*.dailymotion.com",
+  "connect-src 'self' https://*.dailymotion.com https://*.dmcdn.net",
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'none'",
