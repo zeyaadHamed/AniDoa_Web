@@ -1,0 +1,111 @@
+import { PROVIDERS } from "./providers.js";
+
+const TIMEOUT_MS = 9000;
+const MAX_RESULTS = 30;
+const EPISODE_HINT = /(?:episode|ep(?:isode)?[-_\s]?\d+|الحلقة|حلقة|ONA\s*Ep)/i;
+
+function decodeEntities(value) {
+  return String(value || "")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([\da-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)));
+}
+
+function stripTags(value) {
+  return decodeEntities(String(value || "").replace(/<[^>]*>/g, " "))
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function safeProvider(providerId) {
+  return PROVIDERS.find((provider) => provider.id === providerId);
+}
+
+export function parseCatalogLinks(html, pageUrl, providerId, query) {
+  const provider = safeProvider(providerId);
+  if (!provider || typeof html !== "string") return [];
+  const page = new URL(pageUrl);
+  const q = String(query || "").trim().toLocaleLowerCase();
+  const results = [];
+  const seen = new Set();
+  const anchorPattern = /<a\b([^>]*?)href\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))([^>]*)>([\s\S]*?)<\/a>/gi;
+  let match;
+  while ((match = anchorPattern.exec(html)) && results.length < MAX_RESULTS) {
+    const href = decodeEntities(match[2] || match[3] || match[4] || "").trim();
+    const title = stripTags(match[6]);
+    if (!href || !title || title.length < 2) continue;
+    let target;
+    try { target = new URL(href, page); } catch { continue; }
+    if (target.protocol !== "https:" || target.hostname !== page.hostname) continue;
+    if (target.href === page.href || seen.has(target.href)) continue;
+    if (/\/(?:wp-content|wp-includes|category|tag|author|page)\//i.test(target.pathname)) continue;
+    if (/^(?:home|login|register|contact|privacy|terms|next|previous|read more|view all)$/i.test(title)) continue;
+    if (q && !(title.toLocaleLowerCase().includes(q) || target.pathname.toLocaleLowerCase().includes(q.replace(/\s+/g, "-")))) continue;
+    seen.add(target.href);
+    results.push({
+      providerId,
+      title: title.slice(0, 180),
+      url: target.href,
+      kind: EPISODE_HINT.test(title + " " + target.pathname) ? "episode" : "series",
+    });
+  }
+  return results;
+}
+
+export async function searchProviderCatalog(providerId, query, fetchImpl = fetch) {
+  const provider = safeProvider(providerId);
+  const normalizedQuery = typeof query === "string" ? query.trim().slice(0, 100) : "";
+  if (!provider) throw new Error("مصدر البحث غير معروف.");
+  if (normalizedQuery.length < 2) throw new Error("اكتب اسم مسلسل من حرفين على الأقل.");
+
+  const errors = [];
+  for (const origin of provider.mirrors) {
+    try {
+      const searchUrl = new URL("/", origin);
+      searchUrl.searchParams.set("s", normalizedQuery);
+      const response = await fetchImpl(searchUrl.toString(), {
+        method: "GET",
+        redirect: "follow",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+        headers: {
+          "Accept": "text/html,application/xhtml+xml",
+          "User-Agent": "Mozilla/5.0 (compatible; AniDoaCatalog/1.0)",
+        },
+      });
+      if (!response.ok) {
+        errors.push(origin + " HTTP " + response.status);
+        continue;
+      }
+      const finalUrl = response.url || searchUrl.toString();
+      const finalHost = new URL(finalUrl).hostname;
+      if (!provider.mirrors.some((mirror) => new URL(mirror).hostname === finalHost)) {
+        errors.push(origin + " redirected outside configured mirrors");
+        continue;
+      }
+      const html = await response.text();
+      const results = parseCatalogLinks(html, finalUrl, providerId, normalizedQuery);
+      if (results.length) {
+        return { providerId, providerName: provider.name, query: normalizedQuery, results, searchedMirror: origin };
+      }
+      errors.push(origin + " no matching public links");
+    } catch (error) {
+      errors.push(origin + " " + (error && error.name === "TimeoutError" ? "timeout" : "unreachable"));
+    }
+  }
+  return {
+    providerId,
+    providerName: provider.name,
+    query: normalizedQuery,
+    results: [],
+    errors,
+    message: "لم أستطع العثور على نتائج قابلة للقراءة من النطاقات الحالية. قد يمنع المصدر طلبات السيرفر أو يستخدم بحثاً مختلفاً.",
+  };
+}
+
+export function getProvider(providerId) {
+  return safeProvider(providerId) || null;
+}
