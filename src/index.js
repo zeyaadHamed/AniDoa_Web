@@ -803,7 +803,7 @@ async function handleWatch(env, url) {
         apiKey: env && env.VIDEA_API_KEY || "",
       }));
     } catch (error) {
-      return htmlResponse(renderErrorPage("تعذر تشغيل الحلقة داخل AniDoa", (error && error.message ? error.message : "المشغل غير مدعوم.") + " يمكنك فتح الحلقة من المصدر الأصلي: " + episode.sourceUrl), 502);
+      return htmlResponse(renderErrorPage("تعذر تشغيل الحلقة داخل AniDoa", (error && error.message ? error.message : "المشغل غير مدعوم.") + " لم نتمكن من إيجاد مشغل يسمح بالتضمين داخل الموقع لهذه الحلقة."), 502);
     }
   }
   return htmlResponse(renderWatchPage(series, episode, episodes));
