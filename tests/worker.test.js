@@ -62,7 +62,9 @@ test("health reports not-ready when required secrets are missing", async () => {
   assert.equal(body.ok, false);
   assert.equal(body.kv, "ok");
   assert.deepEqual(body.configuration, {
-    youtube: false,
+    providerCatalog: true,
+    dailymotionPlayer: true,
+    youtubeLegacy: false,
     gemini: false,
     admin: false,
     rateLimiter: true,
@@ -84,7 +86,7 @@ test("health reports ready only when KV and all required secrets are configured"
   assert.equal(response.status, 200);
   assert.equal(body.ok, true);
   assert.equal(body.kv, "ok");
-  assert.equal(body.configuration.youtube, true);
+  assert.equal(body.configuration.youtubeLegacy, true);
   assert.equal(body.configuration.gemini, true);
   assert.equal(body.configuration.admin, true);
 });
@@ -331,4 +333,19 @@ test("admin JSON endpoints reject oversized Content-Length before parsing", asyn
   });
 
   assert.equal(response.status, 413);
+});
+
+
+test("provider-based readiness does not require a YouTube API key", async () => {
+  const env = {
+    ANIDOA_KV: makeKv(),
+    GEMINI_API_KEY: "not-a-real-key",
+    ADMIN_SECRET: "test-only-secret",
+    ANIDOA_RATE_LIMITER: makeLimiter(),
+  };
+  const response = await worker.fetch(new Request("https://anidoa.test/api/health"), env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.ok, true);
+  assert.equal(body.configuration.youtubeLegacy, false);
 });
