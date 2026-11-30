@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest } from "../src/catalog.js";
+import { parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode } from "../src/catalog.js";
 
 describe("provider catalog parsing", () => {
   it("extracts same-site matching series and episode links", () => {
@@ -59,5 +59,18 @@ describe("provider catalog parsing", () => {
     assert.equal(latest.episodes.length, 1);
     assert.equal(latest.episodes[0].kind, "episode");
     assert.equal(latest.providerId, "animxin");
+  });
+  it("accepts only Dailymotion player embeds from an allowlisted episode page", async () => {
+    const embed = '<iframe src="https://geo.dailymotion.com/player/xhojl.html?video=k3bfVnc1ZofnF7Nb81E"></iframe>';
+    const player = await fetchProviderEpisode("animxin", "https://animxin.asia/100-years-episode-398/", async () =>
+      new Response(embed, { status: 200 })
+    );
+    assert.equal(player.playerType, "dailymotion");
+    assert.equal(player.playerId, "xhojl");
+    assert.equal(player.dailymotionVideoId, "k3bfVnc1ZofnF7Nb81E");
+    await assert.rejects(
+      () => fetchProviderEpisode("animxin", "https://evil.example/episode/1"),
+      /لا ينتمي/
+    );
   });
 });
