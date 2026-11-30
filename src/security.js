@@ -8,12 +8,12 @@
 
 const CSP_DIRECTIVES = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://www.youtube.com https://s.ytimg.com",
+  "script-src 'self' 'unsafe-inline' https://www.youtube.com https://s.ytimg.com https://geo.dailymotion.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
-  "img-src 'self' data: https://i.ytimg.com https://yt3.ggpht.com",
-  "frame-src https://www.youtube.com https://www.youtube-nocookie.com",
-  "connect-src 'self'",
+  "img-src 'self' data: https://i.ytimg.com https://yt3.ggpht.com https://*.dmcdn.net https://animxin.asia https://animexin.dev https://animexin.xyz https://animexin.vip https://anime4up.moe https://anime4up.rest https://anime4up.com https://witanime.net https://witanime.site https://witanime.rest https://witanime.xyz",
+  "frame-src https://www.youtube.com https://www.youtube-nocookie.com https://geo.dailymotion.com https://*.dailymotion.com",
+  "connect-src 'self' https://*.dailymotion.com https://*.dmcdn.net",
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'none'",
@@ -74,14 +74,14 @@ export function extractPlaylistId(input) {
  * معرّف فيديو يوتيوب صالح: 11 حرفاً بالضبط من [A-Za-z0-9_-].
  */
 export function isValidVideoId(id) {
-  return typeof id === "string" && /^[A-Za-z0-9_-]{11}$/.test(id);
+  return typeof id === "string" && (/^[A-Za-z0-9_-]{11}$/.test(id) || /^DM_[A-Fa-f0-9]{24}$/.test(id));
 }
 
 /**
  * معرّف قائمة تشغيل صالح: 10 إلى 64 حرفاً من [A-Za-z0-9_-].
  */
 export function isValidPlaylistId(id) {
-  return typeof id === "string" && /^[A-Za-z0-9_-]{10,64}$/.test(id);
+  return typeof id === "string" && (/^[A-Za-z0-9_-]{10,64}$/.test(id) || /^SRC_[A-Fa-f0-9]{24}$/.test(id));
 }
 
 /**

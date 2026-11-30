@@ -1,0 +1,76 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode } from "../src/catalog.js";
+
+describe("provider catalog parsing", () => {
+  it("extracts same-site matching series and episode links", () => {
+    const html = '<a href="/anime/renegade-immortal/">Renegade Immortal</a>' +
+      '<a href="/renegade-immortal-episode-169/">Renegade Immortal Episode 169</a>' +
+      '<a href="https://evil.example/renegade-immortal">Renegade Immortal</a>';
+    const results = parseCatalogLinks(html, "https://animxin.asia/?s=Renegade", "animxin", "Renegade");
+    assert.equal(results.length, 2);
+    assert.equal(results[0].kind, "series");
+    assert.equal(results[1].kind, "episode");
+    assert.equal(results[1].url, "https://animxin.asia/renegade-immortal-episode-169/");
+  });
+
+  it("rejects unknown providers and short searches", async () => {
+    await assert.rejects(() => searchProviderCatalog("unknown", "test"), /غير معروف/);
+    await assert.rejects(() => searchProviderCatalog("animxin", "a"), /حرفين/);
+  });
+
+  it("tries another mirror when the first returns an error", async () => {
+    const calls = [];
+    const result = await searchProviderCatalog("animxin", "Renegade", async (url) => {
+      calls.push(url);
+      if (url.includes("animxin.asia")) return new Response("blocked", { status: 403 });
+      return new Response('<a href="/renegade-immortal/">Renegade Immortal</a>', {
+        status: 200,
+        headers: { "Content-Type": "text/html" },
+      });
+    });
+    assert.equal(calls.length, 2);
+    assert.equal(result.results.length, 1);
+    assert.equal(result.searchedMirror, "https://animexin.dev");
+  });
+
+  it("loads an allowlisted series page and discovers episode URLs", async () => {
+    const html = '<title>Renegade Immortal - AnimXin</title>' +
+      '<meta property="og:image" content="https://animxin.asia/poster.jpg">' +
+      '<a href="/renegade-immortal-episode-169/">Renegade Immortal Episode 169</a>';
+    const series = await fetchProviderSeries("animxin", "https://animxin.asia/anime/renegade-immortal/", async () =>
+      new Response(html, { status: 200, headers: { "Content-Type": "text/html" } })
+    );
+    assert.equal(series.episodeCount, 1);
+    assert.equal(series.episodes[0].kind, "episode");
+    await assert.rejects(
+      () => fetchProviderSeries("animxin", "https://evil.example/anime/test"),
+      /لا ينتمي/
+    );
+  });
+  it("discovers recent episode links from a provider homepage", async () => {
+    const latest = await fetchProviderLatest("animxin", async () =>
+      new Response(
+        '<a href="/renegade-immortal-episode-169/">Renegade Immortal Episode 169</a>' +
+        '<a href="/anime/renegade-immortal/">Renegade Immortal</a>',
+        { status: 200 }
+      )
+    );
+    assert.equal(latest.episodes.length, 1);
+    assert.equal(latest.episodes[0].kind, "episode");
+    assert.equal(latest.providerId, "animxin");
+  });
+  it("accepts only Dailymotion player embeds from an allowlisted episode page", async () => {
+    const embed = '<iframe src="https://geo.dailymotion.com/player/xhojl.html?video=k3bfVnc1ZofnF7Nb81E"></iframe>';
+    const player = await fetchProviderEpisode("animxin", "https://animxin.asia/100-years-episode-398/", async () =>
+      new Response(embed, { status: 200 })
+    );
+    assert.equal(player.playerType, "dailymotion");
+    assert.equal(player.playerId, "xhojl");
+    assert.equal(player.dailymotionVideoId, "k3bfVnc1ZofnF7Nb81E");
+    await assert.rejects(
+      () => fetchProviderEpisode("animxin", "https://evil.example/episode/1"),
+      /لا ينتمي/
+    );
+  });
+});

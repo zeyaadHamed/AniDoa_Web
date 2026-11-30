@@ -10,8 +10,8 @@
 # الأسرار (Secrets) — تُضبط من Dashboard فقط:
 # Workers & Pages ← اختر Worker ← Settings ← Variables ← Add variable
 # وفعّل خيار Encrypt (Secret) لكل من:
-#   YOUTUBE_API_KEY  : مفتاح YouTube Data API v3 (مطلوب)
-#   GEMINI_API_KEY   : مفتاح Google Gemini (مطلوب للترجمة)
+#   YOUTUBE_API_KEY  : مفتاح YouTube Data API v3 (اختياري — للمسارات القديمة فقط)
+#   GEMINI_API_KEY   : مفتاح Google Gemini (مطلوب لترجمة ملفات SRT/VTT)
 #   ADMIN_SECRET     : كلمة سر إضافة المسلسلات والترجمة اليدوية (مطلوبة)
 #   SUPADATA_API_KEY : مفتاح Supadata (اختياري — مستوى احتياطي ثالث)
 #
@@ -55,3 +55,7 @@ new_sqlite_classes = ["AniDoaRateLimiter"]
 # SUPADATA_API_KEY = "يُضبط كـ Secret (اختياري)"
 # GEMINI_MODEL     = "gemini-3.5-flash-lite" (اختياري — Var عادي لتجاوز نموذج الترجمة)
 ENVIRONMENT = "production"
+
+# Check provider mirror reachability hourly (no media scraping).
+[triggers]
+crons = ["17 * * * *"]

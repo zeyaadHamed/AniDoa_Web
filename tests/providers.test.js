@@ -1,0 +1,26 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { PROVIDERS, checkProviderMirrors, publicProviderRegistry } from "../src/providers.js";
+
+describe("provider mirror registry", () => {
+  it("groups multiple mirror domains under each provider", () => {
+    assert.equal(PROVIDERS.length, 3);
+    for (const provider of PROVIDERS) assert.ok(provider.mirrors.length > 1);
+  });
+
+  it("checks mirror reachability and records HTTP status", async () => {
+    const result = await checkProviderMirrors(async (url) => new Response(null, {
+      status: url.includes("witanime") ? 503 : 200,
+    }));
+    const anime4up = result.providers.find((provider) => provider.id === "anime4up");
+    const wit = result.providers.find((provider) => provider.id === "witanime");
+    assert.equal(anime4up.mirrors[0].ok, true);
+    assert.equal(wit.mirrors[0].ok, false);
+    assert.equal(wit.mirrors[0].status, 503);
+  });
+
+  it("does not expose unchecked mirrors as online", () => {
+    const registry = publicProviderRegistry(null);
+    assert.equal(registry[0].mirrors[0].status, "unchecked");
+  });
+});

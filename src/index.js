@@ -26,8 +26,10 @@
  */
 
 import { getEnglishSubtitles, parseSRT, parseVTT, NoSubtitlesError, fetchWithTimeout } from "./subtitles.js";
+import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
+import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest } from "./catalog.js";
 import { translateSubtitles, getActiveModel } from "./translator.js";
-import { renderHome, renderWatchPage, renderErrorPage, logoSVG } from "./ui.js";
+import { renderHome, renderWatchPage, renderExternalWatchPage, renderErrorPage, logoSVG } from "./ui.js";
 import {
   withSecurityHeaders,
   extractPlaylistId,
@@ -474,6 +476,9 @@ async function handleGetSubtitles(request, env, url) {
       subtitles: cached.subtitles,
     });
   }
+  if (videoId.startsWith("DM_")) {
+    return errorResponse("لا توجد ترجمة نصية قابلة للسحب تلقائياً من هذا المشغل. ارفع ملف SRT أو VTT لترجمته.", 404, { code: "NO_SUBTITLES", manual: true });
+  }
   let english;
   try {
     english = await getEnglishSubtitles(videoId, env);
@@ -605,6 +610,129 @@ async function handleTranslateManual(request, env) {
   }
 }
 
+async function stableSourceId(prefix, value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(value)));
+  const hex = Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return prefix + hex.slice(0, 24);
+}
+
+async function handleImportProviderSeries(request, env) {
+  const parsed = await readJsonBody(request, MAX_ADMIN_REQUEST_BYTES);
+  if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
+  const body = parsed.value || {};
+  const admin = requireAdmin(request, env, body.adminSecret);
+  if (!admin.ok) return errorResponse(admin.error, 401);
+  const providerId = typeof body.providerId === "string" ? body.providerId : "";
+  const sourceUrl = typeof body.url === "string" ? body.url : "";
+  try {
+    const found = await fetchProviderSeries(providerId, sourceUrl);
+    if (!found.episodes.length) return errorResponse("لم أجد حلقات قابلة للاستيراد في صفحة المسلسل.", 422);
+    const playlistId = await stableSourceId("SRC_", providerId + ":" + found.sourceUrl);
+    const episodes = await Promise.all(found.episodes.map(async (episode) => ({
+      videoId: await stableSourceId("DM_", providerId + ":" + episode.url),
+      title: episode.title,
+      thumbnail: "",
+      position: episode.position,
+      publishedAt: "",
+      providerId,
+      sourceUrl: episode.url,
+      sourceType: "provider",
+    })));
+    const series = {
+      playlistId,
+      providerId,
+      sourceType: "provider",
+      sourceUrl: found.sourceUrl,
+      title: found.title,
+      thumbnail: found.thumbnail,
+      episodes,
+      fetchedAt: new Date().toISOString(),
+      truncated: found.episodeCount >= 500,
+      totalFetched: episodes.length,
+      totalAvailable: found.episodeCount,
+    };
+    await kvPutJson(env, "playlist:" + playlistId, series);
+    const index = await listSeriesIndex(env);
+    const existingAt = index.findIndex((item) => item.playlistId === playlistId);
+    const entry = {
+      playlistId,
+      providerId,
+      sourceType: "provider",
+      title: series.title,
+      thumbnail: series.thumbnail,
+      episodeCount: episodes.length,
+      truncated: series.truncated,
+      addedAt: existingAt >= 0 ? index[existingAt].addedAt : new Date().toISOString(),
+    };
+    if (existingAt >= 0) index[existingAt] = entry;
+    else index.unshift(entry);
+    await saveSeriesIndex(env, index);
+    return jsonResponse({ ok: true, message: "تمت إضافة المسلسل إلى مكتبة AniDoa.", series: entry });
+  } catch (error) {
+    console.error("[AniDoa] Provider import failed:", error && error.message);
+    return errorResponse(error && error.message ? error.message : "فشل استيراد المسلسل.", 502);
+  }
+}
+
+async function refreshProviderHealth(env) {
+  const health = await checkProviderMirrors();
+  await kvPutJson(env, "providers:health", health);
+  return health;
+}
+
+async function refreshProviderCatalog(env) {
+  const results = await fetchAllProviderLatest();
+  await Promise.all(results.map((result) => kvPutJson(env, "catalog:latest:" + result.providerId, result)));
+  return results;
+}
+
+async function refreshImportedProviderSeries(env) {
+  const index = await listSeriesIndex(env);
+  const candidates = index.filter((entry) => entry && entry.sourceType === "provider").slice(0, 5);
+  const outcomes = await Promise.all(candidates.map(async (entry) => {
+    const existing = await kvGetJson(env, "playlist:" + entry.playlistId);
+    if (!existing || !existing.sourceUrl || !existing.providerId) return { playlistId: entry.playlistId, skipped: true };
+    try {
+      const fresh = await fetchProviderSeries(existing.providerId, existing.sourceUrl);
+      if (!fresh.episodes.length) return { playlistId: entry.playlistId, skipped: true };
+      const oldByUrl = new Map((existing.episodes || []).map((episode) => [episode.sourceUrl, episode]));
+      const episodes = await Promise.all(fresh.episodes.map(async (episode) => {
+        const old = oldByUrl.get(episode.url);
+        return {
+          ...(old || {}),
+          videoId: old ? old.videoId : await stableSourceId("DM_", existing.providerId + ":" + episode.url),
+          title: episode.title,
+          thumbnail: old && old.thumbnail || "",
+          position: episode.position,
+          publishedAt: old && old.publishedAt || "",
+          providerId: existing.providerId,
+          sourceUrl: episode.url,
+          sourceType: "provider",
+        };
+      }));
+      const updated = {
+        ...existing,
+        title: fresh.title || existing.title,
+        thumbnail: fresh.thumbnail || existing.thumbnail || "",
+        episodes,
+        fetchedAt: new Date().toISOString(),
+        truncated: fresh.episodeCount >= 500,
+        totalFetched: episodes.length,
+        totalAvailable: fresh.episodeCount,
+      };
+      await kvPutJson(env, "playlist:" + entry.playlistId, updated);
+      const at = index.findIndex((item) => item.playlistId === entry.playlistId);
+      if (at >= 0) index[at] = { ...index[at], title: updated.title, thumbnail: updated.thumbnail, episodeCount: episodes.length, truncated: updated.truncated };
+      return { playlistId: entry.playlistId, episodeCount: episodes.length };
+    } catch (error) {
+      console.error("[AniDoa] Provider series refresh failed:", entry.playlistId, error && error.message);
+      return { playlistId: entry.playlistId, error: error && error.message };
+    }
+  }));
+  await saveSeriesIndex(env, index);
+  return outcomes;
+}
+
 async function handleHome(env) {
   const seriesList = await listSeriesIndex(env);
   return htmlResponse(renderHome(seriesList));
@@ -658,6 +786,14 @@ async function handleWatch(env, url) {
   } else {
     episode = episodes[0];
   }
+  if (series.sourceType === "provider" || episode.sourceType === "provider") {
+    try {
+      const player = await fetchProviderEpisode(series.providerId || episode.providerId, episode.sourceUrl);
+      return htmlResponse(renderExternalWatchPage(series, episode, episodes, player));
+    } catch (error) {
+      return htmlResponse(renderErrorPage("تعذر تشغيل الحلقة داخل AniDoa", (error && error.message ? error.message : "المشغل غير مدعوم.") + " يمكنك فتح الحلقة من المصدر الأصلي: " + episode.sourceUrl), 502);
+    }
+  }
   return htmlResponse(renderWatchPage(series, episode, episodes));
 }
 
@@ -679,14 +815,15 @@ export default {
           kvStatus = "error";
         }
         const configuration = {
-          youtube: !!(env && env.YOUTUBE_API_KEY),
+          providerCatalog: true,
+          dailymotionPlayer: true,
+          youtubeLegacy: !!(env && env.YOUTUBE_API_KEY),
           gemini: !!(env && env.GEMINI_API_KEY),
           admin: !!(env && env.ADMIN_SECRET),
           rateLimiter: !!(env && env.ANIDOA_RATE_LIMITER),
         };
         const ready =
           kvStatus === "ok" &&
-          configuration.youtube &&
           configuration.gemini &&
           configuration.admin &&
           configuration.rateLimiter;
@@ -717,6 +854,43 @@ export default {
             headers: { "Content-Type": "image/svg+xml", "Cache-Control": "max-age=86400" },
           })
         );
+      }
+
+      if (path === "/api/catalog/latest" && method === "GET") {
+        const providers = ["anime4up", "witanime", "animxin"];
+        const results = await Promise.all(providers.map((id) => kvGetJson(env, "catalog:latest:" + id)));
+        return jsonResponse({ providers: results.filter(Boolean) });
+      }
+
+      if (path === "/api/catalog/import" && method === "POST") {
+        return await handleImportProviderSeries(request, env);
+      }
+
+      if (path === "/api/catalog/series" && method === "GET") {
+        const provider = url.searchParams.get("provider") || "";
+        const sourceUrl = url.searchParams.get("url") || "";
+        try {
+          const series = await fetchProviderSeries(provider, sourceUrl);
+          return jsonResponse(series);
+        } catch (error) {
+          return errorResponse(error && error.message ? error.message : "تعذر جلب حلقات المسلسل.", 400);
+        }
+      }
+
+      if (path === "/api/catalog/search" && method === "GET") {
+        const provider = url.searchParams.get("provider") || "";
+        const query = url.searchParams.get("q") || "";
+        try {
+          const result = await searchProviderCatalog(provider, query);
+          return jsonResponse(result);
+        } catch (error) {
+          return errorResponse(error && error.message ? error.message : "تعذر البحث في المصدر.", 400);
+        }
+      }
+
+      if (path === "/api/providers" && method === "GET") {
+        const health = await kvGetJson(env, "providers:health");
+        return jsonResponse({ providers: publicProviderRegistry(health), checkedAt: health && health.checkedAt || null });
       }
 
       if (path === "/api/series" && method === "GET") {
@@ -764,5 +938,16 @@ export default {
       }
       return htmlResponse(renderErrorPage("حدث خطأ غير متوقع", "حاول تحديث الصفحة."), 500);
     }
+  },
+  async scheduled(controller, env, ctx) {
+    const task = Promise.all([
+      refreshProviderHealth(env),
+      refreshProviderCatalog(env),
+      refreshImportedProviderSeries(env),
+    ]).catch((error) => {
+      console.error("[AniDoa] Scheduled provider refresh failed:", error && error.message);
+    });
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(task);
+    else await task;
   },
 };

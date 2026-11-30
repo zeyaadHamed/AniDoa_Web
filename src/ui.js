@@ -160,6 +160,9 @@ header.site{background:rgba(8,10,17,.91);border-bottom-color:rgba(200,60,82,.22)
 .searchbar{margin-top:22px}
 .searchbar input{background:rgba(21,28,44,.9);border-color:rgba(255,255,255,.09)}
 .searchbar input:focus,.field input:focus,.field textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(200,60,82,.12)}
+.catalog-episodes{margin-top:14px}.catalog-episodes h3{font-size:17px}.catalog-episode-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}.catalog-episode-list a{display:grid;gap:3px;padding:10px 12px;background:#0F172A;border:1px solid var(--border);border-radius:10px}.catalog-episode-list a:hover{border-color:var(--primary)}.catalog-episode-list small{color:var(--muted);font-size:12px}.catalog-result{display:flex}
+.catalog-actions{display:flex;gap:6px;flex-wrap:wrap}.catalog-actions .btn{flex:1}
+.catalog-results{display:grid;gap:8px;margin-top:12px}.catalog-result{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:#0F172A}.catalog-result:hover{border-color:var(--primary)}.catalog-result b{display:block}.catalog-result small{display:block;color:var(--muted);font-size:12px}.catalog-result>span:last-child{white-space:nowrap;color:var(--secondary);font-size:13px;font-weight:700}#catalogProvider{max-width:180px;background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:12px;padding:10px}
 .source-strip{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:0 0 23px;padding:12px 14px;border:1px solid var(--border);border-radius:14px;background:rgba(21,28,44,.56)}
 .source-strip-label{font-size:12px;color:var(--muted);font-weight:800;margin-inline-end:4px}
 .source-chip{display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:8px;background:rgba(200,60,82,.10);border:1px solid rgba(200,60,82,.28);font-size:12px;font-weight:800;color:#F1C2CB}
@@ -251,27 +254,22 @@ export function renderHome(seriesList) {
     '<div class="section-kicker">YOUR LIBRARY</div><h1 id="library">مكتبة العوالم</h1>' +
     '<p class="subtitle">ابحث في مسلسلاتك المحفوظة وتابع المشاهدة من حيث توقفت.</p>' +
     '<div class="searchbar"><input id="searchInput" type="search" placeholder="ابحث عن مسلسل..." aria-label="بحث"></div>' +
-    '<div class="source-strip"><span class="source-strip-label">المصادر</span><span class="source-chip active">YouTube <small>متصل حالياً</small></span><span class="source-chip">Anime4Up <small>يتطلب ربطاً</small></span><span class="source-chip">WIT <small>يتطلب ربطاً</small></span><span class="source-chip">Animxin <small>يتطلب ربطاً</small></span></div>' +
+    '<div class="source-strip"><span class="source-strip-label">حالة نطاقات المصادر</span><span class="source-chip" id="provider-anime4up">Anime4Up <small>لم يُفحص بعد</small></span><span class="source-chip" id="provider-witanime">WIT <small>لم يُفحص بعد</small></span><span class="source-chip" id="provider-animxin">AnimXin <small>لم يُفحص بعد</small></span></div>' +
+    '<section class="panel" id="catalog-panel"><h2>اكتشف الدونغهوا من المصادر</h2><p class="subtitle">ابحث في كتالوج المصادر العامة. افتح صفحة المسلسل أو الحلقة على الموقع الأصلي.</p><div class="field"><label for="catalogAdminSecret">كلمة سر المدير (لاستيراد مسلسل إلى مكتبتك)</label><input id="catalogAdminSecret" type="password" autocomplete="off" placeholder="ADMIN_SECRET"></div><form id="catalogSearch" class="searchbar"><select id="catalogProvider" aria-label="المصدر"><option value="animxin">AnimXin / AnimeXin</option><option value="anime4up">Anime4Up</option><option value="witanime">WIT</option></select><input id="catalogQuery" type="search" minlength="2" placeholder="اسم الدونغهوا..." required><button class="btn" id="catalogBtn" type="submit">بحث</button></form><div id="catalogAlert" class="alert"></div><div id="catalogResults" class="catalog-results"></div><div id="catalogEpisodes" class="catalog-episodes"></div></section>' +
+    '<section class="panel" id="latest-panel"><h2>آخر الحلقات من المصادر</h2><p class="subtitle">تُحدّث القائمة تلقائياً كل ساعة عندما يسمح المصدر بالوصول.</p><div id="latestEpisodes" class="catalog-results"><div class="alert show info">في انتظار أول تحديث مجدول.</div></div></section>' +
     '<div id="resumeBar" class="resume-bar"></div>' +
     (list.length === 0
-      ? '<div class="empty"><b>لا توجد مسلسلات بعد</b>أضف أول مسلسل من النموذج بالأسفل عبر رابط قائمة تشغيل يوتيوب.</div>'
+      ? '<div class="empty"><b>لا توجد مسلسلات بعد</b>استخدم البحث أعلاه لاكتشاف المسلسلات والحلقات من المصادر المتاحة.</div>'
       : '<div class="grid" id="seriesGrid">' + cardsHtml + "</div>") +
     '<div id="noResults" class="empty" style="display:none"><b>لا توجد نتائج مطابقة</b>جرّب كلمة بحث أخرى.</div>' +
-    '<section class="panel" id="add-series"><h2>إضافة مسلسل جديد</h2>' +
-    '<p class="subtitle">الصق رابط قائمة تشغيل يوتيوب مرة واحدة فقط — سنحفظ الحلقات ونترجم كل حلقة مرة واحدة فقط.</p>' +
-    '<div id="addAlert" class="alert"></div>' +
-    '<form id="addForm">' +
-    '<div class="field"><label for="playlistUrl">رابط قائمة التشغيل (YouTube Playlist)</label>' +
-    '<input id="playlistUrl" type="url" dir="ltr" placeholder="https://www.youtube.com/playlist?list=..." required>' +
-    '<div class="hint">مثال: رابط يحتوي على list=PLxxxxxxxx</div></div>' +
-    '<div class="field"><label for="adminSecret">كلمة سر المدير</label>' +
-    '<input id="adminSecret" type="password" placeholder="ADMIN_SECRET" autocomplete="off" required></div>' +
-    '<button class="btn" type="submit" id="addBtn">إضافة المسلسل</button>' +
-    "</form></section>";
+    "";
 
   const script =
     "<script>\n" +
     "var SERIES_INDEX = " + safeJsonForHtml(list) + ";\n" +
+    "fetch('/api/providers').then(function(r){return r.json()}).then(function(data){(data.providers||[]).forEach(function(p){var el=document.getElementById('provider-'+p.id);if(!el)return;var online=(p.mirrors||[]).filter(function(m){return m.status==='online'}).length;var total=(p.mirrors||[]).length;var small=el.querySelector('small');if(small)small.textContent=online+'/'+total+' نطاقات تستجيب من السيرفر';el.classList.toggle('active',online>0)})}).catch(function(){});" +
+    "function catalogEscape(value) {\n  return String(value || \"\").replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\").replace(/\"/g, \"&quot;\").replace(/'/g, \"&#39;\");\n}\ndocument.getElementById(\"catalogSearch\").addEventListener(\"submit\", async function (e) {\n  e.preventDefault();\n  var provider = document.getElementById(\"catalogProvider\").value;\n  var query = document.getElementById(\"catalogQuery\").value.trim();\n  var btn = document.getElementById(\"catalogBtn\");\n  var alert = document.getElementById(\"catalogAlert\");\n  var results = document.getElementById(\"catalogResults\");\n  var episodesPanel = document.getElementById(\"catalogEpisodes\");\n  btn.disabled = true; btn.textContent = \"جارٍ البحث...\"; alert.className = \"alert show info\";\n  alert.textContent = \"جارٍ البحث في نطاقات المصدر...\"; results.innerHTML = \"\"; episodesPanel.innerHTML = \"\";\n  try {\n    var response = await fetch(\"/api/catalog/search?provider=\" + encodeURIComponent(provider) + \"&q=\" + encodeURIComponent(query));\n    var data = await response.json();\n    if (!response.ok) throw new Error(data.error || \"تعذر البحث\");\n    if (!data.results || !data.results.length) {\n      alert.className = \"alert show info\"; alert.textContent = data.message || \"لا توجد نتائج في النطاقات المتاحة.\"; return;\n    }\n    alert.className = \"alert show success\";\n    alert.textContent = \"تم العثور على \" + data.results.length + \" نتيجة من \" + data.searchedMirror;\n    results.innerHTML = data.results.map(function (item) {\n      var action = item.kind === \"series\"\n        ? '<span class=\"catalog-actions\"><button class=\"btn small ghost catalog-open-series\" type=\"button\" data-provider=\"' + catalogEscape(item.providerId) + '\" data-url=\"' + catalogEscape(item.url) + '\">عرض الحلقات</button><button class=\"btn small catalog-import-series\" type=\"button\" data-provider=\"' + catalogEscape(item.providerId) + '\" data-url=\"' + catalogEscape(item.url) + '\">إضافة للمكتبة</button></span>'\n        : '<a class=\"btn small ghost\" href=\"' + catalogEscape(item.url) + '\" target=\"_blank\" rel=\"noopener noreferrer\">فتح الحلقة</a>';\n      return '<div class=\"catalog-result\"><span><b>' + catalogEscape(item.title) + '</b><small>' +\n        (item.kind === \"episode\" ? \"حلقة\" : \"صفحة مسلسل\") + \" · \" + catalogEscape(data.providerName) +\n        '</small></span>' + action + '</div>';\n    }).join(\"\");\n  } catch (err) {\n    alert.className = \"alert show error\"; alert.textContent = err.message || \"فشل البحث.\";\n  } finally {\n    btn.disabled = false; btn.textContent = \"بحث\";\n  }\n});\ndocument.getElementById(\"catalogResults\").addEventListener(\"click\", async function (e) {\n  var importButton = e.target.closest(\".catalog-import-series\");\n  if (importButton) {\n    var secret = document.getElementById(\"catalogAdminSecret\").value;\n    if (!secret) { document.getElementById(\"catalogAlert\").className = \"alert show error\"; document.getElementById(\"catalogAlert\").textContent = \"أدخل كلمة سر المدير أولاً.\"; return; }\n    importButton.disabled = true; importButton.textContent = \"جارٍ الاستيراد...\";\n    try {\n      var imported = await fetch(\"/api/catalog/import\", { method: \"POST\", headers: { \"Content-Type\": \"application/json\" }, body: JSON.stringify({ providerId: importButton.dataset.provider, url: importButton.dataset.url, adminSecret: secret }) });\n      var importData = await imported.json();\n      if (!imported.ok) throw new Error(importData.error || \"تعذر استيراد المسلسل.\");\n      document.getElementById(\"catalogAlert\").className = \"alert show success\";\n      document.getElementById(\"catalogAlert\").textContent = \"تمت إضافة \" + importData.series.title + \" إلى المكتبة.\";\n      setTimeout(function () { window.location.reload(); }, 900);\n    } catch (error) {\n      document.getElementById(\"catalogAlert\").className = \"alert show error\";\n      document.getElementById(\"catalogAlert\").textContent = error.message || \"فشل الاستيراد.\";\n      importButton.disabled = false; importButton.textContent = \"إضافة للمكتبة\";\n    }\n    return;\n  }\n  var button = e.target.closest(\".catalog-open-series\");\n  if (!button) return;\n  var panel = document.getElementById(\"catalogEpisodes\");\n  panel.innerHTML = '<div class=\"alert show info\">جارٍ جلب قائمة الحلقات...</div>';\n  button.disabled = true;\n  try {\n    var url = \"/api/catalog/series?provider=\" + encodeURIComponent(button.dataset.provider) + \"&url=\" + encodeURIComponent(button.dataset.url);\n    var response = await fetch(url);\n    var data = await response.json();\n    if (!response.ok) throw new Error(data.error || \"تعذر جلب الحلقات.\");\n    if (!data.episodes || !data.episodes.length) {\n      panel.innerHTML = '<div class=\"alert show info\">لم يتمكن AniDoa من قراءة قائمة الحلقات من هذه الصفحة.</div>'; return;\n    }\n    panel.innerHTML = '<h3>' + catalogEscape(data.title) + ' · ' + data.episodeCount + ' حلقة</h3>' +\n      '<div class=\"catalog-episode-list\">' + data.episodes.map(function (episode, index) {\n        return '<a href=\"' + catalogEscape(episode.url) + '\" target=\"_blank\" rel=\"noopener noreferrer\"><span>الحلقة ' +\n          (index + 1) + '</span><b>' + catalogEscape(episode.title) + '</b><small>مشاهدة على ' +\n          catalogEscape(data.providerName) + ' ↗</small></a>';\n      }).join(\"\") + '</div>';\n  } catch (err) {\n    panel.innerHTML = '<div class=\"alert show error\">' + catalogEscape(err.message || \"فشل جلب الحلقات.\") + '</div>';\n  } finally {\n    button.disabled = false;\n  }\n});\n" +
+    "fetch(\"/api/catalog/latest\").then(function (r) { return r.json(); }).then(function (data) {\n  var box = document.getElementById(\"latestEpisodes\");\n  var items = [];\n  (data.providers || []).forEach(function (provider) {\n    (provider.episodes || []).forEach(function (episode) {\n      items.push({ providerName: provider.providerName, title: episode.title, url: episode.url });\n    });\n  });\n  if (!items.length) {\n    box.innerHTML = '<div class=\"alert show info\">لم تصل بيانات حلقات بعد. سيتم المحاولة في التحديث الدوري القادم.</div>';\n    return;\n  }\n  box.innerHTML = items.slice(0, 60).map(function (item) {\n    return '<a class=\"catalog-result\" href=\"' + catalogEscape(item.url) + '\" target=\"_blank\" rel=\"noopener noreferrer\"><span><b>' +\n      catalogEscape(item.title) + '</b><small>' + catalogEscape(item.providerName) + '</small></span><span>مشاهدة ↗</span></a>';\n  }).join(\"\");\n}).catch(function () {});\n" +
     "function showAlert(id, msg, kind) {\n" +
     "  var el = document.getElementById(id);\n" +
     "  el.textContent = msg;\n" +
@@ -324,24 +322,6 @@ export function renderHome(seriesList) {
     "  });\n" +
     "  var noResults = document.getElementById('noResults');\n" +
     "  if (noResults) noResults.style.display = (cards.length > 0 && visible === 0) ? '' : 'none';\n" +
-    "});\n" +
-    "document.getElementById('addForm').addEventListener('submit', async function (e) {\n" +
-    "  e.preventDefault();\n" +
-    "  var btn = document.getElementById('addBtn');\n" +
-    "  var url = document.getElementById('playlistUrl').value.trim();\n" +
-    "  var secret = document.getElementById('adminSecret').value;\n" +
-    "  btn.disabled = true; btn.textContent = 'جارٍ إضافة المسلسل...';\n" +
-    "  showAlert('addAlert', 'جارٍ جلب الحلقات من يوتيوب...', 'info');\n" +
-    "  try {\n" +
-    "    var res = await fetch('/api/series', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ playlistUrl: url, adminSecret: secret }) });\n" +
-    "    var data = await res.json().catch(function () { return {}; });\n" +
-    "    if (!res.ok) throw new Error(data.error || 'فشلت إضافة المسلسل.');\n" +
-    "    showAlert('addAlert', 'تمت إضافة المسلسل بنجاح: ' + (data.series && data.series.title ? data.series.title : ''), 'success');\n" +
-    "    setTimeout(function () { window.location.reload(); }, 1200);\n" +
-    "  } catch (err) {\n" +
-    "    showAlert('addAlert', err.message || 'حدث خطأ أثناء الإضافة.', 'error');\n" +
-    "    btn.disabled = false; btn.textContent = 'إضافة المسلسل';\n" +
-    "  }\n" +
     "});\n" +
     "refreshContinueBadges();\n" +
     "</script>";
@@ -654,3 +634,56 @@ export function renderWatchPage(series, episode, episodes) {
 
   return layout(series.title || "مشاهدة", body, script);
 }
+
+
+export function renderExternalWatchPage(series, episode, episodes, playerConfig) {
+  const eps = Array.isArray(episodes) ? episodes : [];
+  const index = eps.findIndex((item) => item.videoId === episode.videoId);
+  const current = index >= 0 ? index : 0;
+  const previous = current > 0 ? eps[current - 1] : null;
+  const next = current < eps.length - 1 ? eps[current + 1] : null;
+  const sourceUrl = escapeHtml(episode.sourceUrl || playerConfig.episodeUrl || "");
+  const body =
+    '<a class="btn small ghost" href="/" style="margin-top:16px;display:inline-block">← العودة إلى المكتبة</a>' +
+    '<h1 class="watch-title">' + escapeHtml(series.title || "مسلسل") + '</h1>' +
+    '<p class="watch-sub">الحلقة ' + (current + 1) + ' من ' + eps.length + ' — ' + escapeHtml(episode.title || "") + '</p>' +
+    '<div class="player-wrap"><div id="dm-player" style="width:100%;aspect-ratio:16/9;background:#000"></div>' +
+    '<div class="subtitle-overlay" id="subtitleOverlay" aria-live="off"><span id="subtitleText" style="display:none"></span></div></div>' +
+    '<div id="subStatus" class="alert info show" style="margin-top:12px">جارٍ تشغيل مشغل المصدر...</div>' +
+    '<div class="controls">' +
+    '<div class="controls-row"><span class="controls-label">الترجمة العربية</span><button class="chip" id="fontDown" type="button">− تصغير</button><button class="chip" id="fontUp" type="button">+ تكبير</button><button class="chip" id="syncMinus" type="button">− 0.5 ثانية</button><span id="syncLabel" class="sync-value">0.0s</span><button class="chip" id="syncPlus" type="button">+ 0.5 ثانية</button></div>' +
+    '<div class="controls-row"><button class="chip" id="downloadSrtBtn" type="button" disabled>تحميل الترجمة (.srt)</button><a class="btn small ghost" href="' + sourceUrl + '" target="_blank" rel="noopener noreferrer">فتح صفحة المصدر</a></div>' +
+    '</div>' +
+    '<div class="panel" id="manualBox"><h2>ترجمة عربية بالذكاء الاصطناعي</h2><p class="subtitle">لو المشغل لا يوفر مساراً عربياً، ارفع ملف SRT أو VTT باللغة الإنجليزية ليحوّله AniDoa إلى ترجمة عربية متزامنة.</p>' +
+    '<div id="manualAlert" class="alert"></div><div class="field"><label for="srtFile">رفع ملف ترجمة</label><input class="file-input" id="srtFile" type="file" accept=".srt,.vtt,text/plain"></div>' +
+    '<div class="field"><label for="srtText">أو الصق نص الترجمة</label><textarea id="srtText" rows="8" placeholder="الصق محتوى ملف SRT أو VTT هنا"></textarea></div>' +
+    '<div class="field"><label for="manualAdminSecret">كلمة سر المدير</label><input id="manualAdminSecret" type="password" autocomplete="off" placeholder="ADMIN_SECRET"></div>' +
+    '<button class="btn" id="manualBtn" type="button">ترجم الآن</button></div>' +
+    '<div class="ep-nav">' +
+    (previous ? '<a class="btn ghost" href="/watch?playlist=' + encodeURIComponent(series.playlistId) + '&episode=' + encodeURIComponent(previous.videoId) + '">→ الحلقة السابقة</a>' : '<button class="btn ghost" disabled>→ الحلقة السابقة</button>') +
+    (next ? '<a class="btn" href="/watch?playlist=' + encodeURIComponent(series.playlistId) + '&episode=' + encodeURIComponent(next.videoId) + '">الحلقة التالية ←</a>' : '<button class="btn" disabled>الحلقة التالية ←</button>') +
+    '</div>';
+
+  const script =
+    '<script>\n' +
+    'var CURRENT_VIDEO_ID = ' + safeJsonForHtml(episode.videoId) + ';\n' +
+    'var PLAYLIST_ID = ' + safeJsonForHtml(series.playlistId) + ';\n' +
+    'var subtitles = []; var offset = 0; var fontSize = 20; var currentPlayer = null; var stateBusy = false; var lastText = "";\n' +
+    'function showStatus(message, kind) { var el=document.getElementById("subStatus"); el.textContent=message; el.className="alert show "+(kind||"info"); }\n' +
+    'function renderCue(time) { var cue=null; for(var i=0;i<subtitles.length;i++){if(time+offset>=subtitles[i].start && time+offset<=subtitles[i].end){cue=subtitles[i];break;}} var text=cue?cue.text:""; if(text!==lastText){lastText=text;var el=document.getElementById("subtitleText");el.textContent=text;el.style.display=text?"inline-block":"none";el.style.fontSize=fontSize+"px";}}\n' +
+    'function loadCachedSubtitles(){return fetch("/api/subtitles?videoId="+encodeURIComponent(CURRENT_VIDEO_ID)+"&playlist="+encodeURIComponent(PLAYLIST_ID)).then(function(r){return r.json().then(function(d){return {ok:r.ok,data:d};});}).then(function(result){if(result.ok&&Array.isArray(result.data.subtitles)){subtitles=result.data.subtitles;document.getElementById("downloadSrtBtn").disabled=!subtitles.length;showStatus("تم تحميل الترجمة العربية المحفوظة ("+subtitles.length+" سطراً).","success");}else{showStatus(result.data.error||"لا توجد ترجمة محفوظة بعد. يمكنك رفع ملف SRT أو VTT.","info");}}).catch(function(){showStatus("تعذر تحميل الترجمة المحفوظة.","error");});}\n' +
+    'function startPlayer(){var tag=document.createElement("script");tag.src="https://geo.dailymotion.com/libs/player/'+escapeHtml(playerConfig.playerId)+'.js";tag.onload=function(){if(!window.dailymotion||!window.dailymotion.createPlayer){showStatus("تعذر تحميل مشغل Dailymotion. افتح الحلقة من المصدر.","error");return;}window.dailymotion.createPlayer("dm-player",{video:'+safeJsonForHtml(playerConfig.dailymotionVideoId)+'}).then(function(player){currentPlayer=player;showStatus("المشغل جاهز. جارٍ فحص مسارات الترجمة...","success");player.getState().then(function(state){var tracks=state&&state.videoSubtitlesList||[];if(tracks.indexOf("ar")!==-1){player.setSubtitles("ar");showStatus("تم تفعيل الترجمة العربية المتاحة من المصدر.","success");}else{showStatus("المشغل يعمل. لا يوجد مسار عربي مدمج؛ يمكنك ترجمة ملف SRT من الأسفل.","info");}}).catch(function(){});setInterval(function(){if(!currentPlayer||stateBusy)return;stateBusy=true;currentPlayer.getState().then(function(state){if(state&&typeof state.videoTime==="number")renderCue(state.videoTime);}).catch(function(){}).finally(function(){stateBusy=false;});},300);}).catch(function(){showStatus("تعذر تشغيل الفيديو داخل AniDoa. افتح صفحة المصدر بدلاً من ذلك.","error");});};tag.onerror=function(){showStatus("تعذر تحميل مكتبة المشغل. افتح صفحة المصدر.","error");};document.head.appendChild(tag);}\n' +
+    'document.getElementById("fontUp").addEventListener("click",function(){fontSize=Math.min(36,fontSize+2);document.getElementById("subtitleText").style.fontSize=fontSize+"px";});\n' +
+    'document.getElementById("fontDown").addEventListener("click",function(){fontSize=Math.max(12,fontSize-2);document.getElementById("subtitleText").style.fontSize=fontSize+"px";});\n' +
+    'function updateSync(){document.getElementById("syncLabel").textContent=(offset>=0?"+":"")+offset.toFixed(1)+"s";}\n' +
+    'document.getElementById("syncPlus").addEventListener("click",function(){offset=Math.round((offset+0.5)*10)/10;updateSync();});\n' +
+    'document.getElementById("syncMinus").addEventListener("click",function(){offset=Math.round((offset-0.5)*10)/10;updateSync();});\n' +
+    'document.getElementById("srtFile").addEventListener("change",function(e){var file=e.target.files&&e.target.files[0];if(!file)return;var reader=new FileReader();reader.onload=function(){document.getElementById("srtText").value=String(reader.result||"");};reader.readAsText(file);});\n' +
+    'document.getElementById("manualBtn").addEventListener("click",async function(){var btn=this;var alert=document.getElementById("manualAlert");var text=document.getElementById("srtText").value.trim();var secret=document.getElementById("manualAdminSecret").value;if(!text||text.length<10){alert.className="alert show error";alert.textContent="ارفع ملف SRT أو الصق الترجمة أولاً.";return;}if(!secret){alert.className="alert show error";alert.textContent="أدخل كلمة سر المدير.";return;}btn.disabled=true;btn.textContent="جارٍ الترجمة...";try{var response=await fetch("/api/translate-manual",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({videoId:CURRENT_VIDEO_ID,playlistId:PLAYLIST_ID,srtText:text,adminSecret:secret})});var data=await response.json();if(!response.ok)throw new Error(data.error||"فشلت الترجمة.");subtitles=Array.isArray(data.subtitles)?data.subtitles:[];document.getElementById("downloadSrtBtn").disabled=!subtitles.length;alert.className="alert show success";alert.textContent="تمت ترجمة الملف وحفظه ("+subtitles.length+" سطراً).";showStatus("الترجمة العربية جاهزة ومتزامنة مع الفيديو.","success");}catch(error){alert.className="alert show error";alert.textContent=error.message||"فشلت الترجمة.";}finally{btn.disabled=false;btn.textContent="ترجم الآن";}});\n' +
+    'document.getElementById("downloadSrtBtn").addEventListener("click",function(){if(!subtitles.length)return;var lines=[];function stamp(s){var ms=Math.max(0,Math.round(s*1000));var h=Math.floor(ms/3600000);var m=Math.floor((ms%3600000)/60000);var sec=Math.floor((ms%60000)/1000);var milli=ms%1000;return String(h).padStart(2,"0")+":"+String(m).padStart(2,"0")+":"+String(sec).padStart(2,"0")+","+String(milli).padStart(3,"0");}subtitles.forEach(function(cue,i){lines.push(String(i+1),stamp(cue.start)+" --> "+stamp(cue.end),cue.text,"");});var blob=new Blob(["\\uFEFF"+lines.join("\\n")],{type:"text/plain;charset=utf-8"});var url=URL.createObjectURL(blob);var a=document.createElement("a");a.href=url;a.download="AniDoa-"+CURRENT_VIDEO_ID+".srt";a.click();URL.revokeObjectURL(url);});\n' +
+    'loadCachedSubtitles().then(startPlayer);\n' +
+    '</script>';
+
+  return layout(series.title || "مشاهدة", body, script);
+}
+
