@@ -83,6 +83,13 @@ describe("isValidVideoId / isValidPlaylistId", () => {
     assert.equal(isValidPlaylistId(""), false);
     assert.equal(isValidPlaylistId(null), false);
   });
+
+  it("accepts internal source IDs without weakening YouTube ID checks", () => {
+    assert.equal(isValidVideoId("DM_" + "a".repeat(24)), true);
+    assert.equal(isValidPlaylistId("SRC_" + "b".repeat(24)), true);
+    assert.equal(isValidVideoId("DM_short"), false);
+    assert.equal(isValidPlaylistId("SRC_short"), false);
+  });
 });
 
 describe("hourBucket / dayBucket / rateLimitKey", () => {
