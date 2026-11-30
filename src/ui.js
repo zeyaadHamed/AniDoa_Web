@@ -257,20 +257,10 @@ export function renderHome(seriesList) {
     '<section class="panel" id="catalog-panel"><h2>اكتشف الدونغهوا من المصادر</h2><p class="subtitle">ابحث في كتالوج المصادر العامة. افتح صفحة المسلسل أو الحلقة على الموقع الأصلي.</p><form id="catalogSearch" class="searchbar"><select id="catalogProvider" aria-label="المصدر"><option value="animxin">AnimXin / AnimeXin</option><option value="anime4up">Anime4Up</option><option value="witanime">WIT</option></select><input id="catalogQuery" type="search" minlength="2" placeholder="اسم الدونغهوا..." required><button class="btn" id="catalogBtn" type="submit">بحث</button></form><div id="catalogAlert" class="alert"></div><div id="catalogResults" class="catalog-results"></div><div id="catalogEpisodes" class="catalog-episodes"></div></section>' +
     '<div id="resumeBar" class="resume-bar"></div>' +
     (list.length === 0
-      ? '<div class="empty"><b>لا توجد مسلسلات بعد</b>أضف أول مسلسل من النموذج بالأسفل عبر رابط قائمة تشغيل يوتيوب.</div>'
+      ? '<div class="empty"><b>لا توجد مسلسلات بعد</b>استخدم البحث أعلاه لاكتشاف المسلسلات والحلقات من المصادر المتاحة.</div>'
       : '<div class="grid" id="seriesGrid">' + cardsHtml + "</div>") +
     '<div id="noResults" class="empty" style="display:none"><b>لا توجد نتائج مطابقة</b>جرّب كلمة بحث أخرى.</div>' +
-    '<section class="panel" id="add-series"><h2>إضافة مسلسل جديد</h2>' +
-    '<p class="subtitle">الصق رابط قائمة تشغيل يوتيوب مرة واحدة فقط — سنحفظ الحلقات ونترجم كل حلقة مرة واحدة فقط.</p>' +
-    '<div id="addAlert" class="alert"></div>' +
-    '<form id="addForm">' +
-    '<div class="field"><label for="playlistUrl">رابط قائمة التشغيل (YouTube Playlist)</label>' +
-    '<input id="playlistUrl" type="url" dir="ltr" placeholder="https://www.youtube.com/playlist?list=..." required>' +
-    '<div class="hint">مثال: رابط يحتوي على list=PLxxxxxxxx</div></div>' +
-    '<div class="field"><label for="adminSecret">كلمة سر المدير</label>' +
-    '<input id="adminSecret" type="password" placeholder="ADMIN_SECRET" autocomplete="off" required></div>' +
-    '<button class="btn" type="submit" id="addBtn">إضافة المسلسل</button>' +
-    "</form></section>";
+    "";
 
   const script =
     "<script>\n" +
@@ -329,24 +319,6 @@ export function renderHome(seriesList) {
     "  });\n" +
     "  var noResults = document.getElementById('noResults');\n" +
     "  if (noResults) noResults.style.display = (cards.length > 0 && visible === 0) ? '' : 'none';\n" +
-    "});\n" +
-    "document.getElementById('addForm').addEventListener('submit', async function (e) {\n" +
-    "  e.preventDefault();\n" +
-    "  var btn = document.getElementById('addBtn');\n" +
-    "  var url = document.getElementById('playlistUrl').value.trim();\n" +
-    "  var secret = document.getElementById('adminSecret').value;\n" +
-    "  btn.disabled = true; btn.textContent = 'جارٍ إضافة المسلسل...';\n" +
-    "  showAlert('addAlert', 'جارٍ جلب الحلقات من يوتيوب...', 'info');\n" +
-    "  try {\n" +
-    "    var res = await fetch('/api/series', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ playlistUrl: url, adminSecret: secret }) });\n" +
-    "    var data = await res.json().catch(function () { return {}; });\n" +
-    "    if (!res.ok) throw new Error(data.error || 'فشلت إضافة المسلسل.');\n" +
-    "    showAlert('addAlert', 'تمت إضافة المسلسل بنجاح: ' + (data.series && data.series.title ? data.series.title : ''), 'success');\n" +
-    "    setTimeout(function () { window.location.reload(); }, 1200);\n" +
-    "  } catch (err) {\n" +
-    "    showAlert('addAlert', err.message || 'حدث خطأ أثناء الإضافة.', 'error');\n" +
-    "    btn.disabled = false; btn.textContent = 'إضافة المسلسل';\n" +
-    "  }\n" +
     "});\n" +
     "refreshContinueBadges();\n" +
     "</script>";
