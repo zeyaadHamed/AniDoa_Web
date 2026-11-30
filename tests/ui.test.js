@@ -37,7 +37,7 @@ describe("renderHome", () => {
     assert.ok(html.includes("<svg"), "logo SVG missing");
     assert.ok(html.includes("ارتقِ إلى"), "cultivation hero missing");
     assert.ok(html.includes("Anime4Up"), "Anime4Up source badge missing");
-    assert.ok(html.includes("Animxin"), "Animxin source badge missing");
+    assert.ok(html.includes("AnimXin"), "Animxin source badge missing");
     assert.ok(html.includes("Test Series"), "series title missing");
     assert.ok(html.includes('id="searchInput"'), "search input missing");
     assert.ok(html.includes('id="catalogSearch"'), "source catalog search missing");
