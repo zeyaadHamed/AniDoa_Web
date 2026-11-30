@@ -33,4 +33,19 @@ describe("provider catalog parsing", () => {
     assert.equal(result.results.length, 1);
     assert.equal(result.searchedMirror, "https://animexin.dev");
   });
+
+  it("loads an allowlisted series page and discovers episode URLs", async () => {
+    const html = '<title>Renegade Immortal - AnimXin</title>' +
+      '<meta property="og:image" content="https://animxin.asia/poster.jpg">' +
+      '<a href="/renegade-immortal-episode-169/">Renegade Immortal Episode 169</a>';
+    const series = await fetchProviderSeries("animxin", "https://animxin.asia/anime/renegade-immortal/", async () =>
+      new Response(html, { status: 200, headers: { "Content-Type": "text/html" } })
+    );
+    assert.equal(series.episodeCount, 1);
+    assert.equal(series.episodes[0].kind, "episode");
+    await assert.rejects(
+      () => fetchProviderSeries("animxin", "https://evil.example/anime/test"),
+      /لا ينتمي/
+    );
+  });
 });
