@@ -2,7 +2,7 @@
  * AniDoa — src/ui.js
  * كل واجهات المنصة: HTML + CSS + JavaScript المضمّن.
  * Mobile-First Dark Mode، RTL، خط Cairo.
- * الألوان: خلفية #0B0F19، كروت #151C2C، أساسي #10B981، ثانوي #F59E0B.
+ * الألوان: خلفية #0B0F19، كروت #151C2C، أساسي قرمزي #C83C52، ثانوي ذهبي #D7B779.
  */
 
 import { findActiveCue, cuesToSrt, sortCues } from "./cues.js";
@@ -28,19 +28,19 @@ export function logoSVG(size) {
   return (
     '<svg width="' + s + '" height="' + s + '" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="AniDoa logo">' +
     '<defs><linearGradient id="qiGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">' +
-    '<stop stop-color="#10B981"/><stop offset="1" stop-color="#F59E0B"/></linearGradient></defs>' +
+    '<stop stop-color="#C83C52"/><stop offset="1" stop-color="#D7B779"/></linearGradient></defs>' +
     '<circle cx="32" cy="32" r="28" stroke="url(#qiGrad)" stroke-width="3" opacity="0.95"/>' +
-    '<circle cx="32" cy="32" r="22" stroke="#10B981" stroke-width="1.5" stroke-dasharray="4 5" opacity="0.55"/>' +
-    '<circle cx="50" cy="14" r="3.2" fill="#F59E0B"/>' +
-    '<circle cx="14" cy="48" r="2.4" fill="#10B981"/>' +
-    '<path d="M27 21.5v21c0 1.6 1.7 2.6 3.1 1.8l16.5-10.5c1.3-.8 1.3-2.7 0-3.6L30.1 19.7c-1.4-.8-3.1.2-3.1 1.8z" fill="#10B981"/>' +
+    '<circle cx="32" cy="32" r="22" stroke="#C83C52" stroke-width="1.5" stroke-dasharray="4 5" opacity="0.55"/>' +
+    '<circle cx="50" cy="14" r="3.2" fill="#D7B779"/>' +
+    '<circle cx="14" cy="48" r="2.4" fill="#C83C52"/>' +
+    '<path d="M27 21.5v21c0 1.6 1.7 2.6 3.1 1.8l16.5-10.5c1.3-.8 1.3-2.7 0-3.6L30.1 19.7c-1.4-.8-3.1.2-3.1 1.8z" fill="#C83C52"/>' +
     "</svg>"
   );
 }
 
 const BASE_CSS = `
 *{box-sizing:border-box}
-:root{--bg:#0B0F19;--card:#151C2C;--card2:#1B2438;--primary:#10B981;--secondary:#F59E0B;--text:#F1F5F9;--muted:#94A3B8;--border:#24304A;--danger:#EF4444}
+:root{--bg:#0B0F19;--card:#151C2C;--card2:#1B2438;--primary:#C83C52;--secondary:#D7B779;--text:#F1F5F9;--muted:#94A3B8;--border:#24304A;--danger:#EF4444}
 html{direction:rtl}
 body{margin:0;font-family:'Cairo',system-ui,-apple-system,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;line-height:1.7}
 a{color:inherit;text-decoration:none}
@@ -62,10 +62,10 @@ h2{font-size:20px;margin:24px 0 12px}
 .searchbar{display:flex;gap:10px;margin:16px 0 20px}
 .searchbar input{flex:1;background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:12px;padding:12px 14px;font-size:16px;outline:none}
 .searchbar input:focus{border-color:var(--primary)}
-.btn{border:none;border-radius:12px;padding:12px 18px;font-weight:800;font-size:15px;background:var(--primary);color:#04150E;transition:transform .08s ease,filter .15s}
+.btn{border:none;border-radius:12px;padding:12px 18px;font-weight:800;font-size:15px;background:linear-gradient(135deg,#D94B63,#A9233B);color:#FFFFFF;transition:transform .08s ease,filter .15s}
 .btn:hover{filter:brightness(1.08)}
 .btn:active{transform:scale(.98)}
-.btn.secondary{background:var(--secondary);color:#221503}
+.btn.secondary{background:var(--secondary);color:#21170A}
 .btn.ghost{background:var(--card);color:var(--text);border:1px solid var(--border)}
 .btn.danger{background:transparent;color:#FCA5A5;border:1px solid #7F1D1D}
 .btn.small{padding:8px 12px;font-size:13px;border-radius:10px}
@@ -114,7 +114,7 @@ footer{border-top:1px solid var(--border);color:var(--muted);text-align:center;p
 .controls-row:last-child{margin-bottom:0}
 .controls-label{font-weight:800;font-size:13px;color:var(--muted);min-width:92px}
 .chip{border:1px solid var(--border);background:#0B0F19;color:var(--text);border-radius:999px;padding:7px 12px;font-weight:800;font-size:13px}
-.chip.active{background:var(--primary);color:#04150E;border-color:var(--primary)}
+.chip.active{background:var(--primary);color:#FFFFFF;border-color:var(--primary)}
 .chip:hover{border-color:var(--primary)}
 input[type=range]{accent-color:var(--primary)}
 .sync-value{font-weight:800;color:var(--secondary);min-width:64px;text-align:center}
@@ -125,15 +125,64 @@ input[type=range]{accent-color:var(--primary)}
 @media(min-width:760px){.ep-list{grid-template-columns:1fr 1fr}}
 .ep-item{display:flex;gap:12px;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:10px;align-items:center;text-align:start;width:100%;color:var(--text)}
 .ep-item:hover{border-color:var(--primary)}
-.ep-item.current{border-color:var(--primary);background:#12241D}
+.ep-item.current{border-color:var(--primary);background:#2B1420}
 .ep-item img{width:120px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;flex-shrink:0;background:#0F172A}
 .ep-item .ep-num{font-size:12px;color:var(--secondary);font-weight:800}
 .ep-item .ep-title{font-weight:700;font-size:14px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.resume-bar{display:none;background:rgba(16,185,129,.14);border:1px solid rgba(16,185,129,.5);border-radius:12px;padding:12px 14px;margin:14px 0;font-weight:700}
+.resume-bar{display:none;background:rgba(200,60,82,.14);border:1px solid rgba(200,60,82,.5);border-radius:12px;padding:12px 14px;margin:14px 0;font-weight:700}
 .resume-bar.show{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 .manual-box{margin-top:12px;border-top:1px dashed var(--border);padding-top:12px}
 .file-input{width:100%;padding:10px;background:#0B0F19;border:1px dashed var(--border);border-radius:12px;color:var(--text)}
 .checkbox-row{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px}
+
+body{background:radial-gradient(ellipse at 82% 8%,rgba(123,29,53,.20),transparent 34%),radial-gradient(ellipse at 4% 42%,rgba(44,67,103,.13),transparent 30%),var(--bg)}
+header.site{background:rgba(8,10,17,.91);border-bottom-color:rgba(200,60,82,.22);box-shadow:0 8px 28px rgba(0,0,0,.16)}
+.brand{font-family:Georgia,serif;letter-spacing:.4px}
+.brand .logo-text em{color:#F05A70}
+.nav a{background:rgba(21,28,44,.82);border-color:rgba(255,255,255,.08);transition:border-color .2s,background .2s}
+.nav a:hover{background:rgba(200,60,82,.12);border-color:var(--primary)}
+.container{padding-bottom:58px}
+.home-hero{position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(210px,.8fr);align-items:center;gap:25px;min-height:300px;margin:28px 0 24px;padding:34px 36px;border:1px solid rgba(200,60,82,.30);border-radius:24px;overflow:hidden;background:linear-gradient(115deg,rgba(23,18,31,.98),rgba(38,18,31,.88) 55%,rgba(15,22,35,.95));box-shadow:0 20px 60px rgba(0,0,0,.24),inset 0 1px rgba(255,255,255,.04)}
+.home-hero:before{content:"";position:absolute;z-index:-1;width:360px;height:360px;border:1px solid rgba(215,183,121,.18);border-radius:50%;left:7%;top:50%;transform:translateY(-50%);box-shadow:0 0 0 22px rgba(215,183,121,.025),0 0 0 48px rgba(215,183,121,.018)}
+.hero-kicker,.section-kicker{display:inline-flex;align-items:center;gap:9px;color:var(--secondary);font-size:11px;font-weight:900;letter-spacing:2px}
+.hero-kicker:before{content:"";width:7px;height:7px;border-radius:50%;background:#F05A70;box-shadow:0 0 13px #F05A70}
+.hero-title{font-size:clamp(30px,5vw,54px);font-weight:900;line-height:1.3;margin:12px 0}
+.hero-title span{display:block;color:#F05A70;text-shadow:0 0 28px rgba(240,90,112,.22)}
+.hero-subtitle{max-width:570px;line-height:2;margin-bottom:0}
+.hero-metrics{display:flex;gap:28px;flex-wrap:wrap;margin-top:23px}
+.hero-metrics strong{display:block;color:var(--secondary);font:700 20px Georgia,serif}
+.hero-metrics span{font-size:11px;color:var(--muted)}
+.hero-seal{justify-self:center;position:relative;width:190px;height:190px;display:flex;flex-direction:column;align-items:center;justify-content:center;border:1px solid rgba(215,183,121,.55);border-radius:50%;color:var(--secondary);background:radial-gradient(circle,rgba(200,60,82,.18),transparent 68%);box-shadow:0 0 55px rgba(200,60,82,.13),inset 0 0 35px rgba(215,183,121,.06)}
+.hero-seal:before,.hero-seal:after{content:"";position:absolute;inset:12px;border:1px solid rgba(215,183,121,.25);border-radius:50%}
+.hero-seal:after{inset:-12px;border-style:dashed;opacity:.55}
+.hero-seal span{font-size:88px;line-height:1;text-shadow:0 0 25px rgba(215,183,121,.35)}
+.hero-seal small{font:700 9px Georgia,serif;letter-spacing:4px;margin-top:7px}
+.searchbar{margin-top:22px}
+.searchbar input{background:rgba(21,28,44,.9);border-color:rgba(255,255,255,.09)}
+.searchbar input:focus,.field input:focus,.field textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(200,60,82,.12)}
+.source-strip{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:0 0 23px;padding:12px 14px;border:1px solid var(--border);border-radius:14px;background:rgba(21,28,44,.56)}
+.source-strip-label{font-size:12px;color:var(--muted);font-weight:800;margin-inline-end:4px}
+.source-chip{display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:8px;background:rgba(200,60,82,.10);border:1px solid rgba(200,60,82,.28);font-size:12px;font-weight:800;color:#F1C2CB}
+.source-chip small{font-size:10px;color:var(--secondary);font-weight:700}
+.source-chip.active{background:rgba(16,185,129,.09);border-color:rgba(16,185,129,.28);color:#A7E8D0}
+.panel{border-color:rgba(200,60,82,.22);background:linear-gradient(145deg,rgba(21,28,44,.98),rgba(17,22,34,.98));box-shadow:0 15px 35px rgba(0,0,0,.12)}
+.panel h2{font-size:21px}
+.card{border-color:rgba(255,255,255,.08);background:linear-gradient(155deg,#182033,#111827)}
+.card:hover{border-color:rgba(240,90,112,.72);box-shadow:0 14px 35px rgba(0,0,0,.22)}
+.card img.thumb{aspect-ratio:16/10}
+.card-title{min-height:46px}
+.badge{background:rgba(215,183,121,.12);color:var(--secondary);border-color:rgba(215,183,121,.35)}
+.btn.ghost{background:#171D2B;border-color:rgba(255,255,255,.12)}
+.btn.danger{border-color:rgba(240,90,112,.45);color:#F5A0AE}
+.alert.info{background:rgba(215,183,121,.10);border-color:rgba(215,183,121,.32);color:#E8CD98}
+.spinner{border-top-color:#F05A70}
+.watch-title{font-size:24px;font-weight:900}
+.player-wrap{border-color:rgba(200,60,82,.35);box-shadow:0 16px 45px rgba(0,0,0,.25)}
+.controls{border-color:rgba(200,60,82,.22)}
+.chip.active{box-shadow:0 0 18px rgba(200,60,82,.22)}
+footer{border-color:rgba(200,60,82,.20)}
+@media(max-width:720px){.home-hero{grid-template-columns:1fr;padding:27px 22px;min-height:0}.hero-seal{width:130px;height:130px;margin-top:12px}.hero-seal span{font-size:60px}.hero-seal small{font-size:7px}.hero-title{font-size:36px}.hero-metrics{justify-content:center;gap:22px}.hero-copy{text-align:center}.hero-kicker{justify-content:center}.hero-subtitle{margin-inline:auto}.nav{gap:5px}.nav a{padding:7px 10px;font-size:12px}}
+@media(max-width:420px){.home-hero{padding:23px 16px}.hero-title{font-size:31px}.hero-metrics{gap:16px}.source-strip{gap:6px}.source-chip{font-size:11px;padding:5px 7px}}
 `;
 
 function layout(title, bodyHtml, extraScript) {
@@ -194,15 +243,21 @@ export function renderHome(seriesList) {
     .join("");
 
   const body =
-    "<h1>مكتبة الدونغهوا</h1>" +
-    '<p class="subtitle">شاهد الأنمي الصيني (الدونغهوا) بترجمة عربية احترافية بالذكاء الاصطناعي — مجاناً بالكامل.</p>' +
+    '<section class="home-hero"><div class="hero-copy"><span class="hero-kicker">THE CULTIVATION REALM</span>' +
+    '<h1 class="hero-title">ارتقِ إلى <span>قمة العوالم</span></h1>' +
+    '<p class="subtitle hero-subtitle">اكتشف عوالم الدونغهوا، معارك الطوائف، وأسرار القوة الخفية — مع ترجمة عربية ذكية قابلة للتخصيص.</p>' +
+    '<div class="hero-metrics"><div><strong>3D</strong><span>عوالم غامرة</span></div><div><strong>AR</strong><span>ترجمة عربية</span></div><div><strong>∞</strong><span>رحلات لا تنتهي</span></div></div></div>' +
+    '<div class="hero-seal" aria-hidden="true"><span>道</span><small>THE WAY</small></div></section>' +
+    '<div class="section-kicker">YOUR LIBRARY</div><h1 id="library">مكتبة العوالم</h1>' +
+    '<p class="subtitle">ابحث في مسلسلاتك المحفوظة وتابع المشاهدة من حيث توقفت.</p>' +
     '<div class="searchbar"><input id="searchInput" type="search" placeholder="ابحث عن مسلسل..." aria-label="بحث"></div>' +
+    '<div class="source-strip"><span class="source-strip-label">المصادر</span><span class="source-chip active">YouTube <small>متصل حالياً</small></span><span class="source-chip">Anime4Up <small>يتطلب ربطاً</small></span><span class="source-chip">WIT <small>يتطلب ربطاً</small></span><span class="source-chip">Animxin <small>يتطلب ربطاً</small></span></div>' +
     '<div id="resumeBar" class="resume-bar"></div>' +
     (list.length === 0
       ? '<div class="empty"><b>لا توجد مسلسلات بعد</b>أضف أول مسلسل من النموذج بالأسفل عبر رابط قائمة تشغيل يوتيوب.</div>'
       : '<div class="grid" id="seriesGrid">' + cardsHtml + "</div>") +
     '<div id="noResults" class="empty" style="display:none"><b>لا توجد نتائج مطابقة</b>جرّب كلمة بحث أخرى.</div>' +
-    '<section class="panel"><h2>إضافة مسلسل جديد</h2>' +
+    '<section class="panel" id="add-series"><h2>إضافة مسلسل جديد</h2>' +
     '<p class="subtitle">الصق رابط قائمة تشغيل يوتيوب مرة واحدة فقط — سنحفظ الحلقات ونترجم كل حلقة مرة واحدة فقط.</p>' +
     '<div id="addAlert" class="alert"></div>' +
     '<form id="addForm">' +
