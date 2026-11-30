@@ -272,8 +272,7 @@ export function renderHome(seriesList) {
   const script =
     "<script>\n" +
     "var SERIES_INDEX = " + safeJsonForHtml(list) + ";\n" +
-    "fetch('/api/providers').then(function(r){return r.json()}).then(function(data){(data.providers||[]).forEach(function(p){var el=document.getElementById('provider-'+p.id);if(!el)return;var online=(p.mirrors||[]).filter(function(m){return m.status==='online'}).length;var total=(p.mirrors||[]).length;var small=el.querySelector('small');if(small)small.textContent=online+'/'+total+' نطاقات متاحة';el.classList.toggle('active',online>0)})}).catch(function(){});\\n" +
-
+    "fetch('/api/providers').then(function(r){return r.json()}).then(function(data){(data.providers||[]).forEach(function(p){var el=document.getElementById('provider-'+p.id);if(!el)return;var online=(p.mirrors||[]).filter(function(m){return m.status==='online'}).length;var total=(p.mirrors||[]).length;var small=el.querySelector('small');if(small)small.textContent=online+'/'+total+' نطاقات متاحة';el.classList.toggle('active',online>0)})}).catch(function(){});" +
     "function showAlert(id, msg, kind) {\n" +
     "  var el = document.getElementById(id);\n" +
     "  el.textContent = msg;\n" +
