@@ -118,19 +118,47 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
   if (requested.protocol !== "https:" || !provider.mirrors.some((mirror) => new URL(mirror).hostname === requested.hostname)) {
     throw new Error("الرابط لا ينتمي إلى نطاق معروف لهذا المصدر.");
   }
-  const response = await fetchImpl(requested.toString(), {
-    method: "GET",
-    redirect: "follow",
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-    headers: { "Accept": "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AniDoaCatalog/1.0)" },
-  });
-  if (!response.ok) throw new Error("تعذر فتح صفحة المسلسل (HTTP " + response.status + ").");
-  const finalUrl = response.url || requested.toString();
-  const finalHost = new URL(finalUrl).hostname;
-  if (!provider.mirrors.some((mirror) => new URL(mirror).hostname === finalHost)) {
-    throw new Error("تم تحويل الرابط إلى نطاق خارج قائمة المصدر.");
+
+  const orderedMirrors = [
+    requested.origin,
+    ...provider.mirrors.filter((mirror) => new URL(mirror).hostname !== requested.hostname),
+  ];
+  const failures = [];
+  let html = "";
+  let finalUrl = "";
+  for (const origin of orderedMirrors) {
+    const candidate = new URL(requested.pathname + requested.search + requested.hash, origin);
+    try {
+      const response = await fetchImpl(candidate.toString(), {
+        method: "GET",
+        redirect: "follow",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+        headers: {
+          "Accept": "text/html,application/xhtml+xml",
+          "User-Agent": "Mozilla/5.0 (compatible; AniDoaCatalog/1.0)",
+        },
+      });
+      if (!response.ok) {
+        failures.push(origin + " HTTP " + response.status);
+        continue;
+      }
+      const resolvedUrl = response.url || candidate.toString();
+      const resolvedHost = new URL(resolvedUrl).hostname;
+      if (!provider.mirrors.some((mirror) => new URL(mirror).hostname === resolvedHost)) {
+        failures.push(origin + " redirected outside configured mirrors");
+        continue;
+      }
+      html = await response.text();
+      finalUrl = resolvedUrl;
+      break;
+    } catch (error) {
+      failures.push(origin + " " + (error && error.name === "TimeoutError" ? "timeout" : "unreachable"));
+    }
   }
-  const html = await response.text();
+  if (!html || !finalUrl) {
+    throw new Error("تعذر فتح صفحة المسلسل عبر مرايا المصدر المعلنة. " + failures.join("; "));
+  }
+
   const titleMatch = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i) ||
     html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const imageMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i);
