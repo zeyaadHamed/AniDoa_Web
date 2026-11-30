@@ -633,3 +633,56 @@ export function renderWatchPage(series, episode, episodes) {
 
   return layout(series.title || "مشاهدة", body, script);
 }
+
+
+export function renderExternalWatchPage(series, episode, episodes, playerConfig) {
+  const eps = Array.isArray(episodes) ? episodes : [];
+  const index = eps.findIndex((item) => item.videoId === episode.videoId);
+  const current = index >= 0 ? index : 0;
+  const previous = current > 0 ? eps[current - 1] : null;
+  const next = current < eps.length - 1 ? eps[current + 1] : null;
+  const sourceUrl = escapeHtml(episode.sourceUrl || playerConfig.episodeUrl || "");
+  const body =
+    '<a class="btn small ghost" href="/" style="margin-top:16px;display:inline-block">← العودة إلى المكتبة</a>' +
+    '<h1 class="watch-title">' + escapeHtml(series.title || "مسلسل") + '</h1>' +
+    '<p class="watch-sub">الحلقة ' + (current + 1) + ' من ' + eps.length + ' — ' + escapeHtml(episode.title || "") + '</p>' +
+    '<div class="player-wrap"><div id="dm-player" style="width:100%;aspect-ratio:16/9;background:#000"></div>' +
+    '<div class="subtitle-overlay" id="subtitleOverlay" aria-live="off"><span id="subtitleText" style="display:none"></span></div></div>' +
+    '<div id="subStatus" class="alert info show" style="margin-top:12px">جارٍ تشغيل مشغل المصدر...</div>' +
+    '<div class="controls">' +
+    '<div class="controls-row"><span class="controls-label">الترجمة العربية</span><button class="chip" id="fontDown" type="button">− تصغير</button><button class="chip" id="fontUp" type="button">+ تكبير</button><button class="chip" id="syncMinus" type="button">− 0.5 ثانية</button><span id="syncLabel" class="sync-value">0.0s</span><button class="chip" id="syncPlus" type="button">+ 0.5 ثانية</button></div>' +
+    '<div class="controls-row"><button class="chip" id="downloadSrtBtn" type="button" disabled>تحميل الترجمة (.srt)</button><a class="btn small ghost" href="' + sourceUrl + '" target="_blank" rel="noopener noreferrer">فتح صفحة المصدر</a></div>' +
+    '</div>' +
+    '<div class="panel" id="manualBox"><h2>ترجمة عربية بالذكاء الاصطناعي</h2><p class="subtitle">لو المشغل لا يوفر مساراً عربياً، ارفع ملف SRT أو VTT باللغة الإنجليزية ليحوّله AniDoa إلى ترجمة عربية متزامنة.</p>' +
+    '<div id="manualAlert" class="alert"></div><div class="field"><label for="srtFile">رفع ملف ترجمة</label><input class="file-input" id="srtFile" type="file" accept=".srt,.vtt,text/plain"></div>' +
+    '<div class="field"><label for="srtText">أو الصق نص الترجمة</label><textarea id="srtText" rows="8" placeholder="الصق محتوى ملف SRT أو VTT هنا"></textarea></div>' +
+    '<div class="field"><label for="manualAdminSecret">كلمة سر المدير</label><input id="manualAdminSecret" type="password" autocomplete="off" placeholder="ADMIN_SECRET"></div>' +
+    '<button class="btn" id="manualBtn" type="button">ترجم الآن</button></div>' +
+    '<div class="ep-nav">' +
+    (previous ? '<a class="btn ghost" href="/watch?playlist=' + encodeURIComponent(series.playlistId) + '&episode=' + encodeURIComponent(previous.videoId) + '">→ الحلقة السابقة</a>' : '<button class="btn ghost" disabled>→ الحلقة السابقة</button>') +
+    (next ? '<a class="btn" href="/watch?playlist=' + encodeURIComponent(series.playlistId) + '&episode=' + encodeURIComponent(next.videoId) + '">الحلقة التالية ←</a>' : '<button class="btn" disabled>الحلقة التالية ←</button>') +
+    '</div>';
+
+  const script =
+    '<script>\n' +
+    'var CURRENT_VIDEO_ID = ' + safeJsonForHtml(episode.videoId) + ';\n' +
+    'var PLAYLIST_ID = ' + safeJsonForHtml(series.playlistId) + ';\n' +
+    'var subtitles = []; var offset = 0; var fontSize = 20; var currentPlayer = null; var stateBusy = false; var lastText = "";\n' +
+    'function showStatus(message, kind) { var el=document.getElementById("subStatus"); el.textContent=message; el.className="alert show "+(kind||"info"); }\n' +
+    'function renderCue(time) { var cue=null; for(var i=0;i<subtitles.length;i++){if(time+offset>=subtitles[i].start && time+offset<=subtitles[i].end){cue=subtitles[i];break;}} var text=cue?cue.text:""; if(text!==lastText){lastText=text;var el=document.getElementById("subtitleText");el.textContent=text;el.style.display=text?"inline-block":"none";el.style.fontSize=fontSize+"px";}}\n' +
+    'function loadCachedSubtitles(){fetch("/api/subtitles?videoId="+encodeURIComponent(CURRENT_VIDEO_ID)+"&playlist="+encodeURIComponent(PLAYLIST_ID)).then(function(r){return r.json().then(function(d){return {ok:r.ok,data:d};});}).then(function(result){if(result.ok&&Array.isArray(result.data.subtitles)){subtitles=result.data.subtitles;document.getElementById("downloadSrtBtn").disabled=!subtitles.length;showStatus("تم تحميل الترجمة العربية المحفوظة ("+subtitles.length+" سطراً).","success");}else{showStatus(result.data.error||"لا توجد ترجمة محفوظة بعد. يمكنك رفع ملف SRT أو VTT.","info");}}).catch(function(){showStatus("تعذر تحميل الترجمة المحفوظة.","error");});}\n' +
+    'function startPlayer(){var tag=document.createElement("script");tag.src="https://geo.dailymotion.com/libs/player/'+escapeHtml(playerConfig.playerId)+'.js";tag.onload=function(){if(!window.dailymotion||!window.dailymotion.createPlayer){showStatus("تعذر تحميل مشغل Dailymotion. افتح الحلقة من المصدر.","error");return;}window.dailymotion.createPlayer("dm-player",{video:'+safeJsonForHtml(playerConfig.dailymotionVideoId)+'}).then(function(player){currentPlayer=player;showStatus("المشغل جاهز. جارٍ فحص مسارات الترجمة...","success");player.getState().then(function(state){var tracks=state&&state.videoSubtitlesList||[];if(tracks.indexOf("ar")!==-1){player.setSubtitles("ar");showStatus("تم تفعيل الترجمة العربية المتاحة من المصدر.","success");}else{showStatus("المشغل يعمل. لا يوجد مسار عربي مدمج؛ يمكنك ترجمة ملف SRT من الأسفل.","info");}}).catch(function(){});setInterval(function(){if(!currentPlayer||stateBusy)return;stateBusy=true;currentPlayer.getState().then(function(state){if(state&&typeof state.videoTime==="number")renderCue(state.videoTime);}).catch(function(){}).finally(function(){stateBusy=false;});},300);}).catch(function(){showStatus("تعذر تشغيل الفيديو داخل AniDoa. افتح صفحة المصدر بدلاً من ذلك.","error");});};tag.onerror=function(){showStatus("تعذر تحميل مكتبة المشغل. افتح صفحة المصدر.","error");};document.head.appendChild(tag);}\n' +
+    'document.getElementById("fontUp").addEventListener("click",function(){fontSize=Math.min(36,fontSize+2);document.getElementById("subtitleText").style.fontSize=fontSize+"px";});\n' +
+    'document.getElementById("fontDown").addEventListener("click",function(){fontSize=Math.max(12,fontSize-2);document.getElementById("subtitleText").style.fontSize=fontSize+"px";});\n' +
+    'function updateSync(){document.getElementById("syncLabel").textContent=(offset>=0?"+":"")+offset.toFixed(1)+"s";}\n' +
+    'document.getElementById("syncPlus").addEventListener("click",function(){offset=Math.round((offset+0.5)*10)/10;updateSync();});\n' +
+    'document.getElementById("syncMinus").addEventListener("click",function(){offset=Math.round((offset-0.5)*10)/10;updateSync();});\n' +
+    'document.getElementById("srtFile").addEventListener("change",function(e){var file=e.target.files&&e.target.files[0];if(!file)return;var reader=new FileReader();reader.onload=function(){document.getElementById("srtText").value=String(reader.result||"");};reader.readAsText(file);});\n' +
+    'document.getElementById("manualBtn").addEventListener("click",async function(){var btn=this;var alert=document.getElementById("manualAlert");var text=document.getElementById("srtText").value.trim();var secret=document.getElementById("manualAdminSecret").value;if(!text||text.length<10){alert.className="alert show error";alert.textContent="ارفع ملف SRT أو الصق الترجمة أولاً.";return;}if(!secret){alert.className="alert show error";alert.textContent="أدخل كلمة سر المدير.";return;}btn.disabled=true;btn.textContent="جارٍ الترجمة...";try{var response=await fetch("/api/translate-manual",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({videoId:CURRENT_VIDEO_ID,playlistId:PLAYLIST_ID,srtText:text,adminSecret:secret})});var data=await response.json();if(!response.ok)throw new Error(data.error||"فشلت الترجمة.");subtitles=Array.isArray(data.subtitles)?data.subtitles:[];document.getElementById("downloadSrtBtn").disabled=!subtitles.length;alert.className="alert show success";alert.textContent="تمت ترجمة الملف وحفظه ("+subtitles.length+" سطراً).";showStatus("الترجمة العربية جاهزة ومتزامنة مع الفيديو.","success");}catch(error){alert.className="alert show error";alert.textContent=error.message||"فشلت الترجمة.";}finally{btn.disabled=false;btn.textContent="ترجم الآن";}});\n' +
+    'document.getElementById("downloadSrtBtn").addEventListener("click",function(){if(!subtitles.length)return;var lines=[];function stamp(s){var ms=Math.max(0,Math.round(s*1000));var h=Math.floor(ms/3600000);var m=Math.floor((ms%3600000)/60000);var sec=Math.floor((ms%60000)/1000);var milli=ms%1000;return String(h).padStart(2,"0")+":"+String(m).padStart(2,"0")+":"+String(sec).padStart(2,"0")+","+String(milli).padStart(3,"0");}subtitles.forEach(function(cue,i){lines.push(String(i+1),stamp(cue.start)+" --> "+stamp(cue.end),cue.text,"");});var blob=new Blob(["\\uFEFF"+lines.join("\\n")],{type:"text/plain;charset=utf-8"});var url=URL.createObjectURL(blob);var a=document.createElement("a");a.href=url;a.download="AniDoa-"+CURRENT_VIDEO_ID+".srt";a.click();URL.revokeObjectURL(url);});\n' +
+    'loadCachedSubtitles();startPlayer();\n' +
+    '</script>';
+
+  return layout(series.title || "مشاهدة", body, script);
+}
+
