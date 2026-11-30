@@ -229,6 +229,19 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
     const src = decodeEntities(match[1] || match[2] || match[3] || "").trim();
     let embed;
     try { embed = new URL(src, finalUrl); } catch { continue; }
+    if (embed.hostname === "videa.hu" && embed.pathname === "/player") {
+      const videaVideoId = embed.searchParams.get("v");
+      if (/^[A-Za-z0-9_-]{16}$/.test(videaVideoId || "")) {
+        return {
+          providerId,
+          providerName: provider.name,
+          episodeUrl: finalUrl,
+          playerType: "videa",
+          videaVideoId,
+          embedUrl: embed.toString(),
+        };
+      }
+    }
     if (embed.hostname !== "geo.dailymotion.com") continue;
     const playerMatch = embed.pathname.match(/^\/player\/([A-Za-z0-9_-]+)\.html$/);
     const dailymotionVideoId = embed.searchParams.get("video");
