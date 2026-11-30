@@ -26,6 +26,7 @@
  */
 
 import { getEnglishSubtitles, parseSRT, parseVTT, NoSubtitlesError, fetchWithTimeout } from "./subtitles.js";
+import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
 import { translateSubtitles, getActiveModel } from "./translator.js";
 import { renderHome, renderWatchPage, renderErrorPage, logoSVG } from "./ui.js";
 import {
@@ -605,6 +606,12 @@ async function handleTranslateManual(request, env) {
   }
 }
 
+async function refreshProviderHealth(env) {
+  const health = await checkProviderMirrors();
+  await kvPutJson(env, "providers:health", health);
+  return health;
+}
+
 async function handleHome(env) {
   const seriesList = await listSeriesIndex(env);
   return htmlResponse(renderHome(seriesList));
@@ -719,6 +726,11 @@ export default {
         );
       }
 
+      if (path === "/api/providers" && method === "GET") {
+        const health = await kvGetJson(env, "providers:health");
+        return jsonResponse({ providers: publicProviderRegistry(health), checkedAt: health && health.checkedAt || null });
+      }
+
       if (path === "/api/series" && method === "GET") {
         const seriesList = await listSeriesIndex(env);
         return jsonResponse({ series: seriesList });
@@ -764,5 +776,12 @@ export default {
       }
       return htmlResponse(renderErrorPage("حدث خطأ غير متوقع", "حاول تحديث الصفحة."), 500);
     }
+  },
+  async scheduled(controller, env, ctx) {
+    const task = refreshProviderHealth(env).catch((error) => {
+      console.error("[AniDoa] Scheduled provider health check failed:", error && error.message);
+    });
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(task);
+    else await task;
   },
 };
