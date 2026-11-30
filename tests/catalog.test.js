@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { parseCatalogLinks, searchProviderCatalog, fetchProviderSeries } from "../src/catalog.js";
+import { parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest } from "../src/catalog.js";
 
 describe("provider catalog parsing", () => {
   it("extracts same-site matching series and episode links", () => {
@@ -47,5 +47,17 @@ describe("provider catalog parsing", () => {
       () => fetchProviderSeries("animxin", "https://evil.example/anime/test"),
       /لا ينتمي/
     );
+  });
+  it("discovers recent episode links from a provider homepage", async () => {
+    const latest = await fetchProviderLatest("animxin", async () =>
+      new Response(
+        '<a href="/renegade-immortal-episode-169/">Renegade Immortal Episode 169</a>' +
+        '<a href="/anime/renegade-immortal/">Renegade Immortal</a>',
+        { status: 200 }
+      )
+    );
+    assert.equal(latest.episodes.length, 1);
+    assert.equal(latest.episodes[0].kind, "episode");
+    assert.equal(latest.providerId, "animxin");
   });
 });
