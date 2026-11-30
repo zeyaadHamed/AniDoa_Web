@@ -13,7 +13,7 @@ export const PROVIDERS = [
   {
     id: "witanime",
     name: "WIT",
-    mirrors: ["https://witanime.net", "https://witanime.site", "https://witanime.plus", "https://witanime.com"],
+    mirrors: ["https://witanime.net", "https://witanime.site", "https://witanime.rest", "https://witanime.xyz"],
   },
   {
     id: "animxin",
