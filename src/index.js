@@ -27,7 +27,7 @@
 
 import { getEnglishSubtitles, parseSRT, parseVTT, NoSubtitlesError, fetchWithTimeout } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
-import { searchProviderCatalog } from "./catalog.js";
+import { searchProviderCatalog, fetchProviderSeries } from "./catalog.js";
 import { translateSubtitles, getActiveModel } from "./translator.js";
 import { renderHome, renderWatchPage, renderErrorPage, logoSVG } from "./ui.js";
 import {
@@ -725,6 +725,17 @@ export default {
             headers: { "Content-Type": "image/svg+xml", "Cache-Control": "max-age=86400" },
           })
         );
+      }
+
+      if (path === "/api/catalog/series" && method === "GET") {
+        const provider = url.searchParams.get("provider") || "";
+        const sourceUrl = url.searchParams.get("url") || "";
+        try {
+          const series = await fetchProviderSeries(provider, sourceUrl);
+          return jsonResponse(series);
+        } catch (error) {
+          return errorResponse(error && error.message ? error.message : "تعذر جلب حلقات المسلسل.", 400);
+        }
       }
 
       if (path === "/api/catalog/search" && method === "GET") {
