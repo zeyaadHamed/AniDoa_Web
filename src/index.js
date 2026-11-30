@@ -688,7 +688,9 @@ async function refreshProviderCatalog(env) {
 
 async function refreshImportedProviderSeries(env) {
   const index = await listSeriesIndex(env);
-  const candidates = index.filter((entry) => entry && entry.sourceType === "provider")\n    .sort((a, b) => String(a.fetchedAt || a.addedAt || "").localeCompare(String(b.fetchedAt || b.addedAt || "")))\n    .slice(0, 5);
+  const candidates = index.filter((entry) => entry && entry.sourceType === "provider")
+    .sort((a, b) => String(a.fetchedAt || a.addedAt || "").localeCompare(String(b.fetchedAt || b.addedAt || "")))
+    .slice(0, 5);
   const outcomes = await Promise.all(candidates.map(async (entry) => {
     const existing = await kvGetJson(env, "playlist:" + entry.playlistId);
     if (!existing || !existing.sourceUrl || !existing.providerId) return { playlistId: entry.playlistId, skipped: true };
