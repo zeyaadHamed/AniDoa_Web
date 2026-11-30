@@ -476,7 +476,10 @@ async function handleGetSubtitles(request, env, url) {
       subtitles: cached.subtitles,
     });
   }
-  if (videoId.startsWith("DM_")) {\n    return errorResponse("لا توجد ترجمة نصية قابلة للسحب تلقائياً من هذا المشغل. ارفع ملف SRT أو VTT لترجمته.", 404, { code: "NO_SUBTITLES", manual: true });\n  }\n  let english;
+  if (videoId.startsWith("DM_")) {
+    return errorResponse("لا توجد ترجمة نصية قابلة للسحب تلقائياً من هذا المشغل. ارفع ملف SRT أو VTT لترجمته.", 404, { code: "NO_SUBTITLES", manual: true });
+  }
+  let english;
   try {
     english = await getEnglishSubtitles(videoId, env);
   } catch (e) {
