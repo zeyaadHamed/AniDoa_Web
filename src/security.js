@@ -74,14 +74,14 @@ export function extractPlaylistId(input) {
  * معرّف فيديو يوتيوب صالح: 11 حرفاً بالضبط من [A-Za-z0-9_-].
  */
 export function isValidVideoId(id) {
-  return typeof id === "string" && /^[A-Za-z0-9_-]{11}$/.test(id);
+  return typeof id === "string" && (/^[A-Za-z0-9_-]{11}$/.test(id) || /^DM_[A-Fa-f0-9]{24}$/.test(id));
 }
 
 /**
  * معرّف قائمة تشغيل صالح: 10 إلى 64 حرفاً من [A-Za-z0-9_-].
  */
 export function isValidPlaylistId(id) {
-  return typeof id === "string" && /^[A-Za-z0-9_-]{10,64}$/.test(id);
+  return typeof id === "string" && (/^[A-Za-z0-9_-]{10,64}$/.test(id) || /^SRC_[A-Fa-f0-9]{24}$/.test(id));
 }
 
 /**
