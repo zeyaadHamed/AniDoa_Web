@@ -223,14 +223,14 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
     throw new Error("تم تحويل صفحة الحلقة إلى نطاق خارج قائمة المصدر.");
   }
   const html = await response.text();
-  const iframePattern = /<iframe\\b[^>]*?src\\s*=\\s*(?:"([^"]+)"|'([^']+)'|([^\\s>]+))[^>]*>/gi;
+  const iframePattern = /<iframe\b[^>]*?src\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>/gi;
   let match;
   while ((match = iframePattern.exec(html))) {
     const src = decodeEntities(match[1] || match[2] || match[3] || "").trim();
     let embed;
     try { embed = new URL(src, finalUrl); } catch { continue; }
     if (embed.hostname !== "geo.dailymotion.com") continue;
-    const playerMatch = embed.pathname.match(/^\\/player\\/([A-Za-z0-9_-]+)\\.html$/);
+    const playerMatch = embed.pathname.match(/^\/player\/([A-Za-z0-9_-]+)\.html$/);
     const dailymotionVideoId = embed.searchParams.get("video");
     if (!playerMatch || !dailymotionVideoId || !/^[A-Za-z0-9_-]{5,40}$/.test(dailymotionVideoId)) continue;
     return {
