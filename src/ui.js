@@ -361,7 +361,16 @@ export function renderWatchPage(series, episode, episodes) {
       : "") +
     '<div class="player-wrap"><div id="yt-player"></div>' +
     '<div class="subtitle-overlay" id="subtitleOverlay" aria-live="off"><span id="subtitleText" style="display:none"></span></div></div>' +
-    '<div id="subStatus" class="alert info show" style="margin-top:12px"><span class="spinner"></span> جارٍ تحميل الترجمة العربية...</div>' +
+    (Array.isArray(playerConfig.players) && playerConfig.players.length > 1
+      ? '<div class="controls"><div class="controls-row"><span class="controls-label">مصادر التشغيل</span>' +
+        playerConfig.players.map(function (item, playerIndex) {
+          const active = playerIndex === playerConfig.selectedPlayerIndex;
+          const href = '/watch?playlist=' + encodeURIComponent(series.playlistId) + '&episode=' + encodeURIComponent(episode.videoId) + '&player=' + playerIndex;
+          return '<a class="chip' + (active ? ' active' : '') + '" href="' + href + '">' + escapeHtml(item.label || item.playerType) + ' ' + (playerIndex + 1) + '</a>';
+        }).join('') +
+        '</div></div>'
+      : '') +
+    '<div id="subStatus' class="alert info show" style="margin-top:12px"><span class="spinner"></span> جارٍ تحميل الترجمة العربية...</div>' +
     '<div class="controls">' +
     '<div class="controls-row"><span class="controls-label">حجم الخط</span>' +
     '<button class="chip" id="fontDown" type="button">− تصغير</button>' +
@@ -661,11 +670,11 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig)
     '<h1 class="watch-title">' + escapeHtml(series.title || "مسلسل") + '</h1>' +
     '<p class="watch-sub">الحلقة ' + (current + 1) + ' من ' + eps.length + ' — ' + escapeHtml(episode.title || "") + '</p>' +
     '<div class="player-wrap">' + playerMarkup +
-    '<div class="subtitle-overlay" id="subtitleOverlay" aria-live="off"><span id="subtitleText" style="display:none"></span></div></div>' +
+    '<div class="subtitle-overlay' id="subtitleOverlay" aria-live="off"><span id="subtitleText" style="display:none"></span></div></div>' +
     '<div id="subStatus" class="alert info show" style="margin-top:12px">جارٍ تشغيل مشغل المصدر...</div>' +
     '<div class="controls">' +
     '<div class="controls-row"><span class="controls-label">الترجمة العربية</span><button class="chip" id="fontDown" type="button">− تصغير</button><button class="chip" id="fontUp" type="button">+ تكبير</button><button class="chip" id="syncMinus" type="button">− 0.5 ثانية</button><span id="syncLabel" class="sync-value">0.0s</span><button class="chip" id="syncPlus" type="button">+ 0.5 ثانية</button></div>' +
-    '<div class="controls-row"><button class="chip" id="downloadSrtBtn" type="button" disabled>تحميل الترجمة (.srt)</button><a class="btn small ghost" href="' + sourceUrl + '" target="_blank" rel="noopener noreferrer">فتح صفحة المصدر</a></div>' +
+    '<div class="controls-row"><button class="chip" id="downloadSrtBtn" type="button" disabled>تحميل الترجمة (.srt)</button><span class="subtitle">المشاهدة داخل AniDoa من مشغل المصدر المختار</span></div>' +
     '</div>' +
     '<div class="panel" id="manualBox"><h2>ترجمة عربية بالذكاء الاصطناعي</h2><p class="subtitle">لو المشغل لا يوفر مساراً عربياً، ارفع ملف SRT أو VTT باللغة الإنجليزية ليحوّله AniDoa إلى ترجمة عربية متزامنة.</p>' +
     '<div id="manualAlert" class="alert"></div><div class="field"><label for="srtFile">رفع ملف ترجمة</label><input class="file-input" id="srtFile" type="file" accept=".srt,.vtt,text/plain"></div>' +
