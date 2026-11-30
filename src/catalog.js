@@ -241,7 +241,7 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
         continue;
       }
       const html = await response.text();
-      const iframePattern = /<iframe\\b[^>]*?src\\s*=\\s*(?:"([^"]+)"|'([^']+)'|([^\\s>]+))[^>]*>/gi;
+      const iframePattern = /<iframe\b[^>]*?src\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>/gi;
       let match;
       while ((match = iframePattern.exec(html))) {
         const src = decodeEntities(match[1] || match[2] || match[3] || "").trim();
@@ -258,7 +258,7 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
           }
         }
         if (embed.hostname !== "geo.dailymotion.com") continue;
-        const playerMatch = embed.pathname.match(/^\\/player\\/([A-Za-z0-9_-]+)\\.html$/);
+        const playerMatch = embed.pathname.match(/^\/player\/([A-Za-z0-9_-]+)\.html$/);
         const dailymotionVideoId = embed.searchParams.get("video");
         if (!playerMatch || !dailymotionVideoId || !/^[A-Za-z0-9_-]{5,40}$/.test(dailymotionVideoId)) continue;
         return {
