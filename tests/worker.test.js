@@ -64,6 +64,7 @@ test("health reports not-ready when required secrets are missing", async () => {
   assert.deepEqual(body.configuration, {
     providerCatalog: true,
     dailymotionPlayer: true,
+    videaSync: false,
     youtubeLegacy: false,
     gemini: false,
     admin: false,
