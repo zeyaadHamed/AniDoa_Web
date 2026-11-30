@@ -792,7 +792,7 @@ async function handleWatch(env, url) {
   if (series.sourceType === "provider" || episode.sourceType === "provider") {
     try {
       const player = await fetchProviderEpisode(series.providerId || episode.providerId, episode.sourceUrl);
-      return htmlResponse(renderExternalWatchPage(series, episode, episodes, player));
+      return htmlResponse(renderExternalWatchPage(series, episode, episodes, { ...player, apiKey: env && env.VIDEA_API_KEY || "" }));
     } catch (error) {
       return htmlResponse(renderErrorPage("تعذر تشغيل الحلقة داخل AniDoa", (error && error.message ? error.message : "المشغل غير مدعوم.") + " يمكنك فتح الحلقة من المصدر الأصلي: " + episode.sourceUrl), 502);
     }
