@@ -118,19 +118,47 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
   if (requested.protocol !== "https:" || !provider.mirrors.some((mirror) => new URL(mirror).hostname === requested.hostname)) {
     throw new Error("الرابط لا ينتمي إلى نطاق معروف لهذا المصدر.");
   }
-  const response = await fetchImpl(requested.toString(), {
-    method: "GET",
-    redirect: "follow",
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-    headers: { "Accept": "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AniDoaCatalog/1.0)" },
-  });
-  if (!response.ok) throw new Error("تعذر فتح صفحة المسلسل (HTTP " + response.status + ").");
-  const finalUrl = response.url || requested.toString();
-  const finalHost = new URL(finalUrl).hostname;
-  if (!provider.mirrors.some((mirror) => new URL(mirror).hostname === finalHost)) {
-    throw new Error("تم تحويل الرابط إلى نطاق خارج قائمة المصدر.");
+
+  const orderedMirrors = [
+    requested.origin,
+    ...provider.mirrors.filter((mirror) => new URL(mirror).hostname !== requested.hostname),
+  ];
+  const failures = [];
+  let html = "";
+  let finalUrl = "";
+  for (const origin of orderedMirrors) {
+    const candidate = new URL(requested.pathname + requested.search + requested.hash, origin);
+    try {
+      const response = await fetchImpl(candidate.toString(), {
+        method: "GET",
+        redirect: "follow",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+        headers: {
+          "Accept": "text/html,application/xhtml+xml",
+          "User-Agent": "Mozilla/5.0 (compatible; AniDoaCatalog/1.0)",
+        },
+      });
+      if (!response.ok) {
+        failures.push(origin + " HTTP " + response.status);
+        continue;
+      }
+      const resolvedUrl = response.url || candidate.toString();
+      const resolvedHost = new URL(resolvedUrl).hostname;
+      if (!provider.mirrors.some((mirror) => new URL(mirror).hostname === resolvedHost)) {
+        failures.push(origin + " redirected outside configured mirrors");
+        continue;
+      }
+      html = await response.text();
+      finalUrl = resolvedUrl;
+      break;
+    } catch (error) {
+      failures.push(origin + " " + (error && error.name === "TimeoutError" ? "timeout" : "unreachable"));
+    }
   }
-  const html = await response.text();
+  if (!html || !finalUrl) {
+    throw new Error("تعذر فتح صفحة المسلسل عبر مرايا المصدر المعلنة. " + failures.join("; "));
+  }
+
   const titleMatch = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i) ||
     html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const imageMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i);
@@ -210,60 +238,88 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
   if (requested.protocol !== "https:" || !provider.mirrors.some((mirror) => new URL(mirror).hostname === requested.hostname)) {
     throw new Error("رابط الحلقة لا ينتمي إلى نطاق معروف لهذا المصدر.");
   }
-  const response = await fetchImpl(requested.toString(), {
-    method: "GET",
-    redirect: "follow",
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-    headers: { "Accept": "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AniDoaPlayer/1.0)" },
-  });
-  if (!response.ok) throw new Error("تعذر فتح صفحة الحلقة (HTTP " + response.status + ").");
-  const finalUrl = response.url || requested.toString();
-  const finalHost = new URL(finalUrl).hostname;
-  if (!provider.mirrors.some((mirror) => new URL(mirror).hostname === finalHost)) {
-    throw new Error("تم تحويل صفحة الحلقة إلى نطاق خارج قائمة المصدر.");
-  }
-  const html = await response.text();
-  const iframePattern = /<iframe\b[^>]*?src\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>/gi;
-  const players = [];
-  const seen = new Set();
-  let match;
-  while ((match = iframePattern.exec(html)) && players.length < 8) {
-    const src = decodeEntities(match[1] || match[2] || match[3] || "").trim();
-    let embed;
-    try { embed = new URL(src, finalUrl); } catch { continue; }
-    if (embed.protocol !== "https:" || embed.username || embed.password) continue;
-    let player = null;
-    if (embed.hostname === "videa.hu" && embed.pathname === "/player") {
-      const videaVideoId = embed.searchParams.get("v");
-      if (/^[A-Za-z0-9_-]{16}$/.test(videaVideoId || "")) {
-        player = { playerType: "videa", videaVideoId, embedUrl: embed.toString(), label: "Videa" };
+
+  // Retry only the same public path on explicitly configured provider mirrors.
+  // This is ordinary failover, not a challenge, CAPTCHA, or access-control bypass.
+  const orderedMirrors = [
+    requested.origin,
+    ...provider.mirrors.filter((mirror) => new URL(mirror).hostname !== requested.hostname),
+  ];
+  const failures = [];
+  for (const origin of orderedMirrors) {
+    const candidate = new URL(requested.pathname + requested.search + requested.hash, origin);
+    try {
+      const response = await fetchImpl(candidate.toString(), {
+        method: "GET",
+        redirect: "follow",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+        headers: {
+          "Accept": "text/html,application/xhtml+xml",
+          "User-Agent": "Mozilla/5.0 (compatible; AniDoaPlayer/1.0)",
+        },
+      });
+      if (!response.ok) {
+        failures.push(origin + " HTTP " + response.status);
+        continue;
       }
-    } else if (embed.hostname === "geo.dailymotion.com") {
-      const playerMatch = embed.pathname.match(/^\/player\/([A-Za-z0-9_-]+)\.html$/);
-      const dailymotionVideoId = embed.searchParams.get("video");
-      if (playerMatch && dailymotionVideoId && /^[A-Za-z0-9_-]{5,40}$/.test(dailymotionVideoId)) {
-        player = {
-          playerType: "dailymotion",
-          playerId: playerMatch[1],
-          dailymotionVideoId,
-          embedUrl: embed.toString(),
-          label: "Dailymotion",
+      const finalUrl = response.url || candidate.toString();
+      const finalHost = new URL(finalUrl).hostname;
+      if (!provider.mirrors.some((mirror) => new URL(mirror).hostname === finalHost)) {
+        failures.push(origin + " redirected outside configured mirrors");
+        continue;
+      }
+
+      const html = await response.text();
+      const iframePattern = /<iframe\b[^>]*?src\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>/gi;
+      const players = [];
+      const seen = new Set();
+      let match;
+      while ((match = iframePattern.exec(html)) && players.length < 8) {
+        const src = decodeEntities(match[1] || match[2] || match[3] || "").trim();
+        let embed;
+        try { embed = new URL(src, finalUrl); } catch { continue; }
+        if (embed.protocol !== "https:" || embed.username || embed.password) continue;
+
+        let player = null;
+        if (embed.hostname === "videa.hu" && embed.pathname === "/player") {
+          const videaVideoId = embed.searchParams.get("v");
+          if (/^[A-Za-z0-9_-]{16}$/.test(videaVideoId || "")) {
+            player = { playerType: "videa", videaVideoId, embedUrl: embed.toString(), label: "Videa" };
+          }
+        } else if (embed.hostname === "geo.dailymotion.com") {
+          const playerMatch = embed.pathname.match(/^\/player\/([A-Za-z0-9_-]+)\.html$/);
+          const dailymotionVideoId = embed.searchParams.get("video");
+          if (playerMatch && dailymotionVideoId && /^[A-Za-z0-9_-]{5,40}$/.test(dailymotionVideoId)) {
+            player = {
+              playerType: "dailymotion",
+              playerId: playerMatch[1],
+              dailymotionVideoId,
+              embedUrl: embed.toString(),
+              label: "Dailymotion",
+            };
+          }
+        }
+        if (player && !seen.has(player.embedUrl)) {
+          seen.add(player.embedUrl);
+          players.push(player);
+        }
+      }
+      if (players.length) {
+        return {
+          providerId,
+          providerName: provider.name,
+          episodeUrl: finalUrl,
+          players,
+          ...players[0],
         };
       }
-    }
-    if (player && !seen.has(player.embedUrl)) {
-      seen.add(player.embedUrl);
-      players.push(player);
+      failures.push(origin + " no supported public embed found");
+    } catch (error) {
+      failures.push(origin + " " + (error && error.name === "TimeoutError" ? "timeout" : "unreachable"));
     }
   }
-  if (!players.length) {
-    throw new Error("لم أجد مشغلاً داخلياً مدعوماً في صفحة الحلقة. لا يمكن تشغيل مصدر يمنع التضمين أو لا يدعم مشغلاً معروفاً.");
-  }
-  return {
-    providerId,
-    providerName: provider.name,
-    episodeUrl: finalUrl,
-    players,
-    ...players[0],
-  };
+  throw new Error(
+    "تعذر الوصول إلى صفحة الحلقة أو لم يظهر مشغل مدعوم عبر مرايا المصدر المعلنة. " +
+    (failures.length ? failures.join("; ") : "")
+  );
 }

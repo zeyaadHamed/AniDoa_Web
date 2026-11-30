@@ -8,7 +8,7 @@ export const PROVIDERS = [
   {
     id: "anime4up",
     name: "Anime4Up",
-    mirrors: ["https://anime4up.moe", "https://anime4up.rest", "https://anime4up.com"],
+    mirrors: ["https://anime4up.moe", "https://anime4up.rest", "https://w1.anime4up.rest", "https://anime4up.com"],
   },
   {
     id: "witanime",

@@ -14,6 +14,20 @@ describe("provider catalog parsing", () => {
     assert.equal(results[1].url, "https://animxin.asia/renegade-immortal-episode-169/");
   });
 
+
+  it("accepts the currently indexed Anime4Up w1 mirror after a redirect", async () => {
+    const result = await searchProviderCatalog("anime4up", "Digimon", async (url) => {
+      if (url.includes("anime4up.moe")) return new Response("blocked", { status: 403 });
+      return {
+        ok: true,
+        status: 200,
+        url: "https://w1.anime4up.rest/?s=Digimon",
+        text: async () => '<a href="/anime/digimon/">Digimon</a>',
+      };
+    });
+    assert.equal(result.results.length, 1);
+    assert.equal(result.results[0].url, "https://w1.anime4up.rest/anime/digimon/");
+  });
   it("rejects unknown providers and short searches", async () => {
     await assert.rejects(() => searchProviderCatalog("unknown", "test"), /غير معروف/);
     await assert.rejects(() => searchProviderCatalog("animxin", "a"), /حرفين/);
@@ -48,6 +62,26 @@ describe("provider catalog parsing", () => {
       /لا ينتمي/
     );
   });
+  it("retries a provider series page on configured mirrors after a 403", async () => {
+    const calls = [];
+    const series = await fetchProviderSeries(
+      "witanime",
+      "https://witanime.net/anime/example/",
+      async (url) => {
+        calls.push(url);
+        if (url.includes("witanime.net")) return new Response("blocked", { status: 403 });
+        if (url.includes("witanime.site")) {
+          return new Response('<title>Example</title><a href="/example-episode-1/">Example Episode 1</a>', { status: 200 });
+        }
+        return new Response("not found", { status: 404 });
+      }
+    );
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1], "https://witanime.site/anime/example/");
+    assert.equal(series.sourceUrl, "https://witanime.site/anime/example/");
+    assert.equal(series.episodeCount, 1);
+  });
+
   it("discovers recent episode links from a provider homepage", async () => {
     const latest = await fetchProviderLatest("animxin", async () =>
       new Response(
@@ -103,5 +137,30 @@ describe("provider catalog parsing", () => {
     assert.equal(result.players.length, 2);
     assert.deepEqual(result.players.map((player) => player.playerType), ["dailymotion", "videa"]);
     assert.equal(result.playerType, "dailymotion");
+  });
+
+  it("retries the same episode path on configured WIT mirrors after a 403", async () => {
+    const calls = [];
+    const player = await fetchProviderEpisode(
+      "witanime",
+      "https://witanime.net/anime/episode-1/",
+      async (url) => {
+        calls.push(url);
+        if (url.includes("witanime.net")) return new Response("blocked", { status: 403 });
+        if (url.includes("witanime.site")) {
+          return new Response(
+            '<iframe src="https://videa.hu/player?v=AbCdEf1234567890"></iframe>',
+            { status: 200 }
+          );
+        }
+        return new Response("not found", { status: 404 });
+      }
+    );
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0], "https://witanime.net/anime/episode-1/");
+    assert.equal(calls[1], "https://witanime.site/anime/episode-1/");
+    assert.equal(player.playerType, "videa");
+    assert.equal(player.episodeUrl, "https://witanime.site/anime/episode-1/");
+    assert.equal(player.players.length, 1);
   });
 });

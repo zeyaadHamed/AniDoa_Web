@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/zeyaadHamed/AniDoa_Web/actions/workflows/test.yml/badge.svg)](https://github.com/zeyaadHamed/AniDoa_Web/actions/workflows/test.yml)
 
-**AniDoa** منصة ويب لاكتشاف ومشاهدة الدونغهوا من مصادر متعددة (Anime4Up وWIT وAnimXin/AnimeXin)، مع مكتبة موحدة وترجمة عربية بالذكاء الاصطناعي. تدعم حالياً مشغل Dailymotion المضمّن عندما يوفره المصدر، وتعمل على **Cloudflare Workers + KV + Durable Objects** من دون سيرفر خاص. لا نضيف اشتراكات أو إعدادات دفع جديدة؛ وتظل حدود Gemini المجانية وشروطها خاضعة لحساب Google.
+**AniDoa** منصة ويب لاكتشاف ومشاهدة الدونغهوا من مصادر متعددة (Anime4Up وWIT وAnimXin/AnimeXin)، مع مكتبة موحدة وترجمة عربية بالذكاء الاصطناعي. تدعم حالياً مشغلات Dailymotion وVidea المضمّنة عندما يوفرها المصدر، مع اختيار المشغل داخل صفحة AniDoa، وتعمل على **Cloudflare Workers + KV + Durable Objects** من دون سيرفر خاص. لا نضيف اشتراكات أو إعدادات دفع جديدة؛ وتظل حدود Gemini المجانية وشروطها خاضعة لحساب Google.
 
 > ⚠️ **لا تحتاج جهازك أبداً:** كل خطوات النشر تتم من المتصفح فقط (لوحة تحكم Cloudflare + موقع GitHub). لا يوجد `npm install` ولا أوامر على جهازك. الاختبارات التلقائية تعمل على GitHub مع كل تحديث.
 
@@ -11,7 +11,7 @@
 ## ✨ المميزات
 
 - **مكتبة مسلسلات موحدة**: ابحث في كتالوج المصادر، استورد المسلسل إلى مكتبتك بكلمة سر المدير، واحفظ حتى 500 حلقة لكل مسلسل.
-- **مشغل Dailymotion وVidea مدمج** للمصادر التي تعرض أحد المشغلين، مع قراءة وقت الفيديو ومزامنة طبقة الترجمة العربية فوقه. المصادر التي لا توفر هذا النوع تفتح على موقعها الأصلي حتى يضاف لها adapter خاص.
+- **مشغلات متعددة داخل AniDoa**: يكتشف الموقع حتى 8 تضمينات مدعومة من Dailymotion وVidea ويتيح التبديل بينها داخل صفحة الحلقة. تُزامن طبقة الترجمة مع المشغل عندما تسمح واجهته بذلك. مشغلات Anime4Up الأصلية أو أي مشغل غير مدعوم تحتاج adapter موثقاً قبل ادعاء دعمها.
 - **ترجمة ذكية بـ Gemini 3.5 Flash-Lite**: تقسيم إلى دفعات 50 سطراً مع سياق متداخل (آخر سطرين)، وحل مشكلة تقطيع الجمل، وقاموس مصطلحات دونغهوا صارم (تشي، صقل، طائفة...)، مع إعادة محاولة تلقائية عند الأخطاء المؤقتة (429/500/502/503).
 - **ترجمة مرة واحدة فقط**: كل حلقة تُترجم مرة واحدة وتُحفظ في KV، ثم تفتح بعدها في أقل من 50ms مجاناً.
 - **ترجمة عربية**: استخدام المسار العربي الموجود في المشغل إن توفر، أو رفع ملف SRT/VTT وترجمته عبر Gemini وحفظ النتيجة للحلقة.
@@ -97,13 +97,18 @@ Cloudflare Worker (src/index.js)
 
 ملف `wrangler.toml` يعرّف `ANIDOA_RATE_LIMITER` وترحيل SQLite باسم `AniDoaRateLimiter`. لا تنشئ Durable Object يدويًا من لوحة التحكم ولا تضف Binding آخر. Wrangler سيطبّق الترحيل عند نشر هذا الإصدار. احتفظ باسم الكلاس ومعرّف الترحيل كما هما بعد أول نشر حتى لا تنشئ قاعدة جديدة وتفقد عدادات الحماية.
 
-### الخطوة 4: إنشاء Worker من GitHub
+### الخطوة 4: إعداد النشر التلقائي من GitHub
 
-1. من لوحة Cloudflare اذهب إلى **Workers & Pages → Create → Workers → Connect to Git**.
-2. اختر مستودع `AniDoa_Web` وامنح Cloudflare صلاحية الوصول إليه.
-3. اختر الفرع `main` بعد دمج طلب التحديثات.
-4. اسم Worker يجب أن يكون `anidoa`، ومجلد المشروع هو جذر المستودع.
-5. استخدم أمر النشر `npx wrangler deploy`. لا تحتاج Framework preset أو خطوة بناء Frontend منفصلة.
+أُضيف ملف `.github/workflows/deploy.yml`. بعد دمجه في `main)، سيشغّل GitHub الاختبارات وفحص Wrangler أولاً، ثم ينشر Worker تلقائياً عند كل تحديث ناجح إلى `main`. ويمكن تشغيله يدوياً من تبويب **Actions** عبر `AniDoa deploy → Run workflow`.
+
+من GitHub افتح **Settings → Secrets and variables → Actions → New repository secret** وأضف:
+
+| الاسم | الاستخدام |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | رمز Cloudflare بصلاحيات نشر Workers وإدارة KV المطلوبة للمشروع |
+| `CLOUDFLARE_ACCOUNT_ID` | معرّف حساب Cloudflare |
+
+لا تضع هذه القيم في ملفات المستودع أو في المحادثة. إذا لم تُضف السرّين، ستنجح الاختبارات وسيتم تخطي النشر تلقائياً دون فشل أو ادعاء أن الموقع أصبح منشوراً.
 
 ### الخطوة 5: ضبط الأسرار والمتغيرات من Dashboard
 
@@ -127,14 +132,18 @@ Cloudflare Worker (src/index.js)
 
 > ⚠️ لا تضع المفاتيح أبداً داخل `wrangler.toml` أو في أي ملف في المستودع — Secrets من Dashboard فقط.
 
-### الخطوة 6: النشر والاختبار
+### الخطوة 6: أسرار تشغيل التطبيق والتحقق
 
-1. بعد ضبط الـ KV والأسرار، اضغط **Deploy** أو **Retry deployment** من صفحة الـ Worker.
-2. افتح رابط الـ Worker (مثل `https://anidoa.<subdomain>.workers.dev`).
-3. تحقق من الصحة: افتح `<رابط الـ Worker>/api/health`. الجاهزية ترجع HTTP 200 و`ok: true` و`kv: "ok"` و`configuration.rateLimiter: true`. وتعرض `configuration.videaSync` هل مزامنة Videa مفعّلة. إذا نقص Secret أو ربط Durable Object سترجع HTTP 503 و`ok: false`.
-4. ابحث عن الدونغهوا من قسم المصادر، ثم اختر "إضافة للمكتبة" وأدخل كلمة سر المدير.
-5. ستُحدّث قائمة أحدث الحلقات كل ساعة بواسطة Cron بعد نشر Worker.
-6. افتح الحلقة؛ إذا كان المصدر يوفر مشغل Dailymotion أو Videa مدعوماً فسيعمل داخل AniDoa. إذا لم يتوفر مسار عربي، ارفع ملف SRT/VTT لترجمته ومزامنته.
+من **Cloudflare Dashboard → Workers & Pages → anidoa → Settings → Variables and Secrets** أضف كـ Secrets مشفّرة:
+
+- `GEMINI_API_KEY` — مطلوب لترجمة ملفات SRT/VTT.
+- `ADMIN_SECRET` — مطلوب لاستيراد المسلسلات والترجمة اليدوية.
+- `VIDEA_API_KEY` — اختياري لمزامنة الترجمة مع مشغل Videa.
+- `YOUTUBE_API_KEY` و`SUPADATA_API_KEY` — اختياريان للمسارات القديمة.
+
+بعد نجاح GitHub Actions، افتح رابط Worker ثم `/api/health`. الجاهزية الكاملة ترجع HTTP 200 و`ok: true` و`kv: "ok"` و`configuration.rateLimiter: true`. إذا نقص Secret أو ربط Durable Object سترجع HTTP 503 و`ok: false`.
+
+بعدها استورد المسلسلات من قسم المصادر. فحص المرايا وتحديث آخر الحلقات يعملان كل ساعة بواسطة Cron بعد النشر. مشغلات Dailymotion وVidea المعروفة تعمل داخل AniDoa؛ المشغل الأصلي لأي موقع آخر لا يُعتبر مدعوماً قبل إضافة adapter واختباره.
 
 ---
 
