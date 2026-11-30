@@ -132,7 +132,7 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
   }
   const html = await response.text();
   const titleMatch = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i) ||
-    html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i);
+    html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const imageMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i);
   const episodes = parseCatalogLinks(html, finalUrl, providerId, "")
     .filter((item) => item.kind === "episode")
