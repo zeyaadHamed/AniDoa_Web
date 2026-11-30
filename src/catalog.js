@@ -224,37 +224,46 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
   }
   const html = await response.text();
   const iframePattern = /<iframe\b[^>]*?src\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>/gi;
+  const players = [];
+  const seen = new Set();
   let match;
-  while ((match = iframePattern.exec(html))) {
+  while ((match = iframePattern.exec(html)) && players.length < 8) {
     const src = decodeEntities(match[1] || match[2] || match[3] || "").trim();
     let embed;
     try { embed = new URL(src, finalUrl); } catch { continue; }
+    if (embed.protocol !== "https:" || embed.username || embed.password) continue;
+    let player = null;
     if (embed.hostname === "videa.hu" && embed.pathname === "/player") {
       const videaVideoId = embed.searchParams.get("v");
       if (/^[A-Za-z0-9_-]{16}$/.test(videaVideoId || "")) {
-        return {
-          providerId,
-          providerName: provider.name,
-          episodeUrl: finalUrl,
-          playerType: "videa",
-          videaVideoId,
+        player = { playerType: "videa", videaVideoId, embedUrl: embed.toString(), label: "Videa" };
+      }
+    } else if (embed.hostname === "geo.dailymotion.com") {
+      const playerMatch = embed.pathname.match(/^\/player\/([A-Za-z0-9_-]+)\.html$/);
+      const dailymotionVideoId = embed.searchParams.get("video");
+      if (playerMatch && dailymotionVideoId && /^[A-Za-z0-9_-]{5,40}$/.test(dailymotionVideoId)) {
+        player = {
+          playerType: "dailymotion",
+          playerId: playerMatch[1],
+          dailymotionVideoId,
           embedUrl: embed.toString(),
+          label: "Dailymotion",
         };
       }
     }
-    if (embed.hostname !== "geo.dailymotion.com") continue;
-    const playerMatch = embed.pathname.match(/^\/player\/([A-Za-z0-9_-]+)\.html$/);
-    const dailymotionVideoId = embed.searchParams.get("video");
-    if (!playerMatch || !dailymotionVideoId || !/^[A-Za-z0-9_-]{5,40}$/.test(dailymotionVideoId)) continue;
-    return {
-      providerId,
-      providerName: provider.name,
-      episodeUrl: finalUrl,
-      playerType: "dailymotion",
-      playerId: playerMatch[1],
-      dailymotionVideoId,
-      embedUrl: embed.toString(),
-    };
+    if (player && !seen.has(player.embedUrl)) {
+      seen.add(player.embedUrl);
+      players.push(player);
+    }
   }
-  throw new Error("لم أجد مشغلاً داخلياً مدعوماً في صفحة الحلقة. يمكنك فتحها على المصدر الأصلي.");
+  if (!players.length) {
+    throw new Error("لم أجد مشغلاً داخلياً مدعوماً في صفحة الحلقة. لا يمكن تشغيل مصدر يمنع التضمين أو لا يدعم مشغلاً معروفاً.");
+  }
+  return {
+    providerId,
+    providerName: provider.name,
+    episodeUrl: finalUrl,
+    players,
+    ...players[0],
+  };
 }

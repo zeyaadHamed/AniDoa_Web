@@ -91,4 +91,17 @@ describe("provider catalog parsing", () => {
     assert.equal(player.videaVideoId, "AbCdEf1234567890");
     assert.equal(player.embedUrl, "https://videa.hu/player?v=AbCdEf1234567890");
   });
+
+  it("collects multiple supported players from one episode page", async () => {
+    const html =
+      '<iframe src="https://geo.dailymotion.com/player/xhojl.html?video=k3bfVnc1ZofnF7Nb81E"></iframe>' +
+      '<iframe src="//videa.hu/player?v=AbCdEf1234567890"></iframe>' +
+      '<iframe src="https://unsupported.example/embed/123"></iframe>';
+    const result = await fetchProviderEpisode("animxin", "https://animxin.asia/episode-1/", async () =>
+      new Response(html, { status: 200 })
+    );
+    assert.equal(result.players.length, 2);
+    assert.deepEqual(result.players.map((player) => player.playerType), ["dailymotion", "videa"]);
+    assert.equal(result.playerType, "dailymotion");
+  });
 });

@@ -792,9 +792,18 @@ async function handleWatch(env, url) {
   if (series.sourceType === "provider" || episode.sourceType === "provider") {
     try {
       const player = await fetchProviderEpisode(series.providerId || episode.providerId, episode.sourceUrl);
-      return htmlResponse(renderExternalWatchPage(series, episode, episodes, { ...player, apiKey: env && env.VIDEA_API_KEY || "" }));
+      const requestedPlayer = Number.parseInt(url.searchParams.get("player") || "0", 10);
+      const playerIndex = Number.isInteger(requestedPlayer) ? Math.max(0, Math.min(requestedPlayer, player.players.length - 1)) : 0;
+      const selectedPlayer = player.players[playerIndex] || player.players[0];
+      return htmlResponse(renderExternalWatchPage(series, episode, episodes, {
+        ...player,
+        ...selectedPlayer,
+        players: player.players,
+        selectedPlayerIndex: playerIndex,
+        apiKey: env && env.VIDEA_API_KEY || "",
+      }));
     } catch (error) {
-      return htmlResponse(renderErrorPage("تعذر تشغيل الحلقة داخل AniDoa", (error && error.message ? error.message : "المشغل غير مدعوم.") + " يمكنك فتح الحلقة من المصدر الأصلي: " + episode.sourceUrl), 502);
+      return htmlResponse(renderErrorPage("تعذر تشغيل الحلقة داخل AniDoa", (error && error.message ? error.message : "المشغل غير مدعوم.") + " لم نتمكن من إيجاد مشغل يسمح بالتضمين داخل الموقع لهذه الحلقة."), 502);
     }
   }
   return htmlResponse(renderWatchPage(series, episode, episodes));

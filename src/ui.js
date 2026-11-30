@@ -653,6 +653,15 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig)
   const playerMarkup = playerConfig.playerType === "videa"
     ? '<iframe id="videa_player_iframe" src="' + escapeHtml(playerEmbedUrl) + '" title="Videa player" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen style="width:100%;aspect-ratio:16/9;border:0;background:#000"></iframe>'
     : '<div id="dm-player" style="width:100%;aspect-ratio:16/9;background:#000"></div>';
+  const playerChoices = Array.isArray(playerConfig.players) && playerConfig.players.length > 1
+    ? '<div class="controls"><div class="controls-row"><span class="controls-label">مصادر التشغيل</span>' +
+      playerConfig.players.map((item, playerIndex) => {
+        const active = playerIndex === playerConfig.selectedPlayerIndex;
+        const href = '/watch?playlist=' + encodeURIComponent(series.playlistId) + '&episode=' + encodeURIComponent(episode.videoId) + '&player=' + playerIndex;
+        return '<a class="chip' + (active ? ' active' : '') + '" href="' + href + '">' + escapeHtml(item.label || item.playerType) + ' ' + (playerIndex + 1) + '</a>';
+      }).join('') +
+      '</div></div>'
+    : '';
   const dailymotionBootstrap = 'function startPlayer(){var tag=document.createElement("script");tag.src="https://geo.dailymotion.com/libs/player/'+escapeHtml(playerConfig.playerId)+'.js";tag.onload=function(){if(!window.dailymotion||!window.dailymotion.createPlayer){showStatus("تعذر تحميل مشغل Dailymotion. افتح الحلقة من المصدر.","error");return;}window.dailymotion.createPlayer("dm-player",{video:'+safeJsonForHtml(playerConfig.dailymotionVideoId || "")+'}).then(function(player){currentPlayer=player;showStatus("المشغل جاهز. جارٍ فحص مسارات الترجمة...","success");player.getState().then(function(state){var tracks=state&&state.videoSubtitlesList||[];if(tracks.indexOf("ar")!==-1){player.setSubtitles("ar");showStatus("تم تفعيل الترجمة العربية المتاحة من المصدر.","success");}else{showStatus("المشغل يعمل. لا يوجد مسار عربي مدمج؛ يمكنك ترجمة ملف SRT من الأسفل.","info");}}).catch(function(){});setInterval(function(){if(!currentPlayer||stateBusy)return;stateBusy=true;currentPlayer.getState().then(function(state){if(state&&typeof state.videoTime==="number")renderCue(state.videoTime);}).catch(function(){}).finally(function(){stateBusy=false;});},300);}).catch(function(){showStatus("تعذر تشغيل الفيديو داخل AniDoa. افتح صفحة المصدر بدلاً من ذلك.","error");});};tag.onerror=function(){showStatus("تعذر تحميل مكتبة المشغل. افتح صفحة المصدر.","error");};document.head.appendChild(tag);}';
   const videaBootstrap = 'function startPlayer(){var key=' + safeJsonForHtml(playerConfig.apiKey || "") + ';if(!key){showStatus("مشغل Videa ظاهر، لكن مزامنة الترجمة تحتاج مفتاح PlayerAPI مجاني من Videa مع السماح بدومين موقعك.","info");document.getElementById("manualBtn").disabled=true;return;}window.videaPlayerAPILoaded=function(){try{currentPlayer=new VIDEA.VideaPlayer({iframeID:"videa_player_iframe",events:{onReady:function(){showStatus("مشغل Videa جاهز والترجمة متزامنة.","success");setInterval(function(){if(!currentPlayer||stateBusy)return;stateBusy=true;try{var time=currentPlayer.getCurrentTime();if(typeof time==="number")renderCue(time);}catch(e){}finally{stateBusy=false;}},300);},onKeyError:function(){showStatus("مفتاح Videa غير صحيح أو الدومين غير مسموح به.","error");document.getElementById("manualBtn").disabled=true;}}});}catch(e){showStatus("تعذر تهيئة Videa PlayerAPI.","error");}};var api=document.createElement("script");api.src="https://videa.hu/static/api/player_api_v1.0.3.js?key="+encodeURIComponent(key)+"&callback=videaPlayerAPILoaded";api.onerror=function(){showStatus("تعذر تحميل Videa PlayerAPI.","error");};document.head.appendChild(api);}';
   const playerBootstrap = playerConfig.playerType === "videa" ? videaBootstrap : dailymotionBootstrap;
@@ -662,10 +671,11 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig)
     '<p class="watch-sub">الحلقة ' + (current + 1) + ' من ' + eps.length + ' — ' + escapeHtml(episode.title || "") + '</p>' +
     '<div class="player-wrap">' + playerMarkup +
     '<div class="subtitle-overlay" id="subtitleOverlay" aria-live="off"><span id="subtitleText" style="display:none"></span></div></div>' +
+    playerChoices +
     '<div id="subStatus" class="alert info show" style="margin-top:12px">جارٍ تشغيل مشغل المصدر...</div>' +
     '<div class="controls">' +
     '<div class="controls-row"><span class="controls-label">الترجمة العربية</span><button class="chip" id="fontDown" type="button">− تصغير</button><button class="chip" id="fontUp" type="button">+ تكبير</button><button class="chip" id="syncMinus" type="button">− 0.5 ثانية</button><span id="syncLabel" class="sync-value">0.0s</span><button class="chip" id="syncPlus" type="button">+ 0.5 ثانية</button></div>' +
-    '<div class="controls-row"><button class="chip" id="downloadSrtBtn" type="button" disabled>تحميل الترجمة (.srt)</button><a class="btn small ghost" href="' + sourceUrl + '" target="_blank" rel="noopener noreferrer">فتح صفحة المصدر</a></div>' +
+    '<div class="controls-row"><button class="chip" id="downloadSrtBtn" type="button" disabled>تحميل الترجمة (.srt)</button><span class="subtitle">المشاهدة داخل AniDoa من مشغل المصدر المختار</span></div>' +
     '</div>' +
     '<div class="panel" id="manualBox"><h2>ترجمة عربية بالذكاء الاصطناعي</h2><p class="subtitle">لو المشغل لا يوفر مساراً عربياً، ارفع ملف SRT أو VTT باللغة الإنجليزية ليحوّله AniDoa إلى ترجمة عربية متزامنة.</p>' +
     '<div id="manualAlert" class="alert"></div><div class="field"><label for="srtFile">رفع ملف ترجمة</label><input class="file-input" id="srtFile" type="file" accept=".srt,.vtt,text/plain"></div>' +
