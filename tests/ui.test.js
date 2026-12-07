@@ -148,6 +148,32 @@ describe("renderExternalWatchPage", () => {
     assert.ok(html.includes("&playlist="), "playlist param missing from subtitles fetch");
   });
 
+  it("offers a subtitle-source choice (Dailymotion Arabic vs AniDoa AI) and passes dmVideoId", () => {
+    assert.ok(html.includes('id="srcDmBtn"'), "Dailymotion source button missing");
+    assert.ok(html.includes('id="srcAiBtn"'), "AniDoa source button missing");
+    assert.ok(html.includes("التلقائية من Dailymotion"), "Dailymotion source label missing");
+    assert.ok(html.includes("ترجمة AniDoa"), "AniDoa source label missing");
+    assert.ok(html.includes("dmVideoId="), "dmVideoId missing from subtitles fetch");
+    assert.ok(html.includes("setSubtitleSource"), "subtitle source switcher missing");
+    assert.ok(html.includes("updateSubtitleSourceUI"), "subtitle source UI updater missing");
+  });
+
+  it("marks the player with an Arabic track on its chip", () => {
+    const multiHtml = renderExternalWatchPage(
+      externalSeries,
+      externalEpisodes[0],
+      externalEpisodes,
+      {
+        players: [
+          { playerId: "xhojl", playerType: "dailymotion", dailymotionVideoId: "k3jreOVJV3xNNJNgw38", label: "Dailymotion", hasArabicTrack: false, verified: true },
+          { playerId: "xhojl", playerType: "dailymotion", dailymotionVideoId: "k7eni3msyGj23aNgt3s", label: "Dailymotion", hasArabicTrack: true, verified: true },
+        ],
+        selectedPlayerIndex: 1,
+      }
+    );
+    assert.ok(multiHtml.includes("عربي ✓"), "Arabic track marker missing on player chip");
+  });
+
   it("shows next/previous navigation and the episode list", () => {
     assert.ok(html.includes("الحلقة التالية"), "next episode button missing");
     assert.ok(html.includes("الحلقة السابقة"), "previous episode button missing");
@@ -179,11 +205,10 @@ describe("renderExternalWatchPage", () => {
     assert.ok(truncatedHtml.includes("2000 حلقة"));
   });
 
-  it("does NOT auto-enable the source Arabic track for AnimeXin (machine-translated)", () => {
-    assert.ok(
-      html.includes("الترجمة العربية هنا من AniDoa"),
-      "AnimeXin must use the AniDoa AI overlay, not the source Arabic track"
-    );
+  it("offers both subtitle sources for AnimeXin instead of forcing one (2026-12-08)", () => {
+    assert.ok(html.includes('id="srcDmBtn"'), "Dailymotion source choice missing");
+    assert.ok(html.includes('id="srcAiBtn"'), "AniDoa source choice missing");
+    assert.ok(html.includes("overlayEnabled=false"), "DM source must disable the AI overlay (no double Arabic)");
   });
 
   it("auto-enables the source Arabic track for WIT (genuine Arabic subs)", () => {
@@ -193,7 +218,7 @@ describe("renderExternalWatchPage", () => {
       externalEpisodes,
       externalPlayer
     );
-    assert.ok(witHtml.includes("تم تفعيل الترجمة العربية المتاحة من المصدر"));
+    assert.ok(witHtml.includes("الترجمة العربية التلقائية من Dailymotion مفعّلة"));
   });
 });
 

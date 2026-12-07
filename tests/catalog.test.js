@@ -200,6 +200,40 @@ describe("provider catalog parsing", () => {
     assert.ok(validated.some((player) => player.dailymotionVideoId === "flaky99999" && player.verified === false));
   });
 
+  it("ranks a Dailymotion player with an Arabic subtitle track first", async () => {
+    const players = [
+      { playerType: "dailymotion", playerId: "xhojl", dailymotionVideoId: "engonly1", embedUrl: "https://geo.dailymotion.com/player/xhojl.html?video=engonly1", label: "Dailymotion" },
+      { playerType: "dailymotion", playerId: "xhojl", dailymotionVideoId: "multi2222", embedUrl: "https://geo.dailymotion.com/player/xhojl.html?video=multi2222", label: "Dailymotion" },
+    ];
+    const validated = await validatePlayers(players, async (url) => {
+      if (String(url).includes("api.dailymotion.com/video/multi2222")) {
+        return new Response(JSON.stringify({ list: [{ language: "en" }, { language: "ar" }] }), { status: 200 });
+      }
+      if (String(url).includes("api.dailymotion.com/video/engonly1")) {
+        return new Response(JSON.stringify({ list: [{ language: "en" }] }), { status: 200 });
+      }
+      return new Response("{}", { status: 200 });
+    });
+    assert.equal(validated.length, 2);
+    assert.equal(validated[0].dailymotionVideoId, "multi2222");
+    assert.equal(validated[0].hasArabicTrack, true);
+    assert.deepEqual(validated[0].subtitleLanguages, ["en", "ar"]);
+    assert.equal(validated[1].hasArabicTrack, false);
+  });
+
+  it("keeps a player when the subtitle-language check fails", async () => {
+    const players = [
+      { playerType: "dailymotion", playerId: "xhojl", dailymotionVideoId: "noinfo123", embedUrl: "https://geo.dailymotion.com/player/xhojl.html?video=noinfo123", label: "Dailymotion" },
+    ];
+    const validated = await validatePlayers(players, async (url) => {
+      if (String(url).includes("api.dailymotion.com")) throw new Error("blocked");
+      return new Response("{}", { status: 200 });
+    });
+    assert.equal(validated.length, 1);
+    assert.equal(validated[0].hasArabicTrack, false);
+    assert.deepEqual(validated[0].subtitleLanguages, []);
+  });
+
   it("shows the same Dailymotion video once even when two playerIds embed it", async () => {
     const html =
       '<iframe src="https://geo.dailymotion.com/player/xhojl.html?video=k3bfVnc1ZofnF7Nb81E"></iframe>' +

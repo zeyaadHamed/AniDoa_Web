@@ -23,6 +23,9 @@ import {
   scoreSearchCandidate,
   createSubtitleDebug,
   searchInvidiousForEpisode,
+  filterGarbageCues,
+  fetchDmArabicCues,
+  computeCaptionOffset,
 } from "../src/subtitles.js";
 
 const SAMPLE_SRT = `1
@@ -630,6 +633,87 @@ describe("Innertube client versions (2026-12-08)", () => {
       assert.ok(playerCall.body.includes("20.10.38"), "player must use ANDROID 20.10.38");
       assert.ok(!playerCall.body.includes("19.09"), "old client version must be gone");
       assert.equal(playerCall.headers["X-YouTube-Client-Name"], "3");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
+
+describe("Dailymotion Arabic cues, caption offset and garbage filter (2026-12-08)", () => {
+  it("computes the YT->DM offset from aligned Arabic cues", () => {
+    const translated = [
+      { start: 16.97, end: 20, text: "في قديم الزمان هرب ملك الآلهة من الجبل الأرجواني" },
+      { start: 22.87, end: 26, text: "عندما هرب ملك الآلهة من الجبل الأرجواني أوشكت قوة الحياة على النفاد" },
+      { start: 30, end: 33, text: "لقد كان قادراً على قتل ملك الليل المظلم" },
+      { start: 45, end: 48, text: "السماء النارية حادة وبدون صقيع" },
+    ];
+    const reference = translated.map((cue) => ({ ...cue, start: cue.start + 34.5, end: cue.end + 34.5 }));
+    assert.equal(computeCaptionOffset(translated, reference), 34.5);
+  });
+
+  it("returns null when the cue sets do not overlap", () => {
+    const translated = [
+      { start: 10, end: 12, text: "كلمات لا تشبه أي شيء آخر هنا" },
+      { start: 20, end: 22, text: "حديث عن تشي والطوائف القديمة" },
+      { start: 30, end: 32, text: "معركة بين الشيوخ في الجبل" },
+    ];
+    const reference = [
+      { start: 100, end: 102, text: "حوار مختلف تماماً عن الطقس" },
+      { start: 110, end: 112, text: "موسيقى صامتة في المساء" },
+      { start: 120, end: 122, text: "سوق المدينة مزدحم بالناس" },
+    ];
+    assert.equal(computeCaptionOffset(translated, reference), null);
+  });
+
+  it("drops credit, punctuation-only and stretched single-word cues", () => {
+    const cues = [
+      { start: 1, end: 3, text: "الحلقة 192" },
+      { start: 4, end: 6, text: ")" },
+      { start: 7, end: 9, text: "written by this person. (Continued" },
+      { start: 10, end: 24, text: "الجنود" },
+      { start: 25, end: 28, text: "لقد كان قادراً على قتل ملك الليل" },
+    ];
+    const kept = filterGarbageCues(cues);
+    assert.deepEqual(
+      kept.map((cue) => cue.text),
+      ["الحلقة 192", "لقد كان قادراً على قتل ملك الليل"]
+    );
+  });
+
+  it("fetches and parses the Dailymotion Arabic SRT", async () => {
+    const srt =
+      "1\n00:00:35,670 --> 00:00:38,000\nالحلقة 192\n\n2\n00:00:39,100 --> 00:00:42,000\nالترجمة من إعداد AnimeXin\n";
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (input) => {
+      if (String(input).includes("api.dailymotion.com")) {
+        return new Response(
+          JSON.stringify({
+            list: [
+              { language: "en", url: "https://example.com/en.srt" },
+              { language: "ar", url: "https://example.com/ar.srt" },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(srt, { status: 200 });
+    };
+    try {
+      const cues = await fetchDmArabicCues("k7eni3msyGj23aNgt3s");
+      assert.equal(cues.length, 2);
+      assert.equal(cues[0].text, "الحلقة 192");
+      assert.equal(cues[0].start, 35.67);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("throws when the Dailymotion video has no Arabic track", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ list: [{ language: "en", url: "https://example.com/en.srt" }] }), { status: 200 });
+    try {
+      await assert.rejects(() => fetchDmArabicCues("k3jreOVJV3xNNJNgw38"), /لا يوجد مسار عربي/);
     } finally {
       globalThis.fetch = originalFetch;
     }

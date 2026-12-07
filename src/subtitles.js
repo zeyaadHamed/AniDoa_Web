@@ -668,6 +668,121 @@ export async function getEnglishSubtitles(videoId, env, debug) {
 }
 
 // ---------------------------------------------------------------------------
+// تنظيف أسطر الترجمة المترجمة: إسقاط ما هو بوضوح قمامة/تذييل لا حوار.
+// - سطر مكوّن من علامات ترقيم/أقواس فقط (مثل ")").
+// - سطر تذييل (شكر/إعداد الترجمة/تابع) — من لقطات النهاية لا من الحوار.
+// - كلمة واحدة ممدودة أكثر من 8 ثوانٍ (قطعة توقيت خاطئة من المصدر).
+// الفلتر محافظ عمداً: سطر حوار قصير حقيقي لا يُحذف.
+// ---------------------------------------------------------------------------
+const GARBAGE_CREDIT_PATTERN = /(written by|\(continued|يتبع|الترجمة من إعداد|شكراً لكم على المشاهدة|thanks for watching)/i;
+
+export function filterGarbageCues(cues) {
+  if (!Array.isArray(cues)) return [];
+  return cues.filter((cue) => {
+    if (!cue) return false;
+    const text = String(cue.text || "").trim();
+    if (!text) return false;
+    if (/^[\)\]\(\[\.,!؟…\s]*$/.test(text)) return false;
+    if (GARBAGE_CREDIT_PATTERN.test(text)) return false;
+    const words = text.split(/\s+/).filter(Boolean);
+    const duration = Number(cue.end) - Number(cue.start);
+    if (words.length === 1 && Number.isFinite(duration) && duration > 8) return false;
+    return true;
+  });
+}
+
+/**
+ * سحب ملف الترجمة العربية الخاص بفيديو Dailymotion (مسار "multi sub"):
+ * واجهة Dailymotion العامة تسرد مسارات الترجمة؛ إن وُجد مسار ar يُسحب
+ * ملف SRT الخاص به ويُحلَّل إلى cues. توقيتاته مضبوطة على الفيديو نفسه
+ * (لا إزاحة)، ويُستخدم مرجعاً لمحاذاة ترجمة يوتيوب وللاختيار الافتراضي.
+ */
+export async function fetchDmArabicCues(dailymotionVideoId) {
+  if (!dailymotionVideoId || typeof dailymotionVideoId !== "string") {
+    throw new Error("معرّف فيديو Dailymotion غير صالح");
+  }
+  const listResponse = await fetchWithTimeout(
+    "https://api.dailymotion.com/video/" + encodeURIComponent(dailymotionVideoId) + "/subtitles?fields=language,url&limit=30",
+    {},
+    8000
+  );
+  if (!listResponse.ok) {
+    throw new Error("فشل سرد مسارات ترجمة Dailymotion: HTTP " + listResponse.status);
+  }
+  const listData = await listResponse.json();
+  const entries = (listData && listData.list) || [];
+  const arabic = entries.find((entry) => entry && entry.language === "ar" && typeof entry.url === "string" && entry.url);
+  if (!arabic) {
+    throw new Error("لا يوجد مسار عربي في فيديو Dailymotion هذا");
+  }
+  const srtResponse = await fetchWithTimeout(arabic.url, {}, 10000);
+  if (!srtResponse.ok) {
+    throw new Error("فشل سحب ملف الترجمة العربية: HTTP " + srtResponse.status);
+  }
+  const cues = parseSRT(await srtResponse.text());
+  if (!cues.length) {
+    throw new Error("ملف الترجمة العربية فارغ");
+  }
+  return cues;
+}
+
+function cueWords(text) {
+  return new Set(
+    String(text || "")
+      .replace(/[^\p{L}\p{N}\s]/gu, " ")
+      .split(/\s+/)
+      .filter((word) => word.length > 2)
+  );
+}
+
+/**
+ * محاذاة ترجمة (مبنية على توقيتات فيديو يوتيوب) مع مرجع عربي مضبوط
+ * على فيديو Dailymotion نفسه: لكل سطر مترجَم يُبحث عن أفضل سطر مرجعي
+ * متداخل الكلمات، وتُجمع الإزاحات (مرجع − مترجَم)؛ تُؤخذ الإزاحة الوسيطة
+ * لأكثف تجمّع (ضمن ±5 ثوانٍ) إن وُجد 3 تطابقات واثقة على الأقل.
+ * تُرجع الإزاحة بالثواني (موجبة = الفيديو متأخر عن الترجمة، أي الترجمة
+ * تظهر مبكراً) أو null إن لم توجد محاذاة واثقة.
+ * مثال مثبت حياً (Shrouding ep 192): إزاحة ≈ +34.5s لأن نسخة Dailymotion
+ * تحوي مقدمة/ملخصاً أطول بنحو 35 ثانية مما قصّته نسخة يوتيوب.
+ */
+export function computeCaptionOffset(translatedCues, referenceCues) {
+  if (!Array.isArray(translatedCues) || !Array.isArray(referenceCues)) return null;
+  if (translatedCues.length < 3 || referenceCues.length < 3) return null;
+  const offsets = [];
+  for (const translated of translatedCues) {
+    const translatedWords = cueWords(translated.text);
+    if (translatedWords.size < 2) continue;
+    let best = null;
+    for (const reference of referenceCues) {
+      const referenceWords = cueWords(reference.text);
+      if (referenceWords.size === 0) continue;
+      let shared = 0;
+      for (const word of translatedWords) if (referenceWords.has(word)) shared++;
+      if (shared === 0) continue;
+      const similarity = shared / Math.max(translatedWords.size, referenceWords.size);
+      if (best === null || similarity > best.similarity) {
+        best = { similarity, reference };
+      }
+    }
+    if (best && best.similarity >= 0.25) {
+      offsets.push(best.reference.start - translated.start);
+    }
+  }
+  if (offsets.length < 3) return null;
+  // أكثف تجمّع ضمن نافذة ±5 ثوانٍ.
+  let bestCluster = [];
+  for (const offset of offsets) {
+    const cluster = offsets.filter((other) => Math.abs(other - offset) <= 5);
+    if (cluster.length > bestCluster.length) bestCluster = cluster;
+  }
+  if (bestCluster.length < 3) return null;
+  const sorted = [...bestCluster].sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  if (!Number.isFinite(median) || Math.abs(median) > 120) return null;
+  return Math.round(median * 10) / 10;
+}
+
+// ---------------------------------------------------------------------------
 // مطابقة حلقة AnimeXin مع فيديو يوتيوب لسحب ترجمته الإنجليزية.
 // الفيديو المطابَق مصدر ترجمة فقط — لا يُعرض ولا يُشغَّل أبداً في AniDoa.
 // ---------------------------------------------------------------------------

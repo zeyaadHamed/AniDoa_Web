@@ -51,6 +51,8 @@ export const DONGHUA_GLOSSARY = {
   "Outer Disciple": "تلميذ خارجي",
   "Sect Master": "زعيم الطائفة",
   "Grand Elder": "الشيخ الأكبر",
+  "God King": "ملك الآلهة",
+  "Purple Mountain": "الجبل الأرجواني",
 };
 
 /**
@@ -217,6 +219,7 @@ export function buildPrompt(chunk, contextCues) {
     "   Foundation Establishment = تأسيس الأساس | Divine Sense = الإحساس الإلهي\n" +
     "   Spiritual Energy = الطاقة الروحية | Inner Disciple = تلميذ داخلي | Outer Disciple = تلميذ خارجي\n" +
     "   Sect Master = زعيم الطائفة | Grand Elder = الشيخ الأكبر\n" +
+    "   God King = ملك الآلهة | Purple Mountain = الجبل الأرجواني\n" +
     "\n" +
     "4) أسماء الشخصيات والأماكن: انقلها صوتياً بالعربية (Transliteration) وحافظ على نفس الكتابة في كل الدفعة.\n" +
     "   لا تترك أي كلمة إنجليزية في النص المترجم إلا أسماء الأعلام عند الضرورة القصوى.\n" +

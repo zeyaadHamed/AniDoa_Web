@@ -1080,34 +1080,77 @@ export async function fetchProviderBrowse(providerId, fetchImpl = fetch) {
 }
 
 /**
+ * لغات الترجمة المتاحة لفيديو Dailymotion عبر واجهة Dailymotion العامة
+ * (بلا مفتاح): GET /video/<id>/subtitles?fields=language — تُعيد قائمة
+ * اللغات (مثلاً ar للعربية). أي فشل (شبكة/حجب/فيديو بلا ترجمة) يرجع
+ * قائمة فارغة — عدم وجود معلومة لا يعني عدم وجود ترجمة، فيُعامل
+ * المشغل كغير معروف لا كمرفوض.
+ */
+export async function fetchDmSubtitleLanguages(dailymotionVideoId, fetchImpl = fetch) {
+  if (!dailymotionVideoId || typeof dailymotionVideoId !== "string") return [];
+  try {
+    const response = await fetchImpl(
+      "https://api.dailymotion.com/video/" + encodeURIComponent(dailymotionVideoId) + "/subtitles?fields=language&limit=30",
+      { method: "GET", redirect: "follow", signal: AbortSignal.timeout(4000) }
+    );
+    if (!response.ok) return [];
+    const data = await response.json();
+    const list = (data && data.list) || [];
+    return list.map((entry) => entry && entry.language).filter((lang) => typeof lang === "string");
+  } catch {
+    return [];
+  }
+}
+
+/**
  * التحقق من المشغلات المستخرجة قبل عرضها:
  * - فيديو Dailymotion يُفحص عبر oEmbed العام: 404 تعني أن الفيديو محذوف
  *   فيُحذف من القائمة؛ أي خطأ شبكي آخر يُبقي المشغل (قد يكون الحجب مؤقتاً).
+ * - لكل فيديو Dailymotion تُفحص لغات ترجمته عبر واجهة Dailymotion العامة:
+ *   المشغل الذي يحمل مساراً عربياً (hasArabicTrack) يُقدَّم على غيره،
+ *   لأن ترجمته التلقائية مضبوطة على الفيديو نفسه (لا إزاحة توقيت).
  * - Videa لا يوفر نقطة تحقق عامة، فيُقبل كما هو ويُترك للتبديل اليدوي.
- * - المشغلات المتحقَّق منها تأتي أولاً، فالمشغل الافتراضي هو الأرجح للعمل.
+ * - الترتيب: المتحقَّق منها أولاً، ثم من يحمل عربياً، فالمشغل الافتراضي
+ *   هو الأرجح للعمل وللترجمة معاً.
  */
 export async function validatePlayers(players, fetchImpl = fetch) {
   const checked = await Promise.all(
     (Array.isArray(players) ? players : []).map(async (player) => {
       if (!player || player.playerType !== "dailymotion" || !player.dailymotionVideoId) {
         // Videa has no public existence endpoint: keep it, marked unverified.
-        return player ? { ...player, verified: false } : null;
+        return player ? { ...player, verified: false, subtitleLanguages: [], hasArabicTrack: false } : null;
       }
-      try {
-        const response = await fetchImpl(
-          "https://www.dailymotion.com/services/oembed?url=" +
-            encodeURIComponent("https://www.dailymotion.com/video/" + player.dailymotionVideoId),
-          { method: "GET", redirect: "follow", signal: AbortSignal.timeout(4000) }
-        );
-        if (response.status === 404) return null;
-        return { ...player, verified: response.ok };
-      } catch {
-        return { ...player, verified: false };
-      }
+      const [oembed, languages] = await Promise.all([
+        (async () => {
+          try {
+            const response = await fetchImpl(
+              "https://www.dailymotion.com/services/oembed?url=" +
+                encodeURIComponent("https://www.dailymotion.com/video/" + player.dailymotionVideoId),
+              { method: "GET", redirect: "follow", signal: AbortSignal.timeout(4000) }
+            );
+            if (response.status === 404) return null;
+            return { verified: response.ok };
+          } catch {
+            return { verified: false };
+          }
+        })(),
+        fetchDmSubtitleLanguages(player.dailymotionVideoId, fetchImpl),
+      ]);
+      if (oembed === null) return null;
+      return {
+        ...player,
+        verified: oembed.verified,
+        subtitleLanguages: languages,
+        hasArabicTrack: languages.includes("ar"),
+      };
     })
   );
   const kept = checked.filter(Boolean);
-  kept.sort((a, b) => (b.verified === true ? 1 : 0) - (a.verified === true ? 1 : 0));
+  kept.sort(
+    (a, b) =>
+      (b.verified === true ? 1 : 0) - (a.verified === true ? 1 : 0) ||
+      (b.hasArabicTrack ? 1 : 0) - (a.hasArabicTrack ? 1 : 0)
+  );
   return kept;
 }
 

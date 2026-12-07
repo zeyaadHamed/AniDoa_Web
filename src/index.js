@@ -37,7 +37,7 @@
  *   ANIDOA_RATE_LIMITER (DurableObjectNamespace)
  */
 
-import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT, createSubtitleDebug } from "./subtitles.js";
+import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT, createSubtitleDebug, filterGarbageCues, fetchDmArabicCues, computeCaptionOffset } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
 import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
@@ -263,14 +263,47 @@ async function handleGetSubtitles(request, env, url) {
   }
   const membership = await requireLibraryEpisode(env, playlistId, videoId);
   if (membership.errorResponse) return membership.errorResponse;
+  // معرّف فيديو Dailymotion (اختياري): يمرّره المشغّل من قائمة المشغلات
+  // عندما يحمل أحدها مساراً عربياً، لحساب إزاحة توقيت الترجمة مرة واحدة.
+  const dmVideoIdParam = url.searchParams.get("dmVideoId") || "";
+  const dmVideoId = /^[A-Za-z0-9_-]{5,40}$/.test(dmVideoIdParam) ? dmVideoIdParam : "";
+  // حساب إزاحة التوقيت بين ترجمة يوتيوب وفيديو Dailymotion الفعلي:
+  // يُحسب مرة واحدة لكل حلقة ويُحفظ مع الترجمة. أي فشل هنا غير قاتل —
+  // تُرجع الترجمة بإزاحة 0 كما قبل.
+  async function resolveCaptionOffset(subtitles) {
+    try {
+      const reference = await fetchDmArabicCues(dmVideoId);
+      const offset = computeCaptionOffset(subtitles, reference);
+      if (offset === null) return 0;
+      return offset;
+    } catch (e) {
+      console.error("[AniDoa] Caption offset failed:", e && e.message);
+      return 0;
+    }
+  }
   const cached = await kvGetJson(env, "sub:" + videoId);
   if (cached && Array.isArray(cached.subtitles) && cached.subtitles.length > 0) {
+    const cleaned = filterGarbageCues(cached.subtitles);
+    let offset = typeof cached.offset === "number" && Number.isFinite(cached.offset) ? cached.offset : null;
+    if (offset === null && dmVideoId) {
+      offset = await resolveCaptionOffset(cleaned);
+      if (offset) {
+        try {
+          await kvPutJson(env, "sub:" + videoId, { ...cached, subtitles: cleaned, offset });
+        } catch (e) {
+          console.error("[AniDoa] KV subtitle offset cache failed:", e && e.message);
+        }
+      } else {
+        offset = 0;
+      }
+    }
     return jsonResponse({
       videoId,
       source: cached.source || "cache",
       cached: true,
       translatedAt: cached.translatedAt || null,
-      subtitles: cached.subtitles,
+      offset: offset === null ? 0 : offset,
+      subtitles: cleaned,
     });
   }
   const series = membership.series || {};
@@ -328,11 +361,13 @@ async function handleGetSubtitles(request, env, url) {
   if (!limit.allowed) return rateLimitResponse(limit);
 
   try {
-    const translated = await translateSubtitles(english.cues, env);
+    const translated = filterGarbageCues(await translateSubtitles(english.cues, env));
+    const offset = dmVideoId ? await resolveCaptionOffset(translated) : 0;
     const record = {
       videoId,
       source: english.source,
       translatedAt: new Date().toISOString(),
+      offset,
       subtitles: translated,
     };
     let cacheSaved = true;
@@ -348,6 +383,7 @@ async function handleGetSubtitles(request, env, url) {
       cached: false,
       cacheSaved,
       translatedAt: record.translatedAt,
+      offset,
       subtitles: translated,
     });
   } catch (e) {
@@ -413,7 +449,7 @@ async function handleTranslateManual(request, env) {
   const limit = await checkRateLimit(env, request, videoId);
   if (!limit.allowed) return rateLimitResponse(limit);
   try {
-    const translated = await translateSubtitles(cues, env);
+    const translated = filterGarbageCues(await translateSubtitles(cues, env));
     const record = {
       videoId,
       source: "manual",

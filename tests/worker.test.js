@@ -1305,3 +1305,74 @@ test("GET /api/subtitles returns step-by-step debug only with ?debug=1", async (
     globalThis.fetch = originalFetch;
   }
 });
+
+test("subtitles with dmVideoId compute the YT->DM offset once and reuse it from cache", async () => {
+  const series = {
+    playlistId: PLAYLIST_ID,
+    title: "Test Donghua",
+    providerId: "animxin",
+    episodes: [{ videoId: VIDEO_ID, title: "Episode one", position: 0 }],
+  };
+  const saved = {
+    videoId: VIDEO_ID,
+    source: "innertube",
+    translatedAt: "2026-12-08T00:00:00.000Z",
+    subtitles: [
+      { start: 16.97, end: 20, text: "في قديم الزمان هرب ملك الآلهة من الجبل الأرجواني" },
+      { start: 22.87, end: 26, text: "عندما هرب ملك الآلهة من الجبل الأرجواني أوشكت قوة الحياة على النفاد" },
+      { start: 30, end: 33, text: "لقد كان قادراً على قتل ملك الليل المظلم" },
+      { start: 45, end: 48, text: "السماء النارية حادة وبدون صقيع" },
+    ],
+  };
+  // Dailymotion Arabic SRT for the same dialogue, shifted +34.5s (extra intro).
+  const dmSrt =
+    "1\n00:00:51,470 --> 00:00:54,500\nفي قديم الزمان هرب ملك الآلهة من الجبل الأرجواني\n\n" +
+    "2\n00:00:57,370 --> 00:01:00,500\nعندما هرب ملك الآلهة من الجبل الأرجواني أوشكت قوة الحياة على النفاد\n\n" +
+    "3\n00:01:04,500 --> 00:01:07,500\nلقد كان قادراً على قتل ملك الليل المظلم\n\n" +
+    "4\n00:01:19,500 --> 00:01:22,500\nالسماء النارية حادة وبدون صقيع\n";
+  const env = {
+    ANIDOA_KV: makeKv({
+      ["playlist:" + PLAYLIST_ID]: JSON.stringify(series),
+      ["sub:" + VIDEO_ID]: JSON.stringify(saved),
+    }),
+    ANIDOA_RATE_LIMITER: makeLimiter(),
+    GEMINI_API_KEY: "not-a-real-key",
+  };
+  const originalFetch = globalThis.fetch;
+  let dmCalls = 0;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("api.dailymotion.com")) {
+      dmCalls++;
+      return new Response(
+        JSON.stringify({ list: [{ language: "ar", url: "https://example.com/ar.srt" }] }),
+        { status: 200 }
+      );
+    }
+    if (url === "https://example.com/ar.srt") {
+      dmCalls++;
+      return new Response(dmSrt, { status: 200 });
+    }
+    throw new Error("Unexpected network call: " + url);
+  };
+  const subtitleUrl =
+    "https://anidoa.test/api/subtitles?playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID + "&dmVideoId=k7eni3msyGj23aNgt3s";
+  try {
+    const first = await worker.fetch(new Request(subtitleUrl), env);
+    const firstBody = await first.json();
+    assert.equal(first.status, 200);
+    assert.equal(firstBody.offset, 34.5);
+    assert.equal(firstBody.cached, true);
+    assert.equal(dmCalls, 2);
+    const stored = JSON.parse(env.ANIDOA_KV.store.get("sub:" + VIDEO_ID));
+    assert.equal(stored.offset, 34.5);
+
+    const second = await worker.fetch(new Request(subtitleUrl), env);
+    const secondBody = await second.json();
+    assert.equal(second.status, 200);
+    assert.equal(secondBody.offset, 34.5);
+    assert.equal(dmCalls, 2, "cached offset must not refetch the Dailymotion SRT");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
