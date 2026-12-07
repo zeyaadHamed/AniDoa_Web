@@ -13,7 +13,6 @@ const INNERTUBE_API_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
 const INNERTUBE_PLAYER_URL = "https://www.youtube.com/youtubei/v1/player?key=" + INNERTUBE_API_KEY;
 
 const PIPED_SERVERS = [
-  "https://piped.video",
   "https://pipedapi.kavin.rocks",
   "https://pipedapi-libre.kavin.rocks",
 ];

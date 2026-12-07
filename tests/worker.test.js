@@ -66,19 +66,18 @@ test("health reports not-ready when required secrets are missing", async () => {
     dailymotionPlayer: true,
     videaSync: false,
     youtubeLegacy: false,
+    youtubeKeyless: true,
     gemini: false,
-    admin: false,
     rateLimiter: true,
   });
   assert.equal(response.headers.get("X-Frame-Options"), "DENY");
 });
 
-test("health reports ready only when KV and all required secrets are configured", async () => {
+test("health reports ready when KV, Gemini and the rate limiter are configured (no admin secret)", async () => {
   const env = {
     ANIDOA_KV: makeKv(),
     YOUTUBE_API_KEY: "not-a-real-key",
     GEMINI_API_KEY: "not-a-real-key",
-    ADMIN_SECRET: "test-only-secret",
     ANIDOA_RATE_LIMITER: makeLimiter(),
   };
   const response = await worker.fetch(new Request("https://anidoa.test/api/health"), env);
@@ -88,8 +87,9 @@ test("health reports ready only when KV and all required secrets are configured"
   assert.equal(body.ok, true);
   assert.equal(body.kv, "ok");
   assert.equal(body.configuration.youtubeLegacy, true);
+  assert.equal(body.configuration.youtubeKeyless, true);
   assert.equal(body.configuration.gemini, true);
-  assert.equal(body.configuration.admin, true);
+  assert.equal("admin" in body.configuration, false);
 });
 
 test("unknown episode URLs return 404 instead of silently opening episode one", async () => {
@@ -112,14 +112,21 @@ test("unknown episode URLs return 404 instead of silently opening episode one", 
   assert.match(await response.text(), /الحلقة غير موجودة/);
 });
 
-test("manual translation requires administrator authentication", async () => {
+test("manual translation works without any admin secret", async () => {
   const series = {
     playlistId: PLAYLIST_ID,
     episodes: [{ videoId: VIDEO_ID, title: "Episode one" }],
   };
+  const saved = {
+    videoId: VIDEO_ID,
+    source: "innertube",
+    translatedAt: "2026-11-23T00:00:00.000Z",
+    subtitles: [{ start: 1, end: 2, text: "مرحباً" }],
+  };
   const env = {
     ANIDOA_KV: makeKv({
       ["playlist:" + PLAYLIST_ID]: JSON.stringify(series),
+      ["sub:" + VIDEO_ID]: JSON.stringify(saved),
     }),
     GEMINI_API_KEY: "not-a-real-key",
   };
@@ -133,8 +140,9 @@ test("manual translation requires administrator authentication", async () => {
   );
   const body = await response.json();
 
-  assert.equal(response.status, 403);
-  assert.equal(body.code, "FORBIDDEN");
+  assert.equal(response.status, 200);
+  assert.equal(body.cached, true);
+  assert.equal(body.subtitles[0].text, "مرحباً");
 });
 
 test("manual translation reuses a saved result without another Gemini call", async () => {
@@ -153,7 +161,6 @@ test("manual translation reuses a saved result without another Gemini call", asy
       ["playlist:" + PLAYLIST_ID]: JSON.stringify(series),
       ["sub:" + VIDEO_ID]: JSON.stringify(saved),
     }),
-    ADMIN_SECRET: "test-only-secret",
     GEMINI_API_KEY: "not-a-real-key",
   };
   const originalFetch = globalThis.fetch;
@@ -169,7 +176,6 @@ test("manual translation reuses a saved result without another Gemini call", asy
         playlistId: PLAYLIST_ID,
         videoId: VIDEO_ID,
         srtText: "1\n00:00:01,000 --> 00:00:02,000\nReplacement\n",
-        adminSecret: "test-only-secret",
       }),
       env
     );
@@ -319,7 +325,7 @@ test("an in-flight episode translation returns 409 instead of starting a duplica
   }
 });
 
-test("admin JSON endpoints reject oversized Content-Length before parsing", async () => {
+test("JSON endpoints reject oversized Content-Length before parsing", async () => {
   const request = new Request("https://anidoa.test/api/series", {
     method: "POST",
     headers: {
@@ -330,7 +336,6 @@ test("admin JSON endpoints reject oversized Content-Length before parsing", asyn
   });
   const response = await worker.fetch(request, {
     ANIDOA_KV: makeKv(),
-    ADMIN_SECRET: "test-only-secret",
   });
 
   assert.equal(response.status, 413);
@@ -341,7 +346,6 @@ test("provider-based readiness does not require a YouTube API key", async () => 
   const env = {
     ANIDOA_KV: makeKv(),
     GEMINI_API_KEY: "not-a-real-key",
-    ADMIN_SECRET: "test-only-secret",
     ANIDOA_RATE_LIMITER: makeLimiter(),
   };
   const response = await worker.fetch(new Request("https://anidoa.test/api/health"), env);
@@ -349,4 +353,143 @@ test("provider-based readiness does not require a YouTube API key", async () => 
   assert.equal(response.status, 200);
   assert.equal(body.ok, true);
   assert.equal(body.configuration.youtubeLegacy, false);
+});
+
+test("GET /api/relations returns not-in-library for an unknown playlist", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const response = await worker.fetch(
+    new Request("https://anidoa.test/api/relations?playlist=" + PLAYLIST_ID),
+    env
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.matched, false);
+  assert.equal(body.reason, "not-in-library");
+});
+
+test("GET /api/relations serves a fresh KV cache without touching the network", async () => {
+  const cached = {
+    matched: true,
+    source: "anilist",
+    matchedTitle: "Test Donghua",
+    synopsis: "A cached synopsis.",
+    format: "TV",
+    status: "FINISHED",
+    episodes: 12,
+    genres: ["Action"],
+    score: 8.1,
+    coverImage: "",
+    nextSeason: [],
+    previousSeason: [],
+    movies: [],
+    related: [],
+    recommendations: [{ title: "Other Donghua", format: "TV", episodes: 24, coverImage: "" }],
+  };
+  const env = {
+    ANIDOA_KV: makeKv({
+      ["playlist:" + PLAYLIST_ID]: JSON.stringify({ playlistId: PLAYLIST_ID, title: "Test Donghua" }),
+      ["relations:" + PLAYLIST_ID]: JSON.stringify({ fetchedAt: new Date().toISOString(), data: cached }),
+    }),
+  };
+  const originalFetch = globalThis.fetch;
+  let networkCalls = 0;
+  globalThis.fetch = async () => {
+    networkCalls++;
+    throw new Error("Network should not be called for cached relations");
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/api/relations?playlist=" + PLAYLIST_ID),
+      env
+    );
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.matched, true);
+    assert.equal(body.synopsis, "A cached synopsis.");
+    assert.equal(body.recommendations[0].title, "Other Donghua");
+    assert.equal(networkCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("GET /api/catalog/latest returns the stored sync state", async () => {
+  const syncState = {
+    ranAt: "2026-12-07T20:00:00.000Z",
+    health: { ok: true, providers: [] },
+    catalog: [{ providerId: "animxin", episodes: 3, error: null }],
+    series: [],
+    recordedAt: "2026-12-07T20:00:00.000Z",
+  };
+  const env = {
+    ANIDOA_KV: makeKv({
+      "catalog:sync-state": JSON.stringify(syncState),
+    }),
+  };
+  const response = await worker.fetch(new Request("https://anidoa.test/api/catalog/latest"), env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.sync.ranAt, "2026-12-07T20:00:00.000Z");
+  assert.equal(body.sync.catalog[0].providerId, "animxin");
+  assert.equal(body.sync.catalog[0].episodes, 3);
+});
+
+test("POST /api/catalog/refresh-latest runs the sync and rotates the series window", async () => {
+  const ids = Array.from({ length: 6 }, (_, i) => "SRC_" + String(i + 1).repeat(24));
+  const index = ids.map((id, i) => ({
+    playlistId: id,
+    title: "Series " + (i + 1),
+    sourceType: "provider",
+    fetchedAt: "2026-01-0" + (i + 1) + "T00:00:00.000Z",
+  }));
+  const seed = { "series:index": JSON.stringify(index) };
+  for (const id of ids) {
+    seed["playlist:" + id] = JSON.stringify({
+      playlistId: id,
+      title: "Series",
+      providerId: "animxin",
+      sourceUrl: "https://animxin.asia/anime/series/",
+      sourceType: "provider",
+      episodes: [{ videoId: "DM_old00000000000000000001", title: "Old", sourceUrl: "https://animxin.asia/old-episode/" }],
+    });
+  }
+  const kv = makeKv(seed);
+  const env = { ANIDOA_KV: kv };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response('<title>Series</title><a href="/series-episode-1/">Series Episode 1</a>', {
+      status: 200,
+      headers: { "Content-Type": "text/html" },
+    });
+  try {
+    const first = await worker.fetch(new Request("https://anidoa.test/api/catalog/refresh-latest", { method: "POST" }), env);
+    const firstBody = await first.json();
+    assert.equal(first.status, 200);
+    assert.equal(firstBody.ok, true);
+    assert.equal(firstBody.summary.catalog.length, 3);
+    assert.equal(firstBody.summary.series.length, 5);
+    assert.deepEqual(
+      firstBody.summary.series.map((entry) => entry.playlistId),
+      ids.slice(0, 5)
+    );
+    const cursorAfterFirst = JSON.parse(kv.store.get("catalog:refresh-cursor"));
+    assert.equal(cursorAfterFirst.lastPlaylistId, ids[4]);
+
+    const second = await worker.fetch(new Request("https://anidoa.test/api/catalog/refresh-latest", { method: "POST" }), env);
+    const secondBody = await second.json();
+    assert.equal(secondBody.summary.series.length, 5);
+    assert.deepEqual(
+      secondBody.summary.series.map((entry) => entry.playlistId),
+      [ids[5], ids[0], ids[1], ids[2], ids[3]]
+    );
+    const cursorAfterSecond = JSON.parse(kv.store.get("catalog:refresh-cursor"));
+    assert.equal(cursorAfterSecond.lastPlaylistId, ids[3]);
+
+    const latest = await worker.fetch(new Request("https://anidoa.test/api/catalog/latest"), env);
+    const latestBody = await latest.json();
+    assert.ok(latestBody.sync && latestBody.sync.ranAt);
+    assert.equal(latestBody.sync.series.length, 5);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

@@ -26,8 +26,8 @@ describe("logoSVG", () => {
     const svg = logoSVG(40);
     assert.ok(svg.includes("<svg"));
     assert.ok(svg.includes("qiGrad"));
-    assert.ok(svg.includes("#C83C52"));
-    assert.ok(svg.includes("#D7B779"));
+    assert.ok(svg.includes("#10B981"));
+    assert.ok(svg.includes("#F59E0B"));
   });
 });
 
@@ -43,6 +43,12 @@ describe("renderHome", () => {
     assert.ok(html.includes('id="catalogSearch"'), "source catalog search missing");
     assert.ok(html.includes('id="catalogProvider"'), "provider selector missing");
     assert.ok(html.includes("/watch?playlist=PL1234567890abcdef"), "watch link missing");
+    assert.ok(html.includes('id="ytAddForm"'), "YouTube playlist add form missing");
+    assert.ok(html.includes('id="ytPlaylistUrl"'), "YouTube playlist URL input missing");
+    assert.ok(html.includes('id="refreshLatestBtn"'), "refresh-latest button missing");
+    assert.ok(html.includes('id="syncStatus"'), "sync status element missing");
+    assert.ok(!html.includes("catalogAdminSecret"), "admin password field must be gone");
+    assert.ok(!html.includes('type="password"'), "no password inputs anywhere on home");
   });
 
   it("shows the truncated badge when a series is capped at 500 episodes", () => {
@@ -74,10 +80,11 @@ describe("renderWatchPage", () => {
     assert.ok(html.includes('id="bgOpacity"'), "background opacity slider missing");
   });
 
-  it("includes the manual form WITH a password field", () => {
+  it("includes the manual form WITHOUT any admin password field", () => {
     assert.ok(html.includes('id="manualBox"'), "manual box missing");
-    assert.ok(html.includes('id="manualAdminSecret"'), "manual admin password field missing");
-    assert.ok(html.includes('type="password"'), "password input type missing");
+    assert.ok(!html.includes('id="manualAdminSecret"'), "admin password field must be gone");
+    assert.ok(!html.includes('type="password"'), "no password inputs in the watch page");
+    assert.ok(!html.includes("adminSecret"), "no admin secret references in the watch page");
     assert.ok(html.includes('id="srtFile"'), "SRT file input missing");
     assert.ok(html.includes('id="srtText"'), "SRT paste area missing");
     assert.ok(html.includes('id="manualBtn"'), "manual translate button missing");
@@ -105,6 +112,20 @@ describe("renderWatchPage", () => {
     assert.ok(html.includes("Episode One"), "episode list missing");
     assert.ok(html.includes("Episode Two"), "episode list missing");
     assert.ok(html.includes('id="autoNext"'), "autoplay checkbox missing");
+  });
+
+  it("renders the redesigned series page: hero, episode grid, relations sections", () => {
+    assert.ok(html.includes('class="series-hero"'), "series hero missing");
+    assert.ok(html.includes('class="series-poster"'), "series poster missing");
+    assert.ok(html.includes('id="seriesSynopsis"'), "synopsis container missing");
+    assert.ok(html.includes('class="ep-grid"'), "numbered episode grid missing");
+    assert.ok(html.includes('id="seriesSections"'), "relations sections container missing");
+    assert.ok(html.includes('id="relNextSection"'), "next-season section missing");
+    assert.ok(html.includes('id="relMoviesSection"'), "related-movies section missing");
+    assert.ok(html.includes('id="relRecsSection"'), "recommendations section missing");
+    assert.ok(html.includes("/api/relations?playlist="), "relations fetch missing");
+    assert.ok(html.includes("الموسم القادم"), "next-season heading missing");
+    assert.ok(html.includes("اقتراحات مشابهة"), "recommendations heading missing");
   });
 
   it("shows a note when the series is truncated at 500 episodes", () => {
@@ -137,7 +158,31 @@ describe("renderExternalWatchPage", () => {
     assert.ok(html.includes("geo.dailymotion.com/libs/player/xhojl.js"));
     assert.ok(html.includes('id="subtitleOverlay"'));
     assert.ok(html.includes("/api/translate-manual"));
-    assert.ok(html.includes('id="manualAdminSecret"'));
+    assert.ok(!html.includes('id="manualAdminSecret"'), "admin password field must be gone");
+    assert.ok(!html.includes("adminSecret"), "no admin secret references in the external watch page");
+    assert.ok(html.includes('class="series-hero"'), "series hero missing");
+    assert.ok(html.includes('id="seriesSections"'), "relations sections missing");
+    assert.ok(html.includes("/api/relations?playlist="), "relations fetch missing");
+  });
+
+  it("offers a player switcher with verified badges and auto-advance to the next player", () => {
+    const html = renderExternalWatchPage(
+      { playlistId: "SRC_" + "a".repeat(24), title: "External Donghua" },
+      { videoId: "DM_" + "b".repeat(24), title: "Episode 1", sourceUrl: "https://animxin.asia/episode-1/" },
+      [{ videoId: "DM_" + "b".repeat(24), title: "Episode 1", sourceUrl: "https://animxin.asia/episode-1/" }],
+      {
+        players: [
+          { playerType: "dailymotion", playerId: "xhojl", dailymotionVideoId: "k3bfVnc1ZofnF7Nb81E", embedUrl: "https://geo.dailymotion.com/player/xhojl.html?video=k3bfVnc1ZofnF7Nb81E", label: "Dailymotion", verified: true },
+          { playerType: "videa", videaVideoId: "AbCdEf1234567890", embedUrl: "https://videa.hu/player?v=AbCdEf1234567890", label: "Videa", verified: false },
+        ],
+        selectedPlayerIndex: 0,
+      }
+    );
+    assert.ok(html.includes("مصادر التشغيل"), "player choices label missing");
+    assert.ok(html.includes('id="nextPlayerBtn"'), "try-next-player button missing");
+    assert.ok(html.includes("tryNextPlayer"), "auto-advance function missing");
+    assert.ok(html.includes("✓"), "verified badge missing");
+    assert.ok(html.includes("&player=1"), "second player link missing");
   });
 
   it("renders a synchronized Videa player when its optional API key is configured", () => {

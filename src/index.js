@@ -12,12 +12,12 @@
  * - صفحة المشاهدة تعمل فقط لمسلسلات موجودة في المكتبة — لا يُستدعى YouTube API
  *   أبداً من رابط مشاهدة عشوائي، فلا يمكن استنزاف الحصة اليومية بروابط خارجية.
  * - الترجمة (التلقائية واليدوية) تتطلب أن تكون الحلقة عضواً في مسلسل بالمكتبة.
- * - الترجمة اليدوية محمية بكلمة سر المدير.
  * - حد ذريّ عبر Durable Object + SQLite: 15/ساعة لكل IP و 500/يوم إجمالاً.
  * - ترويسات أمان على كل الردود.
+ * - لا توجد كلمة سر مدير: الموقع مشروع شخصي، والاستيراد والترجمة اليدوية مفتوحة.
  *
  * المتغيرات المطلوبة (Secrets من Dashboard):
- *   YOUTUBE_API_KEY, GEMINI_API_KEY, ADMIN_SECRET, SUPADATA_API_KEY (اختياري)
+ *   GEMINI_API_KEY, SUPADATA_API_KEY (اختياري), VIDEA_API_KEY (اختياري)
  * متغيرات عادية (Vars من Dashboard — ليست Secrets):
  *   GEMINI_MODEL (اختياري — تجاوز نموذج الترجمة، الافتراضي gemini-3.5-flash-lite)
  * الربط المطلوب:
@@ -26,8 +26,10 @@
  */
 
 import { getEnglishSubtitles, parseSRT, parseVTT, NoSubtitlesError, fetchWithTimeout } from "./subtitles.js";
+import { fetchYouTubePlaylistKeyless } from "./youtube.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
 import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest } from "./catalog.js";
+import { fetchSeriesRelations } from "./relations.js";
 import { translateSubtitles, getActiveModel } from "./translator.js";
 import { renderHome, renderWatchPage, renderExternalWatchPage, renderErrorPage, logoSVG } from "./ui.js";
 import {
@@ -35,7 +37,6 @@ import {
   extractPlaylistId,
   isValidVideoId,
   isValidPlaylistId,
-  timingSafeEqual,
   getClientIp,
 } from "./security.js";
 
@@ -47,11 +48,11 @@ const MAX_MANUAL_TEXT_BYTES = 500 * 1024;
 const MAX_EPISODES_PER_SERIES = 500;
 const RATE_LIMIT_PER_IP_PER_HOUR = 15;
 const RATE_LIMIT_GLOBAL_PER_DAY = 500;
-const MAX_ADMIN_REQUEST_BYTES = 16 * 1024;
+const MAX_JSON_REQUEST_BYTES = 16 * 1024;
 const RATE_LIMITER_OBJECT_NAME = "anidoa-global-translation-budget-v1";
 
 async function readJsonBody(request, maxBytes) {
-  const limit = Number.isFinite(maxBytes) && maxBytes > 0 ? maxBytes : MAX_ADMIN_REQUEST_BYTES;
+  const limit = Number.isFinite(maxBytes) && maxBytes > 0 ? maxBytes : MAX_JSON_REQUEST_BYTES;
   const declaredLength = Number(request.headers.get("content-length") || 0);
   if (declaredLength > limit) {
     return { ok: false, status: 413, error: "حجم الطلب أكبر من الحد المسموح." };
@@ -119,19 +120,6 @@ function htmlResponse(html, status) {
     },
   });
   return withSecurityHeaders(response);
-}
-
-function requireAdmin(request, env, bodySecret) {
-  const configured = env && env.ADMIN_SECRET;
-  if (!configured) {
-    return { ok: false, error: "لم يتم ضبط كلمة سر المدير (ADMIN_SECRET) في إعدادات Worker بعد." };
-  }
-  const headerSecret = request.headers.get("x-admin-secret");
-  const provided = bodySecret || headerSecret || "";
-  if (!timingSafeEqual(provided, configured)) {
-    return { ok: false, error: "كلمة سر المدير غير صحيحة." };
-  }
-  return { ok: true };
 }
 
 async function kvGetJson(env, key) {
@@ -349,13 +337,29 @@ async function fetchPlaylistEpisodes(playlistId, apiKey) {
   return { episodes: capped, truncated, totalAvailable, totalFetched: capped.length };
 }
 
+/**
+ * جلب مسلسل يوتيوب وحفظه في المكتبة.
+ * إن كان YOUTUBE_API_KEY مضبوطاً نستخدم Data API (الأكثر موثوقية)، وإلا
+ * نستخدم المسار بدون مفتاح (Piped ثم Innertube) حتى لا يموت مسار يوتيوب
+ * كله عند غياب المفتاح.
+ */
 async function fetchAndStoreSeries(playlistId, env) {
   const apiKey = env && env.YOUTUBE_API_KEY;
-  if (!apiKey) {
-    throw new Error("مفتاح YouTube غير مضبوط. أضف YOUTUBE_API_KEY من لوحة تحكم Cloudflare.");
+  let meta;
+  let fetched;
+  if (apiKey) {
+    meta = await fetchPlaylistTitle(playlistId, apiKey);
+    fetched = await fetchPlaylistEpisodes(playlistId, apiKey);
+  } else {
+    const keyless = await fetchYouTubePlaylistKeyless(playlistId);
+    meta = { title: keyless.title, thumbnail: keyless.thumbnail };
+    fetched = {
+      episodes: keyless.episodes,
+      truncated: keyless.episodes.length >= MAX_EPISODES_PER_SERIES,
+      totalAvailable: keyless.totalAvailable,
+      totalFetched: keyless.totalFetched,
+    };
   }
-  const meta = await fetchPlaylistTitle(playlistId, apiKey);
-  const fetched = await fetchPlaylistEpisodes(playlistId, apiKey);
   const episodes = fetched.episodes;
   if (episodes.length === 0) {
     throw new Error("قائمة التشغيل فارغة أو كل حلقاتها خاصة.");
@@ -388,11 +392,9 @@ async function fetchAndStoreSeries(playlistId, env) {
 }
 
 async function handleAddSeries(request, env) {
-  const parsed = await readJsonBody(request, MAX_ADMIN_REQUEST_BYTES);
+  const parsed = await readJsonBody(request, MAX_JSON_REQUEST_BYTES);
   if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
   const body = parsed.value;
-  const admin = requireAdmin(request, env, body && body.adminSecret);
-  if (!admin.ok) return errorResponse(admin.error, 401);
   const playlistId = extractPlaylistId((body && (body.playlistUrl || body.playlistId)) || "");
   if (!playlistId) {
     return errorResponse("رابط قائمة التشغيل غير صالح. الصق رابط يوتيوب يحتوي على list= أو معرّف القائمة.", 400);
@@ -416,8 +418,6 @@ async function handleAddSeries(request, env) {
 }
 
 async function handleDeleteSeries(request, env, url) {
-  const admin = requireAdmin(request, env, null);
-  if (!admin.ok) return errorResponse(admin.error, 401);
   const playlistId = url.searchParams.get("playlistId");
   if (!playlistId) return errorResponse("حدد playlistId للحذف.", 400);
   await kvDelete(env, "playlist:" + playlistId);
@@ -428,11 +428,9 @@ async function handleDeleteSeries(request, env, url) {
 }
 
 async function handleRefreshSeries(request, env) {
-  const parsed = await readJsonBody(request, MAX_ADMIN_REQUEST_BYTES);
+  const parsed = await readJsonBody(request, MAX_JSON_REQUEST_BYTES);
   if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
   const body = parsed.value;
-  const admin = requireAdmin(request, env, body && body.adminSecret);
-  if (!admin.ok) return errorResponse(admin.error, 401);
   const playlistId = extractPlaylistId((body && (body.playlistUrl || body.playlistId)) || "");
   if (!playlistId) {
     return errorResponse("رابط قائمة التشغيل غير صالح. الصق رابط يوتيوب يحتوي على list= أو معرّف القائمة.", 400);
@@ -538,12 +536,10 @@ async function handleTranslateManual(request, env) {
   if (!isValidVideoId(videoId) || !isValidPlaylistId(playlistId)) {
     return errorResponse("معرّف الفيديو أو المسلسل غير صالح.", 400, { code: "INVALID_INPUT" });
   }
-  const admin = requireAdmin(request, env, body && body.adminSecret);
-  if (!admin.ok) return errorResponse(admin.error, 403, { code: "FORBIDDEN" });
   const membership = await requireLibraryEpisode(env, playlistId, videoId);
   if (membership.errorResponse) return membership.errorResponse;
 
-  // Reuse a ready translation unless the administrator explicitly forces a replacement.
+  // Reuse a ready translation unless the caller explicitly forces a replacement.
   const existingTranslation = await kvGetJson(env, "sub:" + videoId);
   if (
     body.force !== true &&
@@ -617,11 +613,9 @@ async function stableSourceId(prefix, value) {
 }
 
 async function handleImportProviderSeries(request, env) {
-  const parsed = await readJsonBody(request, MAX_ADMIN_REQUEST_BYTES);
+  const parsed = await readJsonBody(request, MAX_JSON_REQUEST_BYTES);
   if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
   const body = parsed.value || {};
-  const admin = requireAdmin(request, env, body.adminSecret);
-  if (!admin.ok) return errorResponse(admin.error, 401);
   const providerId = typeof body.providerId === "string" ? body.providerId : "";
   const sourceUrl = typeof body.url === "string" ? body.url : "";
   try {
@@ -687,11 +681,86 @@ async function refreshProviderCatalog(env) {
   return results;
 }
 
+const SYNC_STATE_KEY = "catalog:sync-state";
+const SYNC_CURSOR_KEY = "catalog:refresh-cursor";
+const RELATIONS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * حالة آخر مزامنة مجدولة — تُقرأ من /api/catalog/latest وتعرضها الرئيسية،
+ * حتى يرى صاحب الموقع متى حدث آخر تحديث وأي مصدر فشل ولماذا، بدل
+ * "في انتظار أول تحديث مجدول" إلى الأبد.
+ */
+async function recordSyncState(env, state) {
+  try {
+    await kvPutJson(env, SYNC_STATE_KEY, { ...state, recordedAt: new Date().toISOString() });
+  } catch (e) {
+    console.error("[AniDoa] Sync state save failed:", e && e.message);
+  }
+}
+
+async function getSyncState(env) {
+  return (await kvGetJson(env, SYNC_STATE_KEY)) || null;
+}
+
+/**
+ * تحديث أحدث الحلقات + صحة المرايا + حلقات المسلسلات المستوردة، مع عزل
+ * الأخطاء: فشل جزء لا يمنع الأجزاء الأخرى ولا يخفي سبب الفشل.
+ * يُرجع ملخصاً يُحفظ في KV ويُعرض في الواجهة.
+ */
+async function runCatalogSync(env) {
+  const summary = { ranAt: new Date().toISOString(), health: null, catalog: [], series: [] };
+  try {
+    const health = await refreshProviderHealth(env);
+    summary.health = {
+      ok: true,
+      providers: (health.providers || []).map((p) => ({
+        id: p.id,
+        online: (p.mirrors || []).filter((m) => m.ok).length,
+        total: (p.mirrors || []).length,
+      })),
+    };
+  } catch (e) {
+    summary.health = { ok: false, error: (e && e.message) || "فشل فحص المرايا" };
+  }
+  try {
+    const results = await refreshProviderCatalog(env);
+    summary.catalog = results.map((r) => ({
+      providerId: r.providerId,
+      episodes: (r.episodes || []).length,
+      error: r.error || null,
+    }));
+  } catch (e) {
+    summary.catalog = [{ error: (e && e.message) || "فشل تحديث الكتالوج" }];
+  }
+  try {
+    summary.series = await refreshImportedProviderSeries(env);
+  } catch (e) {
+    summary.series = [{ error: (e && e.message) || "فشل تحديث المسلسلات المستوردة" }];
+  }
+  await recordSyncState(env, summary);
+  return summary;
+}
+
 async function refreshImportedProviderSeries(env) {
   const index = await listSeriesIndex(env);
-  const candidates = index.filter((entry) => entry && entry.sourceType === "provider")
-    .sort((a, b) => String(a.fetchedAt || a.addedAt || "").localeCompare(String(b.fetchedAt || b.addedAt || "")))
-    .slice(0, 5);
+  const imported = index.filter((entry) => entry && entry.sourceType === "provider");
+  if (imported.length === 0) return [];
+  // نافذة دوّارة: كل تشغيل يحدّث 5 مسلسلات تالية حسب الأقدم، فيدور التحديث
+  // على كل المكتبة بدل تحديث نفس الخمسة الأقدم فقط إلى الأبد.
+  const cursor = (await kvGetJson(env, SYNC_CURSOR_KEY)) || null;
+  const cursorAt = cursor && typeof cursor.lastPlaylistId === "string" ? cursor.lastPlaylistId : "";
+  const ordered = [...imported].sort((a, b) =>
+    String(a.fetchedAt || a.addedAt || "").localeCompare(String(b.fetchedAt || b.addedAt || ""))
+  );
+  let start = 0;
+  if (cursorAt) {
+    const at = ordered.findIndex((entry) => entry.playlistId === cursorAt);
+    if (at >= 0) start = (at + 1) % ordered.length;
+  }
+  const candidates = [];
+  for (let i = 0; i < Math.min(5, ordered.length); i++) {
+    candidates.push(ordered[(start + i) % ordered.length]);
+  }
   const outcomes = await Promise.all(candidates.map(async (entry) => {
     const existing = await kvGetJson(env, "playlist:" + entry.playlistId);
     if (!existing || !existing.sourceUrl || !existing.providerId) return { playlistId: entry.playlistId, skipped: true };
@@ -733,7 +802,38 @@ async function refreshImportedProviderSeries(env) {
     }
   }));
   await saveSeriesIndex(env, index);
+  if (candidates.length) {
+    try {
+      await kvPutJson(env, SYNC_CURSOR_KEY, { lastPlaylistId: candidates[candidates.length - 1].playlistId });
+    } catch (e) {
+      console.error("[AniDoa] Sync cursor save failed:", e && e.message);
+    }
+  }
   return outcomes;
+}
+
+/**
+ * علاقات مسلسل: تُجلب من AniList/Jikan وتُحفظ 7 أيام في KV.
+ * إن لم يوجد تطابق واثق يُرجع { matched: false } فتعرض الواجهة لا شيء.
+ */
+async function getSeriesRelations(env, playlistId) {
+  const series = await kvGetJson(env, "playlist:" + playlistId);
+  if (!series) return { matched: false, reason: "not-in-library" };
+  const cacheKey = "relations:" + playlistId;
+  const cached = await kvGetJson(env, cacheKey);
+  if (cached && cached.fetchedAt) {
+    const age = Date.now() - Date.parse(cached.fetchedAt);
+    if (Number.isFinite(age) && age < RELATIONS_TTL_MS && cached.data) {
+      return cached.data;
+    }
+  }
+  const data = await fetchSeriesRelations(series.title || "");
+  try {
+    await kvPutJson(env, cacheKey, { fetchedAt: new Date().toISOString(), data });
+  } catch (e) {
+    console.error("[AniDoa] Relations cache save failed:", e && e.message);
+  }
+  return data;
 }
 
 async function handleHome(env) {
@@ -759,7 +859,7 @@ async function handleWatch(env, url) {
     );
   }
   // المكتبة فقط: لا يُستدعى YouTube API أبداً من رابط مشاهدة، حتى لا يستهلك
-  // رابط عشوائي حصة YouTube اليومية. المسلسلات تُضاف من لوحة المدير فقط.
+  // رابط عشوائي حصة YouTube اليومية. المسلسلات تُضاف من البحث في المصادر.
   const series = await kvGetJson(env, "playlist:" + playlistId);
   if (!series) {
     return htmlResponse(
@@ -831,14 +931,13 @@ export default {
           dailymotionPlayer: true,
           videaSync: !!(env && env.VIDEA_API_KEY),
           youtubeLegacy: !!(env && env.YOUTUBE_API_KEY),
+          youtubeKeyless: true,
           gemini: !!(env && env.GEMINI_API_KEY),
-          admin: !!(env && env.ADMIN_SECRET),
           rateLimiter: !!(env && env.ANIDOA_RATE_LIMITER),
         };
         const ready =
           kvStatus === "ok" &&
           configuration.gemini &&
-          configuration.admin &&
           configuration.rateLimiter;
         return jsonResponse(
           {
@@ -872,7 +971,22 @@ export default {
       if (path === "/api/catalog/latest" && method === "GET") {
         const providers = ["anime4up", "witanime", "animxin"];
         const results = await Promise.all(providers.map((id) => kvGetJson(env, "catalog:latest:" + id)));
-        return jsonResponse({ providers: results.filter(Boolean) });
+        const syncState = await getSyncState(env);
+        return jsonResponse({ providers: results.filter(Boolean), sync: syncState });
+      }
+
+      if (path === "/api/catalog/refresh-latest" && method === "POST") {
+        const summary = await runCatalogSync(env);
+        return jsonResponse({ ok: true, summary });
+      }
+
+      if (path === "/api/relations" && method === "GET") {
+        const playlistId = url.searchParams.get("playlist") || "";
+        if (!isValidPlaylistId(playlistId)) {
+          return errorResponse("معرّف المسلسل غير صالح.", 400, { code: "INVALID_INPUT" });
+        }
+        const relations = await getSeriesRelations(env, playlistId);
+        return jsonResponse(relations);
       }
 
       if (path === "/api/catalog/import" && method === "POST") {
@@ -953,11 +1067,7 @@ export default {
     }
   },
   async scheduled(controller, env, ctx) {
-    const task = Promise.all([
-      refreshProviderHealth(env),
-      refreshProviderCatalog(env),
-      refreshImportedProviderSeries(env),
-    ]).catch((error) => {
+    const task = runCatalogSync(env).catch((error) => {
       console.error("[AniDoa] Scheduled provider refresh failed:", error && error.message);
     });
     if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(task);

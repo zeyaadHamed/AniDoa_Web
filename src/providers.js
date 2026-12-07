@@ -3,22 +3,30 @@
  * Domains are grouped by the platform identity as requested by the site owner.
  * Health checks only test reachability; they do not imply an authorized API,
  * playable embed, or permission to extract media.
+ *
+ * Mirror list verified live 2026-12-07:
+ * - anime4up.rest / w1.anime4up.rest redirect to animee4up.com (note the
+ *   double "e"); anime4up.com redirects to anime4up.bond.
+ * - witanime.rest / witanime.xyz are dead (empty reply); witanime.net is
+ *   alive but redirects to www.witanime.net.
+ * - animexin.xyz is a parked domain (no content); animexin.vip redirects
+ *   to animexin.dev.
  */
 export const PROVIDERS = [
   {
     id: "anime4up",
     name: "Anime4Up",
-    mirrors: ["https://anime4up.moe", "https://anime4up.rest", "https://w1.anime4up.rest", "https://anime4up.com"],
+    mirrors: ["https://anime4up.moe", "https://animee4up.com", "https://anime4up.bond", "https://anime4up.rest", "https://w1.anime4up.rest", "https://anime4up.com"],
   },
   {
     id: "witanime",
     name: "WIT",
-    mirrors: ["https://witanime.net", "https://witanime.site", "https://witanime.rest", "https://witanime.xyz"],
+    mirrors: ["https://witanime.net", "https://www.witanime.net", "https://witanime.site"],
   },
   {
     id: "animxin",
     name: "AnimXin / AnimeXin",
-    mirrors: ["https://animxin.asia", "https://animexin.dev", "https://animexin.xyz", "https://animexin.vip"],
+    mirrors: ["https://animxin.asia", "https://animexin.dev", "https://animexin.vip"],
   },
 ];
 

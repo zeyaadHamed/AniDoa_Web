@@ -1,0 +1,185 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { normalizeTitle, titleSimilarity, stripDescriptionHtml, fetchSeriesRelations } from "../src/relations.js";
+
+describe("normalizeTitle / titleSimilarity", () => {
+  it("normalizes case, punctuation and diacritics", () => {
+    assert.equal(normalizeTitle("Shrouding the Heavens!"), "shrouding the heavens");
+    assert.equal(normalizeTitle("  Martial   Master  "), "martial master");
+  });
+
+  it("scores exact, containment and token overlap", () => {
+    assert.equal(titleSimilarity("Shrouding the Heavens", "Shrouding the Heavens"), 1);
+    assert.equal(titleSimilarity("Shrouding the Heavens", "Shrouding the Heavens (Zhe Tian)"), 0.9);
+    // Two different series sharing one word must stay below the match threshold.
+    assert.equal(titleSimilarity("Martial Master", "Martial Universe"), 0.5);
+    assert.ok(titleSimilarity("Martial Master", "Martial Universe") < 0.6);
+    assert.equal(titleSimilarity("Martial Master", "Cooking Master"), 0.5);
+  });
+});
+
+describe("stripDescriptionHtml", () => {
+  it("removes tags and decodes entities", () => {
+    assert.equal(
+      stripDescriptionHtml("<p>Ye Fan &amp; friends<br>fight.</p>"),
+      "Ye Fan & friends fight."
+    );
+    assert.equal(stripDescriptionHtml(""), null);
+    assert.equal(stripDescriptionHtml("<p>  </p>"), null);
+  });
+});
+
+const ANILIST_OK = {
+  data: {
+    Media: {
+      id: 123,
+      title: { romaji: "Zhe Tian", english: "Shrouding the Heavens", native: "遮天" },
+      description: "<p>Ye Fan boards a coffin.</p>",
+      format: "TV",
+      status: "RELEASING",
+      episodes: 192,
+      genres: ["Action", "Adventure"],
+      averageScore: 82,
+      coverImage: { large: "https://example.com/cover.jpg" },
+      relations: {
+        edges: [
+          {
+            relationType: "SEQUEL",
+            node: { id: 124, title: { english: "Shrouding the Heavens Season 2" }, format: "TV", status: "NOT_YET_RELEASED", episodes: null, coverImage: { large: "" } },
+          },
+          {
+            relationType: "PREQUEL",
+            node: { id: 122, title: { english: "Shrouding the Heavens: Origins" }, format: "TV", status: "FINISHED", episodes: 12, coverImage: { large: "" } },
+          },
+          {
+            relationType: "SIDE_STORY",
+            node: { id: 200, title: { english: "Shrouding the Heavens: The Imperial Path" }, format: "MOVIE", status: "FINISHED", episodes: 1, coverImage: { large: "" } },
+          },
+          {
+            relationType: "SPIN_OFF",
+            node: { id: 201, title: { english: "Shrouding Spin-off" }, format: "TV", status: "FINISHED", episodes: 24, coverImage: { large: "" } },
+          },
+        ],
+      },
+      recommendations: {
+        nodes: [
+          {
+            mediaRecommendation: {
+              id: 300,
+              title: { english: "Perfect World" },
+              format: "TV",
+              episodes: 288,
+              averageScore: 85,
+              coverImage: { large: "https://example.com/pw.jpg" },
+            },
+          },
+        ],
+      },
+    },
+  },
+};
+
+describe("fetchSeriesRelations (AniList)", () => {
+  it("returns synopsis, sequel, movie and recommendations from AniList", async () => {
+    const result = await fetchSeriesRelations("Shrouding the Heavens", async () =>
+      new Response(JSON.stringify(ANILIST_OK), { headers: { "Content-Type": "application/json" } })
+    );
+    assert.equal(result.matched, true);
+    assert.equal(result.source, "anilist");
+    assert.equal(result.matchedTitle, "Shrouding the Heavens");
+    assert.equal(result.synopsis, "Ye Fan boards a coffin.");
+    assert.equal(result.score, 8.2);
+    assert.equal(result.nextSeason.length, 1);
+    assert.equal(result.nextSeason[0].title, "Shrouding the Heavens Season 2");
+    assert.equal(result.previousSeason.length, 1);
+    assert.equal(result.movies.length, 1);
+    assert.equal(result.movies[0].title, "Shrouding the Heavens: The Imperial Path");
+    assert.equal(result.related.length, 1);
+    assert.equal(result.recommendations.length, 1);
+    assert.equal(result.recommendations[0].title, "Perfect World");
+  });
+
+  it("never fabricates: a title mismatch returns matched:false", async () => {
+    const result = await fetchSeriesRelations("Martial Master", async () =>
+      new Response(JSON.stringify(ANILIST_OK), { headers: { "Content-Type": "application/json" } })
+    );
+    assert.equal(result.matched, false);
+    assert.equal(result.reason, "title-mismatch");
+  });
+
+  it("falls back to Jikan when AniList fails", async () => {
+    const calls = [];
+    const result = await fetchSeriesRelations("Shrouding the Heavens", async (input) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes("graphql.anilist.co")) {
+        return new Response("blocked", { status: 403 });
+      }
+      if (url.includes("/v4/anime?q=")) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              { mal_id: 555, title: "Zhe Tian", title_english: "Shrouding the Heavens" },
+            ],
+          }),
+          { headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("/v4/anime/555/full")) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              mal_id: 555,
+              title: "Zhe Tian",
+              title_english: "Shrouding the Heavens",
+              synopsis: "A coffin lands on Earth.",
+              type: "TV",
+              status: "Currently Airing",
+              episodes: 192,
+              score: 8.1,
+              images: { jpg: { large_image_url: "https://example.com/jikan.jpg" } },
+              genres: [{ name: "Action" }],
+              relations: [
+                { relation: "Sequel", entry: [{ mal_id: 556, name: "Shrouding the Heavens 2", type: "anime" }] },
+                { relation: "Side story", entry: [{ mal_id: 557, name: "Shrouding the Heavens Movie", type: "anime" }] },
+              ],
+            },
+          }),
+          { headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("/v4/anime/555/recommendations")) {
+        return new Response(JSON.stringify({ data: [] }), {
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      throw new Error("Unexpected URL: " + url);
+    });
+    assert.equal(result.matched, true);
+    assert.equal(result.source, "jikan");
+    assert.equal(result.synopsis, "A coffin lands on Earth.");
+    assert.equal(result.nextSeason.length, 1);
+    assert.equal(result.nextSeason[0].title, "Shrouding the Heavens 2");
+    assert.equal(result.related.length, 1);
+    assert.equal(result.movies.length, 0);
+    assert.ok(calls.some((url) => url.includes("graphql.anilist.co")));
+  });
+
+  it("returns matched:false when both sources fail", async () => {
+    const result = await fetchSeriesRelations("Some Title", async () => {
+      throw new Error("network down");
+    });
+    assert.equal(result.matched, false);
+    assert.equal(result.reason, "sources-unavailable");
+  });
+
+  it("returns matched:false for a too-short title without fetching", async () => {
+    let calls = 0;
+    const result = await fetchSeriesRelations("X", async () => {
+      calls++;
+      throw new Error("should not be called");
+    });
+    assert.equal(result.matched, false);
+    assert.equal(calls, 0);
+  });
+});

@@ -4,6 +4,43 @@ const TIMEOUT_MS = 9000;
 const MAX_RESULTS = 30;
 const EPISODE_HINT = /(?:episode|ep(?:isode)?[-_\s]?\d+|الحلقة|حلقة|ONA\s*Ep)/i;
 
+// ترويسات متصفح كاملة: بعض المواقع ترد بصفحة رئيسية مخزّنة أو تحدي بوت
+// عندما يأتي الطلب بهوية سيرفر مختصرة.
+const CATALOG_HEADERS = {
+  Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+  "Accept-Language": "ar,en-US;q=0.9,en;q=0.8",
+  "User-Agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+};
+
+/**
+ * هل يجوز أن ينتهي إعادة التوجيه عند هذا المضيف؟
+ * المواقع تعيد التوجيه شرعياً إلى www. أو إلى نطاقها الجديد (مثلاً
+ * anime4up.rest ← animee4up.com)، فيُقبل المضيف إن كان أحد مرايا المصدر
+ * أو نسخة www. منه. أي مضيف آخر مرفوض.
+ */
+export function isAllowedProviderHost(provider, host) {
+  if (!provider || typeof host !== "string") return false;
+  return provider.mirrors.some((mirror) => {
+    let mirrorHost = "";
+    try {
+      mirrorHost = new URL(mirror).hostname;
+    } catch {
+      return false;
+    }
+    return host === mirrorHost || host === "www." + mirrorHost || mirrorHost === "www." + host;
+  });
+}
+
+function catalogFetchOptions() {
+  return {
+    method: "GET",
+    redirect: "follow",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+    headers: CATALOG_HEADERS,
+  };
+}
+
 function decodeEntities(value) {
   return String(value || "")
     .replace(/&amp;/gi, "&")
@@ -67,22 +104,14 @@ export async function searchProviderCatalog(providerId, query, fetchImpl = fetch
     try {
       const searchUrl = new URL("/", origin);
       searchUrl.searchParams.set("s", normalizedQuery);
-      const response = await fetchImpl(searchUrl.toString(), {
-        method: "GET",
-        redirect: "follow",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-        headers: {
-          "Accept": "text/html,application/xhtml+xml",
-          "User-Agent": "Mozilla/5.0 (compatible; AniDoaCatalog/1.0)",
-        },
-      });
+      const response = await fetchImpl(searchUrl.toString(), catalogFetchOptions());
       if (!response.ok) {
         errors.push(origin + " HTTP " + response.status);
         continue;
       }
       const finalUrl = response.url || searchUrl.toString();
       const finalHost = new URL(finalUrl).hostname;
-      if (!provider.mirrors.some((mirror) => new URL(mirror).hostname === finalHost)) {
+      if (!isAllowedProviderHost(provider, finalHost)) {
         errors.push(origin + " redirected outside configured mirrors");
         continue;
       }
@@ -129,22 +158,14 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
   for (const origin of orderedMirrors) {
     const candidate = new URL(requested.pathname + requested.search + requested.hash, origin);
     try {
-      const response = await fetchImpl(candidate.toString(), {
-        method: "GET",
-        redirect: "follow",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-        headers: {
-          "Accept": "text/html,application/xhtml+xml",
-          "User-Agent": "Mozilla/5.0 (compatible; AniDoaCatalog/1.0)",
-        },
-      });
+      const response = await fetchImpl(candidate.toString(), catalogFetchOptions());
       if (!response.ok) {
         failures.push(origin + " HTTP " + response.status);
         continue;
       }
       const resolvedUrl = response.url || candidate.toString();
       const resolvedHost = new URL(resolvedUrl).hostname;
-      if (!provider.mirrors.some((mirror) => new URL(mirror).hostname === resolvedHost)) {
+      if (!isAllowedProviderHost(provider, resolvedHost)) {
         failures.push(origin + " redirected outside configured mirrors");
         continue;
       }
@@ -184,19 +205,14 @@ export async function fetchProviderLatest(providerId, fetchImpl = fetch) {
   const errors = [];
   for (const origin of provider.mirrors) {
     try {
-      const response = await fetchImpl(origin, {
-        method: "GET",
-        redirect: "follow",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-        headers: { "Accept": "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AniDoaCatalog/1.0)" },
-      });
+      const response = await fetchImpl(origin, catalogFetchOptions());
       if (!response.ok) {
         errors.push(origin + " HTTP " + response.status);
         continue;
       }
       const finalUrl = response.url || origin;
       const finalHost = new URL(finalUrl).hostname;
-      if (!provider.mirrors.some((mirror) => new URL(mirror).hostname === finalHost)) {
+      if (!isAllowedProviderHost(provider, finalHost)) {
         errors.push(origin + " redirected outside configured mirrors");
         continue;
       }
@@ -230,6 +246,38 @@ export async function fetchAllProviderLatest(fetchImpl = fetch) {
   return await Promise.all(PROVIDERS.map((provider) => fetchProviderLatest(provider.id, fetchImpl)));
 }
 
+/**
+ * التحقق من المشغلات المستخرجة قبل عرضها:
+ * - فيديو Dailymotion يُفحص عبر oEmbed العام: 404 تعني أن الفيديو محذوف
+ *   فيُحذف من القائمة؛ أي خطأ شبكي آخر يُبقي المشغل (قد يكون الحجب مؤقتاً).
+ * - Videa لا يوفر نقطة تحقق عامة، فيُقبل كما هو ويُترك للتبديل اليدوي.
+ * - المشغلات المتحقَّق منها تأتي أولاً، فالمشغل الافتراضي هو الأرجح للعمل.
+ */
+export async function validatePlayers(players, fetchImpl = fetch) {
+  const checked = await Promise.all(
+    (Array.isArray(players) ? players : []).map(async (player) => {
+      if (!player || player.playerType !== "dailymotion" || !player.dailymotionVideoId) {
+        // Videa has no public existence endpoint: keep it, marked unverified.
+        return player ? { ...player, verified: false } : null;
+      }
+      try {
+        const response = await fetchImpl(
+          "https://www.dailymotion.com/services/oembed?url=" +
+            encodeURIComponent("https://www.dailymotion.com/video/" + player.dailymotionVideoId),
+          { method: "GET", redirect: "follow", signal: AbortSignal.timeout(4000) }
+        );
+        if (response.status === 404) return null;
+        return { ...player, verified: response.ok };
+      } catch {
+        return { ...player, verified: false };
+      }
+    })
+  );
+  const kept = checked.filter(Boolean);
+  kept.sort((a, b) => (b.verified === true ? 1 : 0) - (a.verified === true ? 1 : 0));
+  return kept;
+}
+
 export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = fetch) {
   const provider = safeProvider(providerId);
   if (!provider) throw new Error("مصدر الحلقة غير معروف.");
@@ -249,22 +297,14 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
   for (const origin of orderedMirrors) {
     const candidate = new URL(requested.pathname + requested.search + requested.hash, origin);
     try {
-      const response = await fetchImpl(candidate.toString(), {
-        method: "GET",
-        redirect: "follow",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-        headers: {
-          "Accept": "text/html,application/xhtml+xml",
-          "User-Agent": "Mozilla/5.0 (compatible; AniDoaPlayer/1.0)",
-        },
-      });
+      const response = await fetchImpl(candidate.toString(), catalogFetchOptions());
       if (!response.ok) {
         failures.push(origin + " HTTP " + response.status);
         continue;
       }
       const finalUrl = response.url || candidate.toString();
       const finalHost = new URL(finalUrl).hostname;
-      if (!provider.mirrors.some((mirror) => new URL(mirror).hostname === finalHost)) {
+      if (!isAllowedProviderHost(provider, finalHost)) {
         failures.push(origin + " redirected outside configured mirrors");
         continue;
       }
@@ -299,19 +339,27 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
             };
           }
         }
-        if (player && !seen.has(player.embedUrl)) {
-          seen.add(player.embedUrl);
+        // نفس الفيديو عبر playerId مختلف هو نفس المشغل — لا نعرضه مرتين.
+        if (player) {
+          const videoKey = player.playerType + ":" + (player.dailymotionVideoId || player.videaVideoId || "");
+          if (seen.has(videoKey)) continue;
+          seen.add(videoKey);
           players.push(player);
         }
       }
       if (players.length) {
-        return {
-          providerId,
-          providerName: provider.name,
-          episodeUrl: finalUrl,
-          players,
-          ...players[0],
-        };
+        const validated = await validatePlayers(players, fetchImpl);
+        if (validated.length) {
+          return {
+            providerId,
+            providerName: provider.name,
+            episodeUrl: finalUrl,
+            players: validated,
+            ...validated[0],
+          };
+        }
+        failures.push(origin + " all extracted players failed validation");
+        continue;
       }
       failures.push(origin + " no supported public embed found");
     } catch (error) {

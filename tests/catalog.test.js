@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode } from "../src/catalog.js";
+import { parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers } from "../src/catalog.js";
+import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
   it("extracts same-site matching series and episode links", () => {
@@ -69,16 +70,16 @@ describe("provider catalog parsing", () => {
       "https://witanime.net/anime/example/",
       async (url) => {
         calls.push(url);
-        if (url.includes("witanime.net")) return new Response("blocked", { status: 403 });
-        if (url.includes("witanime.site")) {
+        if (url.includes("witanime.net") && !url.includes("www.witanime.net")) return new Response("blocked", { status: 403 });
+        if (url.includes("www.witanime.net")) {
           return new Response('<title>Example</title><a href="/example-episode-1/">Example Episode 1</a>', { status: 200 });
         }
         return new Response("not found", { status: 404 });
       }
     );
     assert.equal(calls.length, 2);
-    assert.equal(calls[1], "https://witanime.site/anime/example/");
-    assert.equal(series.sourceUrl, "https://witanime.site/anime/example/");
+    assert.equal(calls[1], "https://www.witanime.net/anime/example/");
+    assert.equal(series.sourceUrl, "https://www.witanime.net/anime/example/");
     assert.equal(series.episodeCount, 1);
   });
 
@@ -156,11 +157,57 @@ describe("provider catalog parsing", () => {
         return new Response("not found", { status: 404 });
       }
     );
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 3);
     assert.equal(calls[0], "https://witanime.net/anime/episode-1/");
-    assert.equal(calls[1], "https://witanime.site/anime/episode-1/");
+    assert.equal(calls[1], "https://www.witanime.net/anime/episode-1/");
+    assert.equal(calls[2], "https://witanime.site/anime/episode-1/");
     assert.equal(player.playerType, "videa");
     assert.equal(player.episodeUrl, "https://witanime.site/anime/episode-1/");
     assert.equal(player.players.length, 1);
+  });
+
+  it("accepts mirror hosts and www variants, rejects foreign hosts", () => {
+    const wit = PROVIDERS.find((provider) => provider.id === "witanime");
+    assert.equal(isAllowedProviderHost(wit, "witanime.net"), true);
+    assert.equal(isAllowedProviderHost(wit, "www.witanime.net"), true);
+    assert.equal(isAllowedProviderHost(wit, "witanime.site"), true);
+    assert.equal(isAllowedProviderHost(wit, "evil.example"), false);
+    assert.equal(isAllowedProviderHost(wit, "witanime.rest"), false);
+    assert.equal(isAllowedProviderHost(null, "witanime.net"), false);
+    const fake = { mirrors: ["https://anime4up.moe", "https://animee4up.com"] };
+    assert.equal(isAllowedProviderHost(fake, "animee4up.com"), true);
+    assert.equal(isAllowedProviderHost(fake, "www.anime4up.moe"), true);
+    assert.equal(isAllowedProviderHost(fake, "anime4up.bond"), false);
+  });
+
+  it("drops a deleted Dailymotion video (oEmbed 404) but keeps players on network error", async () => {
+    const players = [
+      { playerType: "dailymotion", playerId: "xhojl", dailymotionVideoId: "dead12345", embedUrl: "https://geo.dailymotion.com/player/xhojl.html?video=dead12345", label: "Dailymotion" },
+      { playerType: "dailymotion", playerId: "xhojl", dailymotionVideoId: "live45678", embedUrl: "https://geo.dailymotion.com/player/xhojl.html?video=live45678", label: "Dailymotion" },
+      { playerType: "dailymotion", playerId: "xhojl", dailymotionVideoId: "flaky99999", embedUrl: "https://geo.dailymotion.com/player/xhojl.html?video=flaky99999", label: "Dailymotion" },
+      { playerType: "videa", videaVideoId: "AbCdEf1234567890", embedUrl: "https://videa.hu/player?v=AbCdEf1234567890", label: "Videa" },
+    ];
+    const validated = await validatePlayers(players, async (url) => {
+      if (String(url).includes("dead12345")) return new Response("gone", { status: 404 });
+      if (String(url).includes("flaky99999")) throw new Error("boom");
+      return new Response("{}", { status: 200 });
+    });
+    assert.equal(validated.length, 3);
+    assert.equal(validated[0].dailymotionVideoId, "live45678");
+    assert.equal(validated[0].verified, true);
+    assert.ok(validated.some((player) => player.playerType === "videa" && player.verified === false));
+    assert.ok(validated.some((player) => player.dailymotionVideoId === "flaky99999" && player.verified === false));
+  });
+
+  it("shows the same Dailymotion video once even when two playerIds embed it", async () => {
+    const html =
+      '<iframe src="https://geo.dailymotion.com/player/xhojl.html?video=k3bfVnc1ZofnF7Nb81E"></iframe>' +
+      '<iframe src="https://geo.dailymotion.com/player/x7abc.html?video=k3bfVnc1ZofnF7Nb81E"></iframe>';
+    const result = await fetchProviderEpisode("animxin", "https://animxin.asia/episode-1/", async (url) => {
+      if (String(url).includes("dailymotion.com/services/oembed")) return new Response("{}", { status: 200 });
+      return new Response(html, { status: 200 });
+    });
+    assert.equal(result.players.length, 1);
+    assert.equal(result.players[0].dailymotionVideoId, "k3bfVnc1ZofnF7Nb81E");
   });
 });
