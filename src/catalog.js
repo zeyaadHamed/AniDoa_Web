@@ -161,10 +161,11 @@ export function cleanCatalogTitle(title) {
   text = text.replace(/[\s|\u2013\u2014-]+(?:animexin|animxin|anime4up|witanime|wit)\b.*$/i, "").trim();
   // رموز حالة/نوع في بداية العنوان.
   const LEADING = /^(?:completed|ongoing|upcoming|hiatus|movie|ona|tv|special|sub|new)\b\s*/i;
+  const LEADING_BRACKET = /^\[\d+\]\s*/;
   let prev = "";
   while (prev !== text) {
     prev = text;
-    text = text.replace(LEADING, "").trim();
+    text = text.replace(LEADING, "").replace(LEADING_BRACKET, "").trim();
   }
   // "Ep N" في البداية عندما يظهر "Episode N" كاملاً لاحقاً في العنوان نفسه.
   const epLead = text.match(/^(?:ep|episode)\s*(\d{1,4})\b\s*/i);
@@ -200,6 +201,24 @@ export function cleanCatalogTitle(title) {
   // عبارة مكررة حرفياً في البداية: "X X ..." ← "X ...".
   const repeated = text.match(/^(.+?)\s+\1(\s+.*)?$/);
   if (repeated) text = (repeated[1] + (repeated[2] || "")).trim();
+  // "[Series] ... [Series] Episode N" — اسم المسلسل مكرر قبل رقم الحلقة
+  // (مع نص بين التكرارين، مثل "[One Slash to the Heavens]" أو تكرار صريح).
+  const epSplit = text.match(/^(.*?)\s+(?:episode|ep)\s*(\d{1,4})\b(.*)$/i);
+  if (epSplit) {
+    const prefix = epSplit[1];
+    const suffix = epSplit[3] || "";
+    let seriesName = null;
+    for (let len = prefix.length - 1; len >= 3; len--) {
+      const candidate = prefix.slice(0, len);
+      if (/\s$/.test(candidate)) continue;
+      if (!prefix.endsWith(candidate)) continue;
+      if (prefix.length <= candidate.length * 2) continue;
+      if (prefix[prefix.length - candidate.length - 1] !== " ") continue;
+      seriesName = candidate;
+      break;
+    }
+    if (seriesName) text = seriesName + " Episode " + epSplit[2] + suffix;
+  }
   return text;
 }
 
