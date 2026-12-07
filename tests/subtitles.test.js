@@ -189,9 +189,20 @@ describe("extractVideoIdFromUrl", () => {
 
 describe("scoreSearchCandidate", () => {
   it("scores series-title + episode-number matches highest", () => {
-    assert.equal(scoreSearchCandidate("Test Donghua Episode 1 English Sub", "Test Donghua", 1), 5);
+    assert.equal(scoreSearchCandidate("Test Donghua Episode 1 English Sub", "Test Donghua", 1), 7);
     assert.ok(scoreSearchCandidate("Test Donghua Episode 2", "Test Donghua", 2) > 0);
     assert.equal(scoreSearchCandidate("Test Donghua Episode 1", "Test Donghua", 2), 3);
+  });
+
+  it("boosts videos advertised with English subtitles — they are the ones that carry caption tracks", () => {
+    assert.ok(
+      scoreSearchCandidate("Eng sub Test Donghua Episode 1", "Test Donghua", 1) >
+        scoreSearchCandidate("Test Donghua Episode 1", "Test Donghua", 1)
+    );
+    assert.ok(
+      scoreSearchCandidate("Test Donghua Episode 1 English Subtitles", "Test Donghua", 1) >
+        scoreSearchCandidate("Test Donghua Episode 1", "Test Donghua", 1)
+    );
   });
 
   it("rejects candidates that do not match the series title at all", () => {
@@ -258,7 +269,7 @@ describe("findYouTubeVideoForEpisode", () => {
       const match = await findYouTubeVideoForEpisode("Test Donghua", "Episode one", 0);
       assert.ok(match);
       assert.equal(match.candidates[0].videoId, "dQw4w9WgXcQ");
-      assert.equal(match.candidates[0].score, 5);
+      assert.equal(match.candidates[0].score, 7);
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -411,8 +422,8 @@ describe("subtitle diagnostics + alternate caption paths", () => {
       { headers: { "Content-Type": "application/xml" } }
     );
 
-  it("createSubtitleDebug returns empty search/captions buckets", () => {
-    assert.deepEqual(createSubtitleDebug(), { search: [], captions: [] });
+  it("createSubtitleDebug returns empty search/captions/candidates buckets", () => {
+    assert.deepEqual(createSubtitleDebug(), { search: [], captions: [], candidates: [] });
   });
 
   it("Innertube falls back to youtubei.googleapis.com when www.youtube.com 403s, and records both hosts in debug", async () => {

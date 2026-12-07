@@ -35,7 +35,7 @@ const INVIDIOUS_SERVERS = [
  * الشكل: { search: [{query, source, status, count, error, host}], captions: [{level, status, error, host}] }
  */
 export function createSubtitleDebug() {
-  return { search: [], captions: [] };
+  return { search: [], captions: [], candidates: [] };
 }
 
 function debugRecord(debug, section, entry) {
@@ -391,7 +391,13 @@ async function tryInnertubeClient(videoId, clientName, debug) {
       const data = await response.json();
       const renderer = data && data.captions && data.captions.playerCaptionsTracklistRenderer;
       if (!renderer || !Array.isArray(renderer.captionTracks) || renderer.captionTracks.length === 0) {
-        throw new Error("Innertube " + clientName + ": لا توجد مسارات ترجمة");
+        // أرفق حالة التشغيل ووجود مفتاح الترجمة بالخطأ: غياب المسارات
+        // قد يكون حجباً إقليمياً أو فيديو بلا ترجمة أصلاً — التشخيص
+        // يفرّق بينهما عند تسجيل الخطأ في مستوى المضيف.
+        const noTracks = new Error("Innertube " + clientName + ": لا توجد مسارات ترجمة");
+        noTracks.playability = (data && data.playabilityStatus && data.playabilityStatus.status) || null;
+        noTracks.hasCaptionsKey = !!(data && data.captions);
+        throw noTracks;
       }
       const track = pickEnglishTrack(renderer.captionTracks);
       if (!track || !track.baseUrl) {
@@ -405,7 +411,13 @@ async function tryInnertubeClient(videoId, clientName, debug) {
       return cues;
     } catch (e) {
       lastError = e;
-      debugRecord(debug, "captions", { level, host, status: "error", error: (e && e.message) || String(e) });
+      debugRecord(debug, "captions", {
+        level,
+        host,
+        status: "error",
+        error: (e && e.message) || String(e),
+        ...(e && e.playability !== undefined ? { playability: e.playability, hasCaptionsKey: e.hasCaptionsKey } : {}),
+      });
     }
   }
   throw lastError || new Error("Innertube " + clientName + " failed on all hosts");
@@ -702,6 +714,9 @@ export function scoreSearchCandidate(candidateTitle, seriesTitle, episodeNumber)
   const ep = String(episodeNumber);
   const epPattern = new RegExp("(episode|ep)\\s*0*" + ep + "(\\D|$)");
   if (epPattern.test(title)) score += 2;
+  // فيديو معلَن بترجمة إنجليزية ("Eng sub") أرجح بكثير أن يحمل مسار
+  // ترجمة قابلاً للسحب من فيديو خام بلا ترجمة — يُقدَّم في الترتيب.
+  if (/(eng(\.|lish)?\s*sub|english\s*subtitles?|subbed)/.test(title)) score += 2;
   return score;
 }
 
@@ -844,7 +859,7 @@ export async function findYouTubeVideoForEpisode(seriesTitle, episodeTitle, epis
       .filter((c) => c.videoId && c.score > 0)
       .sort((a, b) => b.score - a.score);
     if (scored.length) {
-      return { query, candidates: scored.slice(0, 3) };
+      return { query, candidates: scored.slice(0, 6) };
     }
   }
   return null;

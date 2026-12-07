@@ -303,8 +303,9 @@ async function handleGetSubtitles(request, env, url) {
     if (!match || !Array.isArray(match.candidates) || match.candidates.length === 0) {
       throw new NoSubtitlesError("لم نجد حلقة مطابقة لسحب ترجمتها.");
     }
+    subtitleDebug.candidates = match.candidates.map((c) => ({ videoId: c.videoId, title: c.title, score: c.score }));
     let lastError = null;
-    for (const candidate of match.candidates.slice(0, 3)) {
+    for (const candidate of match.candidates.slice(0, 5)) {
       try {
         english = await getEnglishSubtitles(candidate.videoId, env, subtitleDebug);
         break;
