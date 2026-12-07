@@ -5,7 +5,7 @@
  * البنية:
  *   KV: series:index            → فهرس المسلسلات [{playlistId,providerId,sourceUrl,title,thumbnail,episodeCount,addedAt,truncated}]
  *   KV: playlist:{playlistId}   → تفاصيل المسلسل {playlistId,title,episodes:[...],fetchedAt,truncated,totalFetched}
- *   KV: sub:{videoId}           → الترجمة العربية الجاهزة {videoId,source,translatedAt,subtitles}
+ *   KV: sub:{videoId}           → الترجمة العربية الجاهزة {videoId,source,translatedAt,offset,version,subtitles}
  *   Durable Object SQLite → عدّادات حدود الترجمة (15/ساعة لكل IP، 500/يوم إجمالاً)
  *
  * المصادر والتشغيل: التشغيل من المصادر الثلاثة فقط (Anime4Up وWIT وAnimXin) —
@@ -37,7 +37,7 @@
  *   ANIDOA_RATE_LIMITER (DurableObjectNamespace)
  */
 
-import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT, createSubtitleDebug, filterGarbageCues, fetchDmArabicCues, computeCaptionOffset } from "./subtitles.js";
+import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT, createSubtitleDebug, filterGarbageCues, fetchDmArabicCues, computeCaptionOffset, SUB_CACHE_VERSION, normalizeCueTimings } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
 import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
@@ -282,14 +282,20 @@ async function handleGetSubtitles(request, env, url) {
     }
   }
   const cached = await kvGetJson(env, "sub:" + videoId);
-  if (cached && Array.isArray(cached.subtitles) && cached.subtitles.length > 0) {
-    const cleaned = filterGarbageCues(cached.subtitles);
+  // سجل الترجمة الآلية بلا إصدار حالي متقادم (تغيّر خط الترجمة: تقسيم
+  // الجمل، قاموس جديد، تطبيع التوقيتات) فيُعاد ترجمته عند أول طلب.
+  // الترجمات اليدوية مستثناة: يقدّمها المستخدم فلا تُعاد ترجمتها أبداً.
+  const cacheIsCurrent =
+    cached && Array.isArray(cached.subtitles) && cached.subtitles.length > 0 &&
+    (cached.source === "manual" || cached.version === SUB_CACHE_VERSION);
+  if (cacheIsCurrent) {
+    const cleaned = normalizeCueTimings(filterGarbageCues(cached.subtitles));
     let offset = typeof cached.offset === "number" && Number.isFinite(cached.offset) ? cached.offset : null;
     if (offset === null && dmVideoId) {
       offset = await resolveCaptionOffset(cleaned);
       if (offset) {
         try {
-          await kvPutJson(env, "sub:" + videoId, { ...cached, subtitles: cleaned, offset });
+          await kvPutJson(env, "sub:" + videoId, { ...cached, subtitles: cleaned, offset, version: SUB_CACHE_VERSION });
         } catch (e) {
           console.error("[AniDoa] KV subtitle offset cache failed:", e && e.message);
         }
@@ -361,13 +367,14 @@ async function handleGetSubtitles(request, env, url) {
   if (!limit.allowed) return rateLimitResponse(limit);
 
   try {
-    const translated = filterGarbageCues(await translateSubtitles(english.cues, env));
+    const translated = normalizeCueTimings(filterGarbageCues(await translateSubtitles(english.cues, env)));
     const offset = dmVideoId ? await resolveCaptionOffset(translated) : 0;
     const record = {
       videoId,
       source: english.source,
       translatedAt: new Date().toISOString(),
       offset,
+      version: SUB_CACHE_VERSION,
       subtitles: translated,
     };
     let cacheSaved = true;
@@ -414,6 +421,7 @@ async function handleTranslateManual(request, env) {
   if (membership.errorResponse) return membership.errorResponse;
 
   // Reuse a ready translation unless the caller explicitly forces a replacement.
+  // (Manual translations are never invalidated by the auto cache version.)
   const existingTranslation = await kvGetJson(env, "sub:" + videoId);
   if (
     body.force !== true &&
@@ -426,7 +434,7 @@ async function handleTranslateManual(request, env) {
       source: existingTranslation.source || "cache",
       cached: true,
       translatedAt: existingTranslation.translatedAt || null,
-      subtitles: existingTranslation.subtitles,
+      subtitles: normalizeCueTimings(filterGarbageCues(existingTranslation.subtitles)),
     });
   }
 
@@ -449,11 +457,12 @@ async function handleTranslateManual(request, env) {
   const limit = await checkRateLimit(env, request, videoId);
   if (!limit.allowed) return rateLimitResponse(limit);
   try {
-    const translated = filterGarbageCues(await translateSubtitles(cues, env));
+    const translated = normalizeCueTimings(filterGarbageCues(await translateSubtitles(cues, env)));
     const record = {
       videoId,
       source: "manual",
       translatedAt: new Date().toISOString(),
+      version: SUB_CACHE_VERSION,
       subtitles: translated,
     };
     let cacheSaved = true;

@@ -26,6 +26,8 @@ import {
   filterGarbageCues,
   fetchDmArabicCues,
   computeCaptionOffset,
+  normalizeCueTimings,
+  SUB_CACHE_VERSION,
 } from "../src/subtitles.js";
 
 const SAMPLE_SRT = `1
@@ -717,5 +719,70 @@ describe("Dailymotion Arabic cues, caption offset and garbage filter (2026-12-08
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+});
+
+describe("normalizeCueTimings (2026-12-08)", () => {
+  it("clamps a cue that would linger 21s on screen to at most 8s", () => {
+    // Shrouding 192 live cache: cue 176.65→202.38 stayed visible 3:32→3:53.
+    const out = normalizeCueTimings([{ start: 176.65, end: 202.38, text: "اسم الداو السماوي؟" }]);
+    assert.equal(out.length, 1);
+    assert.equal(out[0].start, 176.65);
+    assert.equal(out[0].end, 184.65);
+  });
+
+  it("cuts a cue's end at the next cue's start", () => {
+    const out = normalizeCueTimings([
+      { start: 0, end: 10, text: "أول" },
+      { start: 8, end: 12, text: "ثانٍ" },
+    ]);
+    assert.deepEqual(out, [
+      { start: 0, end: 8, text: "أول" },
+      { start: 8, end: 12, text: "ثانٍ" },
+    ]);
+  });
+
+  it("drops zero/negative-duration cues and sorts by start", () => {
+    const out = normalizeCueTimings([
+      { start: 10, end: 12, text: "ثانٍ" },
+      { start: 5, end: 5, text: "صفر" },
+      { start: 0, end: 3, text: "أول" },
+      { start: 20, end: 18, text: "سالب" },
+    ]);
+    assert.deepEqual(out, [
+      { start: 0, end: 3, text: "أول" },
+      { start: 10, end: 12, text: "ثانٍ" },
+    ]);
+  });
+
+  it("keeps normal short cues untouched", () => {
+    const cues = [
+      { start: 16.97, end: 20, text: "أ" },
+      { start: 22.87, end: 26, text: "ب" },
+    ];
+    assert.deepEqual(normalizeCueTimings(cues), cues);
+  });
+
+  it("SUB_CACHE_VERSION is a number above the legacy unversioned records", () => {
+    assert.equal(typeof SUB_CACHE_VERSION, "number");
+    assert.ok(SUB_CACHE_VERSION >= 2);
+  });
+});
+
+describe("caption offset sign (2026-12-08)", () => {
+  it("offset is DM minus YT, and the overlay renders at DM time = YT time + offset", () => {
+    // God King line: YT 22.87s vs DM Arabic track 57.44s → offset ≈ +34.6.
+    const offset = 57.44 - 22.87;
+    assert.ok(Math.abs(offset - 34.6) < 0.1);
+    // Correct client formula is time - offset: at DM 57.47 the YT cue 22.87 renders.
+    const cue = { start: 22.87, end: 26 };
+    const renderAt = (dmTime) => dmTime - offset >= cue.start && dmTime - offset <= cue.end;
+    assert.equal(renderAt(57.47), true);
+    assert.equal(renderAt(22.87), false, "must not render ~35s early on the DM video");
+    // The "السماء النارية" cue (YT 100.11–102.35) renders at DM ~134.7, not ~65.5.
+    const skyCue = { start: 100.11, end: 102.35 };
+    const renderSkyAt = (dmTime) => dmTime - offset >= skyCue.start && dmTime - offset <= skyCue.end;
+    assert.equal(renderSkyAt(134.71), true);
+    assert.equal(renderSkyAt(65.51), false, "the 1:05 screenshot bug: old time+offset rendered it here");
   });
 });

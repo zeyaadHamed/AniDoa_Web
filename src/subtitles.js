@@ -692,6 +692,40 @@ export function filterGarbageCues(cues) {
 }
 
 /**
+ * إصدار مخزن الترجمة العربية المحفوظة (KV: sub:{videoId}).
+ * يُرفع عند تغيير خط الترجمة جذرياً (تقسيم الجمل، قاموس جديد، إصلاح
+ * التوقيتات) فتُعتبَر سجلات الترجمة الآلية القديمة بلا هذا الإصدار
+ * متقادمة وتُعاد ترجمتها تلقائياً عند أول طلب — بلا حاجة لمسح KV يدوياً.
+ * الترجمات اليدوية (source === "manual") مستثناة: يقدّمها المستخدم
+ * نفسه فلا تُعاد ترجمتها أبداً.
+ */
+export const SUB_CACHE_VERSION = 2;
+
+/**
+ * تطبيع توقيتات الأسطر: ترتيب حسب البداية، وقصّ النهاية عند بداية
+ * السطر التالي وبحد أقصى maxSeconds — سطر واحد لا يبقى معلّقاً على
+ * الشاشة 21 ثانية. تُحذف الأسطر ذات المدة الصفرية أو السالبة.
+ */
+export function normalizeCueTimings(cues, maxSeconds = 8) {
+  if (!Array.isArray(cues)) return [];
+  const max = Number.isFinite(maxSeconds) && maxSeconds > 0 ? maxSeconds : 8;
+  const sorted = cues
+    .filter((cue) => cue && Number.isFinite(Number(cue.start)) && Number.isFinite(Number(cue.end)))
+    .map((cue) => ({ start: Number(cue.start), end: Number(cue.end), text: String(cue.text || "").trim() }))
+    .sort((a, b) => a.start - b.start);
+  const out = [];
+  for (let i = 0; i < sorted.length; i++) {
+    const cue = sorted[i];
+    let end = cue.end;
+    if (i + 1 < sorted.length) end = Math.min(end, sorted[i + 1].start);
+    end = Math.min(end, cue.start + max);
+    if (end <= cue.start) continue;
+    out.push({ start: cue.start, end, text: cue.text });
+  }
+  return out;
+}
+
+/**
  * سحب ملف الترجمة العربية الخاص بفيديو Dailymotion (مسار "multi sub"):
  * واجهة Dailymotion العامة تسرد مسارات الترجمة؛ إن وُجد مسار ar يُسحب
  * ملف SRT الخاص به ويُحلَّل إلى cues. توقيتاته مضبوطة على الفيديو نفسه

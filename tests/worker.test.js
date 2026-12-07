@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import worker from "../src/index.js";
+import { SUB_CACHE_VERSION } from "../src/subtitles.js";
 
 function makeKv(seed, options) {
   const store = new Map(Object.entries(seed || {}));
@@ -1317,6 +1318,7 @@ test("subtitles with dmVideoId compute the YT->DM offset once and reuse it from 
     videoId: VIDEO_ID,
     source: "innertube",
     translatedAt: "2026-12-08T00:00:00.000Z",
+    version: SUB_CACHE_VERSION,
     subtitles: [
       { start: 16.97, end: 20, text: "في قديم الزمان هرب ملك الآلهة من الجبل الأرجواني" },
       { start: 22.87, end: 26, text: "عندما هرب ملك الآلهة من الجبل الأرجواني أوشكت قوة الحياة على النفاد" },
@@ -1372,6 +1374,138 @@ test("subtitles with dmVideoId compute the YT->DM offset once and reuse it from 
     assert.equal(second.status, 200);
     assert.equal(secondBody.offset, 34.5);
     assert.equal(dmCalls, 2, "cached offset must not refetch the Dailymotion SRT");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("stale unversioned subtitle cache is re-translated and stored with the current version (2026-12-08)", async () => {
+  const series = {
+    playlistId: PLAYLIST_ID,
+    title: "Test Donghua",
+    providerId: "animxin",
+    episodes: [{ videoId: VIDEO_ID, title: "Episode one", position: 0 }],
+  };
+  // Legacy v1 record: no version field, carries a garbled line.
+  const saved = {
+    videoId: VIDEO_ID,
+    source: "innertube",
+    translatedAt: "2026-12-07T00:00:00.000Z",
+    subtitles: [{ start: 16.97, end: 20, text: "الملك وانغشان" }],
+  };
+  const kv = makeKv({
+    ["playlist:" + PLAYLIST_ID]: JSON.stringify(series),
+    ["sub:" + VIDEO_ID]: JSON.stringify(saved),
+  });
+  const env = {
+    ANIDOA_KV: kv,
+    ANIDOA_RATE_LIMITER: makeLimiter(),
+    GEMINI_API_KEY: "not-a-real-key",
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("youtubei/v1/search")) {
+      return new Response(
+        JSON.stringify({
+          contents: {
+            sectionListRenderer: {
+              contents: [
+                {
+                  itemSectionRenderer: {
+                    contents: [
+                      { videoRenderer: { videoId: "dQw4w9WgXcQ", title: { runs: [{ text: "Test Donghua Episode 1 English Sub" }] } } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        }),
+        { headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (url.includes("youtubei/v1/player")) {
+      return new Response(
+        JSON.stringify({
+          captions: {
+            playerCaptionsTracklistRenderer: {
+              captionTracks: [{ languageCode: "en", baseUrl: "https://captions.test/en" }],
+            },
+          },
+        }),
+        { headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (url.includes("captions.test/en")) {
+      return new Response(
+        JSON.stringify({
+          events: [{ tStartMs: 1000, dDurationMs: 1200, segs: [{ utf8: "Hello from captions" }] }],
+        }),
+        { headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (url.includes("generativelanguage.googleapis.com")) {
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: '["مرحباً من الترجمة"]' }] } }],
+        }),
+        { headers: { "Content-Type": "application/json" } }
+      );
+    }
+    throw new Error("Unexpected network URL: " + url);
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/api/subtitles?playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID),
+      env
+    );
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.cached, false, "stale cache must not be served");
+    assert.equal(body.subtitles[0].text, "مرحباً من الترجمة");
+    assert.ok(!body.subtitles.some((c) => c.text.includes("وانغشان")), "garbled legacy line must be gone");
+    const stored = JSON.parse(kv.store.get("sub:" + VIDEO_ID));
+    assert.equal(stored.version, SUB_CACHE_VERSION, "re-translated record must carry the current version");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("manual translations are never invalidated by the auto cache version (2026-12-08)", async () => {
+  const series = {
+    playlistId: PLAYLIST_ID,
+    title: "Test Donghua",
+    providerId: "animxin",
+    episodes: [{ videoId: VIDEO_ID, title: "Episode one", position: 0 }],
+  };
+  const saved = {
+    videoId: VIDEO_ID,
+    source: "manual",
+    translatedAt: "2026-12-07T00:00:00.000Z",
+    subtitles: [{ start: 1, end: 2.2, text: "ترجمة يدوية" }],
+  };
+  const env = {
+    ANIDOA_KV: makeKv({
+      ["playlist:" + PLAYLIST_ID]: JSON.stringify(series),
+      ["sub:" + VIDEO_ID]: JSON.stringify(saved),
+    }),
+    ANIDOA_RATE_LIMITER: makeLimiter(),
+    GEMINI_API_KEY: "not-a-real-key",
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    throw new Error("manual cache must not touch the network");
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/api/subtitles?playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID),
+      env
+    );
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.cached, true);
+    assert.equal(body.subtitles[0].text, "ترجمة يدوية");
   } finally {
     globalThis.fetch = originalFetch;
   }

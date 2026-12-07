@@ -211,6 +211,36 @@ describe("renderExternalWatchPage", () => {
     assert.ok(html.includes("overlayEnabled=false"), "DM source must disable the AI overlay (no double Arabic)");
   });
 
+  it("applies the caption offset with the correct sign (2026-12-08)", () => {
+    // The +34.6s offset must DELAY overlay cues (they were ~34s early):
+    // renderCue matches when time-offset is inside the cue, never time+offset.
+    assert.ok(html.includes("time-offset>="), "renderCue must subtract the offset");
+    assert.ok(html.includes("time-offset<="), "renderCue must subtract the offset");
+    assert.ok(!html.includes("time+offset"), "old time+offset rendered cues ~35s early (1:05 screenshot)");
+  });
+
+  it("resolves the subtitle source from the server-known Arabic track before the player boots (2026-12-08)", () => {
+    assert.ok(html.includes("hasArabicTrack === true"), "default must come from the server-validated track, not a lazy player check");
+    assert.ok(html.includes("anidoa_subsrc_v2_"), "versioned choice key missing");
+    assert.ok(!html.includes('"anidoa_subsrc_"+'), "old unversioned choice key must be gone (stale choices from the buggy build)");
+    assert.ok(html.includes("updateSubtitleSourceUI();"), "source must resolve at script start, before the player exists");
+  });
+
+  it("starts with the AI overlay off until exactly one source is resolved (2026-12-08)", () => {
+    assert.ok(html.includes("var overlayEnabled = false"), "overlay must start OFF — no double layer at load");
+    assert.ok(html.includes("subtitleSourceResolved"), "resolve-once guard missing");
+  });
+
+  it("re-asserts the resolved source so the Dailymotion track cannot sneak back on (2026-12-08)", () => {
+    assert.ok(html.includes("applySubtitleSource(subtitleSource)"), "periodic re-assert missing");
+    assert.ok(html.includes("playerHasArabic||tracks.indexOf"), "player track list must OR into the server-known flag, never overwrite it");
+  });
+
+  it("shifts downloaded SRT times by the caption offset (2026-12-08)", () => {
+    assert.ok(html.includes("stamp(cue.start+offset)"), "downloaded SRT must match the video, not the YouTube timings");
+    assert.ok(html.includes("stamp(cue.end+offset)"), "downloaded SRT must match the video, not the YouTube timings");
+  });
+
   it("auto-enables the source Arabic track for WIT (genuine Arabic subs)", () => {
     const witHtml = renderExternalWatchPage(
       { ...externalSeries, providerId: "witanime" },

@@ -52,6 +52,7 @@ export const DONGHUA_GLOSSARY = {
   "Sect Master": "زعيم الطائفة",
   "Grand Elder": "الشيخ الأكبر",
   "God King": "ملك الآلهة",
+  "Dark Night King": "ملك الليل المظلم",
   "Purple Mountain": "الجبل الأرجواني",
 };
 
@@ -111,6 +112,97 @@ export function chunkCues(cues, size, overlap) {
     previousTail = overlapSize > 0 ? chunk.slice(-overlapSize) : [];
   }
   return result;
+}
+
+const SENTENCE_END = /[.!?。？！…؟]+["'”’)\]]*\s*$/;
+const MAX_SENTENCE_CUES = 6;
+const MAX_SENTENCE_CHARS = 400;
+
+/**
+ * تجميع الأسطر في جمل مكتملة قبل الترجمة: الترجمة الآلية تُترجم كل سطر
+ * بمعزل فتخرج جملاً مبتورة ("يمكنها قمع تسعة"، "إنه"). تُجمَع الأسطر
+ * المتتالية حتى نهاية جملة (أو 6 أسطر / 400 حرف كحد أقصى) فتُترجم
+ * الجملة كاملة ثم تُوزَّع ترجمتها على توقيتات الأسطر الأصلية.
+ */
+export function groupCuesIntoSentences(cues, maxCues = MAX_SENTENCE_CUES, maxChars = MAX_SENTENCE_CHARS) {
+  if (!Array.isArray(cues)) return [];
+  const groups = [];
+  let current = [];
+  let chars = 0;
+  for (const cue of cues) {
+    const text = String((cue && cue.text) || "").trim();
+    current.push(cue);
+    chars += text.length;
+    const joined = current
+      .map((c) => String((c && c.text) || "").trim())
+      .filter(Boolean)
+      .join(" ");
+    if (SENTENCE_END.test(joined) || current.length >= maxCues || chars >= maxChars) {
+      groups.push(current);
+      current = [];
+      chars = 0;
+    }
+  }
+  if (current.length) groups.push(current);
+  return groups;
+}
+
+function adjustCut(words, pos) {
+  // تفضيل القطع عند حدود الجمل الفرعية (، ؛) القريبة من القطع التناسبي.
+  for (let d = 0; d <= 2; d++) {
+    for (const cand of [pos + d, pos - d]) {
+      if (cand > 0 && cand < words.length && /[،؛]$/.test(words[cand - 1])) return cand;
+    }
+  }
+  return pos;
+}
+
+/**
+ * توزيع ترجمة جملة كاملة على أسطرها الأصلية: تُقسَّم الكلمات تناسبياً
+ * مع طول كل سطر مصدر، مع تفضيل القطع عند حدود الجمل الفرعية.
+ * لا يخرج أي سطر فارغاً أبداً — إن قلّت كلمات الترجمة عن عدد الأسطر
+ * يُعرَض النص الكامل على كل سطر.
+ */
+export function distributeTranslation(translatedText, cues) {
+  const words = String(translatedText || "")
+    .split(/\s+/)
+    .filter(Boolean);
+  const n = cues.length;
+  if (n === 0) return [];
+  if (words.length === 0) return cues.map(() => "");
+  if (words.length < n) return cues.map(() => words.join(" "));
+  const srcLens = cues.map((c) => Math.max(1, String((c && c.text) || "").trim().length));
+  const totalSrc = srcLens.reduce((a, b) => a + b, 0);
+  const targets = srcLens.map((len) => Math.max(1, Math.round((words.length * len) / totalSrc)));
+  let sum = targets.reduce((a, b) => a + b, 0);
+  while (sum > words.length) {
+    let idx = 0;
+    for (let i = 1; i < targets.length; i++) if (targets[i] > targets[idx]) idx = i;
+    if (targets[idx] <= 1) break;
+    targets[idx]--;
+    sum--;
+  }
+  while (sum < words.length) {
+    targets[targets.length - 1]++;
+    sum++;
+  }
+  const cuts = [];
+  let pos = 0;
+  for (let i = 0; i < n - 1; i++) {
+    pos += targets[i];
+    let cut = adjustCut(words, pos);
+    cut = Math.max(cut, (cuts.length ? cuts[cuts.length - 1] : 0) + 1);
+    cut = Math.min(cut, words.length - (n - 1 - i));
+    cuts.push(cut);
+  }
+  const parts = [];
+  let start = 0;
+  for (const cut of cuts) {
+    parts.push(words.slice(start, cut).join(" "));
+    start = cut;
+  }
+  parts.push(words.slice(start).join(" "));
+  return parts;
 }
 
 /**
@@ -219,7 +311,7 @@ export function buildPrompt(chunk, contextCues) {
     "   Foundation Establishment = تأسيس الأساس | Divine Sense = الإحساس الإلهي\n" +
     "   Spiritual Energy = الطاقة الروحية | Inner Disciple = تلميذ داخلي | Outer Disciple = تلميذ خارجي\n" +
     "   Sect Master = زعيم الطائفة | Grand Elder = الشيخ الأكبر\n" +
-    "   God King = ملك الآلهة | Purple Mountain = الجبل الأرجواني\n" +
+    "   God King = ملك الآلهة | Dark Night King = ملك الليل المظلم | Purple Mountain = الجبل الأرجواني\n" +
     "\n" +
     "4) أسماء الشخصيات والأماكن: انقلها صوتياً بالعربية (Transliteration) وحافظ على نفس الكتابة في كل الدفعة.\n" +
     "   لا تترك أي كلمة إنجليزية في النص المترجم إلا أسماء الأعلام عند الضرورة القصوى.\n" +
@@ -464,21 +556,14 @@ async function translateSingleLine(cue, apiKey, model) {
 }
 
 /**
- * الدالة الرئيسية: ترجمة مصفوفة cues كاملة إلى العربية.
- * دفعات متسلسلة للحفاظ على السياق، مع Context Overlap سطرين.
+ * ترجمة مصفوفة وحدات {start,end,text} كاملة إلى العربية (دفعات متسلسلة
+ * للحفاظ على السياق، مع Context Overlap سطرين، وملاذات احتياطية عند
+ * فشل دفعة: دفعات صغيرة ثم سطراً بسطراً — لا تفشل الحلقة كلها أبداً).
  */
-export async function translateSubtitles(cues, env) {
+async function translateCueArray(units, env, model) {
   const apiKey = env && env.GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error("مفتاح Gemini غير مضبوط. أضف GEMINI_API_KEY من لوحة تحكم Cloudflare.");
-  }
-  if (!Array.isArray(cues) || cues.length === 0) {
-    throw new Error("لا توجد أسطر ترجمة لترجمتها.");
-  }
-
-  const model = getActiveModel(env);
   const allTranslated = [];
-  const chunks = chunkCues(cues, CHUNK_SIZE, CONTEXT_OVERLAP);
+  const chunks = chunkCues(units, CHUNK_SIZE, CONTEXT_OVERLAP);
 
   for (const { chunk, context } of chunks) {
     try {
@@ -505,8 +590,48 @@ export async function translateSubtitles(cues, env) {
     }
   }
 
-  if (allTranslated.length !== cues.length) {
+  if (allTranslated.length !== units.length) {
     throw new Error("عدد الأسطر المترجمة غير مطابق للأصل بعد الترجمة.");
   }
   return allTranslated;
+}
+
+/**
+ * الدالة الرئيسية: ترجمة مصفوفة cues كاملة إلى العربية.
+ * تُجمَع الأسطر أولاً في جمل مكتملة (groupCuesIntoSentences) فتُترجم
+ * كل جملة كوحدة واحدة، ثم تُوزَّع الترجمة على توقيتات الأسطر الأصلية
+ * (distributeTranslation) — فلا يخرج سطر عربي مبتوراً بلا معنى.
+ * تُرجع نفس عدد أسطر الإدخال وبنفس توقيتاتها.
+ */
+export async function translateSubtitles(cues, env) {
+  const apiKey = env && env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error("مفتاح Gemini غير مضبوط. أضف GEMINI_API_KEY من لوحة تحكم Cloudflare.");
+  }
+  if (!Array.isArray(cues) || cues.length === 0) {
+    throw new Error("لا توجد أسطر ترجمة لترجمتها.");
+  }
+
+  const model = getActiveModel(env);
+  const groups = groupCuesIntoSentences(cues);
+  const units = groups.map((group) => ({
+    start: Number(group[0].start),
+    end: Number(group[group.length - 1].end),
+    text: group
+      .map((cue) => String((cue && cue.text) || "").trim())
+      .filter(Boolean)
+      .join(" "),
+  }));
+  const translatedUnits = await translateCueArray(units, env, model);
+  const out = [];
+  for (let i = 0; i < groups.length; i++) {
+    const parts = distributeTranslation(translatedUnits[i].text, groups[i]);
+    groups[i].forEach((cue, j) => {
+      out.push({ start: Number(cue.start), end: Number(cue.end), text: parts[j] });
+    });
+  }
+  if (out.length !== cues.length) {
+    throw new Error("عدد الأسطر المترجمة غير مطابق للأصل بعد الترجمة.");
+  }
+  return out;
 }

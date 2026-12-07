@@ -14,6 +14,8 @@ import {
   getGenerationConfig,
   getActiveModel,
   translateSubtitles,
+  groupCuesIntoSentences,
+  distributeTranslation,
   DEFAULT_GEMINI_MODEL,
 } from "../src/translator.js";
 
@@ -212,5 +214,107 @@ describe("getActiveModel", () => {
   it("honors the GEMINI_MODEL override", () => {
     assert.equal(getActiveModel({ GEMINI_MODEL: "custom-model" }), "custom-model");
     assert.equal(getActiveModel({ GEMINI_MODEL: "  spaced-model  " }), "spaced-model");
+  });
+});
+
+describe("groupCuesIntoSentences (2026-12-08)", () => {
+  it("groups mid-sentence fragments until a sentence ends", () => {
+    const cues = [
+      { start: 0, end: 2, text: "The king fled" },
+      { start: 2, end: 4, text: "the mountain" },
+      { start: 4, end: 6, text: "when his life was" },
+      { start: 6, end: 8, text: "almost gone." },
+      { start: 8, end: 10, text: "He rose again." },
+    ];
+    const groups = groupCuesIntoSentences(cues);
+    assert.equal(groups.length, 2);
+    assert.equal(groups[0].length, 4);
+    assert.equal(groups[1].length, 1);
+    assert.equal(groups[0][3].text, "almost gone.");
+  });
+
+  it("caps a group at 6 cues even without a sentence end", () => {
+    const cues = Array.from({ length: 8 }, (_, i) => ({ start: i, end: i + 1, text: "word " + i }));
+    const groups = groupCuesIntoSentences(cues);
+    assert.equal(groups.length, 2);
+    assert.equal(groups[0].length, 6);
+    assert.equal(groups[1].length, 2);
+  });
+
+  it("returns [] for empty input", () => {
+    assert.deepEqual(groupCuesIntoSentences([]), []);
+    assert.deepEqual(groupCuesIntoSentences(null), []);
+  });
+});
+
+describe("distributeTranslation (2026-12-08)", () => {
+  it("splits a full-sentence translation across its cues without empty parts", () => {
+    const cues = [
+      { start: 0, end: 2, text: "The king fled" },
+      { start: 2, end: 4, text: "the mountain." },
+    ];
+    const parts = distributeTranslation("ترجمة الجملة الأولى كاملة", cues);
+    assert.equal(parts.length, 2);
+    assert.ok(parts.every((p) => p.length > 0), "no cue may come out empty");
+    assert.equal(parts.join(" "), "ترجمة الجملة الأولى كاملة");
+  });
+
+  it("repeats the whole text on every cue when words are fewer than cues", () => {
+    const cues = [
+      { start: 0, end: 1, text: "a" },
+      { start: 1, end: 2, text: "b" },
+      { start: 2, end: 3, text: "c" },
+    ];
+    assert.deepEqual(distributeTranslation("كلمة واحدة", cues), ["كلمة واحدة", "كلمة واحدة", "كلمة واحدة"]);
+  });
+
+  it("returns empty strings for an empty translation", () => {
+    const cues = [{ start: 0, end: 1, text: "a" }];
+    assert.deepEqual(distributeTranslation("", cues), [""]);
+  });
+});
+
+describe("translateSubtitles sentence grouping (2026-12-08)", () => {
+  it("translates whole sentences, then distributes them back to the original timings", async () => {
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = async (url, options) => {
+        const body = JSON.parse(String(options.body || "{}"));
+        const prompt = String(
+          (body.contents && body.contents[0] && body.contents[0].parts && body.contents[0].parts[0] && body.contents[0].parts[0].text) || ""
+        );
+        const sizeMatch = prompt.match(/(\d+) سطراً/);
+        const size = sizeMatch ? Number(sizeMatch[1]) : 0;
+        const items =
+          size === 2
+            ? ["ترجمة الجملة الأولى كاملة", "ترجمة الجملة الثانية كاملة"]
+            : Array.from({ length: size }, () => "ترجمة");
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(items) }] } }] }),
+        };
+      };
+      const cues = [
+        { start: 0, end: 2, text: "The king fled" },
+        { start: 2, end: 4, text: "the mountain." },
+        { start: 4, end: 6, text: "He rose" },
+        { start: 6, end: 8, text: "again." },
+      ];
+      const translated = await translateSubtitles(cues, { GEMINI_API_KEY: "test-key" });
+      assert.equal(translated.length, 4, "same number of cues, same timings");
+      assert.equal(translated[0].start, 0);
+      assert.equal(translated[1].end, 4);
+      assert.equal(translated[2].start, 4);
+      assert.equal(translated[3].end, 8);
+      assert.ok(translated.every((c) => c.text.length > 0), "no empty cue");
+      assert.equal(translated[0].text, "ترجمة الجملة");
+      assert.equal(translated[1].text, "الأولى كاملة");
+      assert.equal(translated[2].text, "ترجمة الجملة");
+      assert.equal(translated[3].text, "الثانية كاملة");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });
