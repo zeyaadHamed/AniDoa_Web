@@ -54,9 +54,9 @@ describe("renderHome", () => {
     assert.ok(!html.includes('type="password"'), "no password inputs anywhere on home");
   });
 
-  it("shows the truncated badge when a series is capped at 500 episodes", () => {
+  it("shows the truncated badge when a series is capped at 2000 episodes", () => {
     const html = renderHome([{ ...SAMPLE_SERIES, truncated: true }]);
-    assert.ok(html.includes("أول 500 حلقة"));
+    assert.ok(html.includes("أول 2000 حلقة"));
   });
 
   it("shows an empty state when the library is empty", () => {
@@ -141,14 +141,14 @@ describe("renderExternalWatchPage", () => {
     assert.ok(html.includes("اقتراحات مشابهة"), "recommendations heading missing");
   });
 
-  it("shows a note when the series is truncated at 500 episodes", () => {
+  it("shows a note when the series is truncated at 2000 episodes", () => {
     const truncatedHtml = renderExternalWatchPage(
       { ...externalSeries, truncated: true },
       externalEpisodes[0],
       externalEpisodes,
       externalPlayer
     );
-    assert.ok(truncatedHtml.includes("500 حلقة"));
+    assert.ok(truncatedHtml.includes("2000 حلقة"));
   });
 
   it("does NOT auto-enable the source Arabic track for AnimeXin (machine-translated)", () => {

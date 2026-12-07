@@ -17,6 +17,7 @@ import {
   dedupeAndSortCues,
   getEnglishSubtitles,
   findYouTubeVideoForEpisode,
+  stripProviderSuffix,
   extractVideoIdFromUrl,
   extractSearchVideos,
   scoreSearchCandidate,
@@ -224,17 +225,27 @@ describe("extractSearchVideos", () => {
 });
 
 describe("findYouTubeVideoForEpisode", () => {
-  it("returns the best Piped search match for the episode", async () => {
+  it("returns the best Innertube search match for the episode", async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = async (input) => {
       const url = String(input);
-      if (url.includes("pipedapi") && url.includes("/search")) {
+      if (url.includes("youtubei/v1/search")) {
         return new Response(
           JSON.stringify({
-            items: [
-              { title: "Other Show Episode 9", url: "/watch?v=aaaaaaaaaaa" },
-              { title: "Test Donghua Episode 1 English Sub", url: "/watch?v=dQw4w9WgXcQ" },
-            ],
+            contents: {
+              sectionListRenderer: {
+                contents: [
+                  {
+                    itemSectionRenderer: {
+                      contents: [
+                        { videoRenderer: { videoId: "aaaaaaaaaaa", title: { runs: [{ text: "Other Show Episode 9" }] } } },
+                        { videoRenderer: { videoId: "dQw4w9WgXcQ", title: { runs: [{ text: "Test Donghua Episode 1 English Sub" }] } } },
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
           }),
           { headers: { "Content-Type": "application/json" } }
         );
@@ -255,36 +266,6 @@ describe("findYouTubeVideoForEpisode", () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = async (input) => {
       const url = String(input);
-      if (url.includes("pipedapi") && url.includes("/search")) {
-        return new Response(
-          JSON.stringify({
-            items: [{ title: "Completely Different Show Episode 1", url: "/watch?v=aaaaaaaaaaa" }],
-          }),
-          { headers: { "Content-Type": "application/json" } }
-        );
-      }
-      if (url.includes("youtubei/v1/search")) {
-        return new Response(JSON.stringify({}), {
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      throw new Error("Unexpected network URL: " + url);
-    };
-    try {
-      const match = await findYouTubeVideoForEpisode("Test Donghua", "Episode one", 0);
-      assert.equal(match, null);
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
-  });
-
-  it("falls back to Innertube search when Piped search fails", async () => {
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = async (input) => {
-      const url = String(input);
-      if (url.includes("pipedapi") && url.includes("/search")) {
-        return new Response("Piped down", { status: 500 });
-      }
       if (url.includes("youtubei/v1/search")) {
         return new Response(
           JSON.stringify({
@@ -294,12 +275,7 @@ describe("findYouTubeVideoForEpisode", () => {
                   {
                     itemSectionRenderer: {
                       contents: [
-                        {
-                          videoRenderer: {
-                            videoId: "dQw4w9WgXcQ",
-                            title: { runs: [{ text: "Test Donghua Episode 1 English Sub" }] },
-                          },
-                        },
+                        { videoRenderer: { videoId: "aaaaaaaaaaa", title: { runs: [{ text: "Completely Different Show Episode 1" }] } } },
                       ],
                     },
                   },
@@ -314,6 +290,83 @@ describe("findYouTubeVideoForEpisode", () => {
     };
     try {
       const match = await findYouTubeVideoForEpisode("Test Donghua", "Episode one", 0);
+      assert.equal(match, null);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("searches Innertube directly and never contacts Piped", async () => {
+    const originalFetch = globalThis.fetch;
+    const seenUrls = [];
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      seenUrls.push(url);
+      if (url.includes("youtubei/v1/search")) {
+        return new Response(
+          JSON.stringify({
+            contents: {
+              sectionListRenderer: {
+                contents: [
+                  {
+                    itemSectionRenderer: {
+                      contents: [
+                        { videoRenderer: { videoId: "dQw4w9WgXcQ", title: { runs: [{ text: "Test Donghua Episode 1 English Sub" }] } } },
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
+          }),
+          { headers: { "Content-Type": "application/json" } }
+        );
+      }
+      throw new Error("Unexpected network URL: " + url);
+    };
+    try {
+      const match = await findYouTubeVideoForEpisode("Test Donghua", "Episode one", 0);
+      assert.ok(match);
+      assert.equal(match.candidates[0].videoId, "dQw4w9WgXcQ");
+      assert.ok(seenUrls.length > 0);
+      assert.ok(!seenUrls.some((u) => u.includes("piped")));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("strips the provider suffix before matching the episode", async () => {
+    assert.equal(stripProviderSuffix("Renegade Immortal - AnimXin"), "Renegade Immortal");
+    assert.equal(stripProviderSuffix("Shrouding the Heavens | AnimeXin"), "Shrouding the Heavens");
+    assert.equal(stripProviderSuffix("One Piece - Anime4up"), "One Piece");
+    assert.equal(stripProviderSuffix("Naruto"), "Naruto");
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("youtubei/v1/search")) {
+        return new Response(
+          JSON.stringify({
+            contents: {
+              sectionListRenderer: {
+                contents: [
+                  {
+                    itemSectionRenderer: {
+                      contents: [
+                        { videoRenderer: { videoId: "dQw4w9WgXcQ", title: { runs: [{ text: "Renegade Immortal Episode 170" }] } } },
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
+          }),
+          { headers: { "Content-Type": "application/json" } }
+        );
+      }
+      throw new Error("Unexpected network URL: " + url);
+    };
+    try {
+      const match = await findYouTubeVideoForEpisode("Renegade Immortal - AnimXin", "Episode 170", 169);
       assert.ok(match);
       assert.equal(match.candidates[0].videoId, "dQw4w9WgXcQ");
     } finally {

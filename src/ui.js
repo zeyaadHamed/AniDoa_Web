@@ -280,7 +280,7 @@ export function renderHome(seriesList) {
         '<div class="card-body">' +
         '<div class="card-title"><a href="/series?playlist=' + encodeURIComponent(s.playlistId) + '">' + escapeHtml(s.title || "مسلسل بدون عنوان") + "</a></div>" +
         '<div class="card-meta"><span>📺 ' + (s.episodeCount || 0) + " حلقة</span>" +
-        (s.truncated ? '<span class="badge">أول 500 حلقة</span>' : "") +
+        (s.truncated ? '<span class="badge">أول 2000 حلقة</span>' : "") +
         '<span class="continue-badge" data-continue-for="' + escapeHtml(s.playlistId) + '"></span></div>' +
         '<div class="card-actions">' +
         '<a class="btn small" href="/watch?playlist=' + encodeURIComponent(s.playlistId) + '">مشاهدة</a>' +
@@ -422,7 +422,7 @@ function seriesHeroHtml(series, episode, episodes, currentIndex) {
     "<h1>" + escapeHtml(series.title || "مسلسل") + "</h1>" +
     '<div class="series-meta"><span class="badge green">📺 ' + episodes.length + " حلقة</span>" +
     '<span class="badge">' + escapeHtml(sourceLabel) + "</span>" +
-    (series.truncated ? '<span class="badge">أول 500 حلقة</span>' : "") +
+    (series.truncated ? '<span class="badge">أول 2000 حلقة</span>' : "") +
     '<span class="badge green" id="seriesMetaExtra" style="display:none"></span></div>' +
     '<p class="series-synopsis" id="seriesSynopsis"></p>' +
     '<p class="watch-sub">الحلقة ' + (typeof episode.episodeNumber === "number" ? episode.episodeNumber : currentIndex + 1) + " من " + episodes.length + " — " + escapeHtml(episode.title || "") + "</p>" +
@@ -608,7 +608,9 @@ export function renderSeriesPage(series, episodes, options) {
       : "يوتيوب";
   const relationsUrl = inLibrary
     ? "/api/relations?playlist=" + encodeURIComponent(playlistId)
-    : "/api/relations?title=" + encodeURIComponent(series.title || "");
+    : "/api/relations?title=" + encodeURIComponent(series.title || "") +
+      (series.providerId ? "&provider=" + encodeURIComponent(series.providerId) : "") +
+      (series.sourceUrl ? "&url=" + encodeURIComponent(series.sourceUrl) : "");
   const body =
     '<a class="btn small ghost" href="/" style="margin-top:16px;display:inline-block">← الرئيسية</a>' +
     '<section class="series-hero">' +
@@ -617,7 +619,7 @@ export function renderSeriesPage(series, episodes, options) {
     "<h1>" + escapeHtml(series.title || "مسلسل") + "</h1>" +
     '<div class="series-meta"><span class="badge green">📺 ' + eps.length + " حلقة</span>" +
     '<span class="badge">' + escapeHtml(sourceLabel) + "</span>" +
-    (series.truncated ? '<span class="badge">أول 500 حلقة</span>' : "") +
+    (series.truncated ? '<span class="badge">أول 2000 حلقة</span>' : "") +
     '<span class="badge green" id="seriesMetaExtra" style="display:none"></span></div>' +
     '<p class="series-synopsis" id="seriesSynopsis"></p>' +
     '<div class="series-page-actions">' +

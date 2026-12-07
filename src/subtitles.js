@@ -9,7 +9,7 @@
  * - AnimeXin وحدها تحتاج سحب ملف ترجمة وترجمته: عربيته آلية، ومعظم
  *   حلقاته Hardsub إنجليزي/إندونيسي بلا ملف ترجمة. لحلقات AnimeXin
  *   نطابق الحلقة مع فيديو يوتيوب (بالعنوان ورقم الحلقة) ونسحب ترجمته
- *   الإنجليزية عبر Innertube/Piped/Invidious/Supadata ثم تترجمها Gemini.
+ *   الإنجليزية عبر Innertube/Invidious/Supadata ثم تترجمها Gemini.
  *   هذا المسار مصدر ترجمة فقط — ليس مصدر فيديو ولا مشغلاً: يوتيوب أُزيل
  *   كمصدر فيديو وكمشغل من كل AniDoa.
  *
@@ -21,11 +21,6 @@
 const INNERTUBE_API_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
 const INNERTUBE_PLAYER_URL = "https://www.youtube.com/youtubei/v1/player?key=" + INNERTUBE_API_KEY;
 const INNERTUBE_SEARCH_URL = "https://www.youtube.com/youtubei/v1/search?key=" + INNERTUBE_API_KEY;
-
-const PIPED_SERVERS = [
-  "https://pipedapi.kavin.rocks",
-  "https://pipedapi-libre.kavin.rocks",
-];
 
 const INVIDIOUS_SERVERS = [
   "https://inv.nadeko.net",
@@ -393,66 +388,7 @@ async function fetchViaInnertube(videoId) {
 }
 
 /**
- * المستوى 2أ: Piped — تدوير بين سيرفرين.
- */
-async function fetchViaPiped(videoId) {
-  let lastError = null;
-  for (const server of PIPED_SERVERS) {
-    try {
-      const response = await fetchWithTimeout(server + "/streams/" + encodeURIComponent(videoId), {}, 8000);
-      if (!response.ok) {
-        lastError = new Error("Piped " + server + " HTTP " + response.status);
-        continue;
-      }
-      const data = await response.json();
-      const subtitles = data && data.subtitles;
-      if (!Array.isArray(subtitles) || subtitles.length === 0) {
-        lastError = new Error("Piped " + server + ": لا توجد ترجمات");
-        continue;
-      }
-      const enSub =
-        subtitles.find((s) => s && (s.code === "en" || s.code === "en-US" || s.code === "en-GB")) ||
-        subtitles.find((s) => s && typeof s.code === "string" && s.code.startsWith("en"));
-      if (!enSub || !enSub.url) {
-        lastError = new Error("Piped " + server + ": لا توجد ترجمة إنجليزية");
-        continue;
-      }
-      const subResponse = await fetchWithTimeout(enSub.url, {}, 8000);
-      if (!subResponse.ok) {
-        lastError = new Error("Piped subtitle fetch HTTP " + subResponse.status);
-        continue;
-      }
-      const subText = await subResponse.text();
-      let cues = [];
-      if (subText.trim().startsWith("WEBVTT")) {
-        cues = parseVTT(subText);
-      } else if (subText.trim().startsWith("{")) {
-        try {
-          cues = parseJson3(JSON.parse(subText));
-        } catch (e) {
-          cues = parseSRT(subText);
-        }
-      } else if (subText.includes("<transcript") || subText.includes("<text")) {
-        cues = parseTimedTextXML(subText);
-      } else {
-        cues = parseSRT(subText);
-        if (cues.length === 0) cues = parseVTT(subText);
-      }
-      if (cues.length === 0) {
-        lastError = new Error("Piped " + server + ": ملف الترجمة فارغ");
-        continue;
-      }
-      return { cues, source: "piped" };
-    } catch (e) {
-      lastError = e;
-      console.error("[AniDoa] Piped " + server + " failed:", e && e.message);
-    }
-  }
-  throw lastError || new Error("فشلت كل سيرفرات Piped");
-}
-
-/**
- * المستوى 2ب: Invidious — تدوير بين 3 سيرفرات.
+ * المستوى 2: Invidious — تدوير بين 3 سيرفرات.
  */
 async function fetchViaInvidious(videoId) {
   let lastError = null;
@@ -580,14 +516,6 @@ export async function getEnglishSubtitles(videoId, env) {
   }
 
   try {
-    const result = await fetchViaPiped(videoId);
-    console.log("[AniDoa] Subtitles via piped, cues=" + result.cues.length);
-    return result;
-  } catch (e) {
-    console.error("[AniDoa] Level 2 Piped failed:", e && e.message);
-  }
-
-  try {
     const result = await fetchViaInvidious(videoId);
     console.log("[AniDoa] Subtitles via invidious, cues=" + result.cues.length);
     return result;
@@ -693,25 +621,6 @@ export function extractSearchVideos(root) {
   return items;
 }
 
-async function searchPipedForEpisode(query) {
-  for (const server of PIPED_SERVERS) {
-    try {
-      const response = await fetchWithTimeout(
-        server + "/search?q=" + encodeURIComponent(query) + "&filter=videos",
-        {},
-        8000
-      );
-      if (!response.ok) continue;
-      const data = await response.json();
-      const items = Array.isArray(data && data.items) ? data.items : [];
-      if (items.length) return items;
-    } catch (e) {
-      console.error("[AniDoa] Piped search " + server + " failed:", e && e.message);
-    }
-  }
-  return [];
-}
-
 async function searchInnertubeForEpisode(query) {
   const response = await fetchWithTimeout(
     INNERTUBE_SEARCH_URL,
@@ -742,24 +651,35 @@ async function searchInnertubeForEpisode(query) {
  * يُرجع { query, candidates: [{ videoId, title, score }] } مرتبة بالأفضل،
  * أو null إن لم يوجد أي مرشح واثق. جرّب "episode N" ثم "ep N".
  */
+/**
+ * إزالة لاحقة اسم المصدر من عنوان المسلسل قبل المطابقة ("Renegade
+ * Immortal - AnimXin" ← "Renegade Immortal"): اللاحقة ليست جزءاً من
+ * اسم العمل وتُضعف مطابقة البحث والتقييم.
+ */
+export function stripProviderSuffix(title) {
+  return String(title || "")
+    .replace(/\s*[-–—|]\s*(?:animexin|animxin|anime4up|witanime|wit)\b.*$/i, "")
+    .replace(/\s+animxin\s*$/i, "")
+    .trim();
+}
+
 export async function findYouTubeVideoForEpisode(seriesTitle, episodeTitle, episodeIndex) {
   const episodeNumber = (Number.isInteger(episodeIndex) ? episodeIndex : 0) + 1;
   const queries = [];
-  const base = String(seriesTitle || "").trim();
+  const base = stripProviderSuffix(seriesTitle);
   if (!base) return null;
   for (const form of ["episode " + episodeNumber, "ep " + episodeNumber]) {
     const query = base + " " + form;
     if (!queries.includes(query)) queries.push(query);
   }
+  // Piped متوقف (سيرفراته لا ترد) فلا نعتمد عليه أبداً — بحث Innertube مباشرة.
   for (const query of queries) {
-    let items = await searchPipedForEpisode(query);
-    if (!items.length) {
-      try {
-        items = await searchInnertubeForEpisode(query);
-      } catch (e) {
-        console.error("[AniDoa] Innertube search failed:", e && e.message);
-        items = [];
-      }
+    let items = [];
+    try {
+      items = await searchInnertubeForEpisode(query);
+    } catch (e) {
+      console.error("[AniDoa] Innertube search failed:", e && e.message);
+      items = [];
     }
     const scored = items
       .map((item) => {
@@ -769,7 +689,7 @@ export async function findYouTubeVideoForEpisode(seriesTitle, episodeTitle, epis
         return {
           videoId,
           title: item.title || "",
-          score: scoreSearchCandidate(item.title || "", seriesTitle, episodeNumber),
+          score: scoreSearchCandidate(item.title || "", base, episodeNumber),
         };
       })
       .filter((c) => c.videoId && c.score > 0)

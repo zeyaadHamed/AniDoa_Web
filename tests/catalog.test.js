@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -388,5 +388,86 @@ describe("library browse and series derivation", () => {
     assert.equal(seriesSlugFromEpisodeUrl("animxin", "https://animexin.dev/renegade-immortal-episode-170-indonesia-english-sub/"), "renegade-immortal");
     assert.equal(seriesSlugFromEpisodeUrl("witanime", "https://witanime.site/watch/naruto/220"), "naruto");
     assert.equal(seriesSlugFromEpisodeUrl("anime4up", "https://animee4up.com/episode/%D8%A7%D9%86%D9%85%D9%8A-psyren-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-7-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/"), "psyren");
+  });
+});
+
+describe("cleanCatalogTitle", () => {
+  it("strips status/type/language metadata and duplicated series names", () => {
+    assert.equal(
+      cleanCatalogTitle("ONA Ep 170 Sub Renegade Immortal Renegade Immortal Episode 170 Indonesia, English Sub"),
+      "Renegade Immortal Episode 170"
+    );
+    assert.equal(
+      cleanCatalogTitle("Completed Movie Completed Sub Shrouding the Heavens: The Imperial Path Shrouding the Heavens: The Imperial Path"),
+      "Shrouding the Heavens: The Imperial Path"
+    );
+    assert.equal(
+      cleanCatalogTitle("ONA Ongoing Sub Martial Master Martial Master"),
+      "Martial Master"
+    );
+    assert.equal(
+      cleanCatalogTitle("Sub Swallowed Star Season 5 ONA Episode 45 [253] Swallowed Star Season 5 Episode 45 [253] Indonesia, English Sub"),
+      "Swallowed Star Season 5 Episode 45 [253]"
+    );
+  });
+
+  it("strips the provider suffix and leaves clean titles untouched", () => {
+    assert.equal(cleanCatalogTitle("Shrouding the Heavens - AnimXin"), "Shrouding the Heavens");
+    assert.equal(cleanCatalogTitle("Renegade Immortal"), "Renegade Immortal");
+    assert.equal(cleanCatalogTitle("One Piece"), "One Piece");
+    assert.equal(cleanCatalogTitle(""), "");
+  });
+
+  it("drops #-fragment links and cleans link titles in parseCatalogLinks", () => {
+    const html =
+      '<a href="/%22#/%22">{{series_name}}</a>' +
+      '<a href="/renegade-immortal-episode-170/">ONA Ep 170 Sub Renegade Immortal Renegade Immortal Episode 170 Indonesia, English Sub</a>';
+    const results = parseCatalogLinks(html, "https://animxin.asia/", "animxin", "");
+    assert.equal(results.length, 1);
+    assert.equal(results[0].kind, "episode");
+    assert.equal(results[0].title, "Renegade Immortal Episode 170");
+  });
+});
+
+describe("step 3 failover and series metadata", () => {
+  it("fetchProviderLatest tries the next mirror when a homepage has no episode links", async () => {
+    const latest = await fetchProviderLatest("animxin", async (url) => {
+      if (String(url).includes("animxin.asia")) {
+        return new Response('<a href="/anime/renegade-immortal/">Renegade Immortal</a>', { status: 200 });
+      }
+      return new Response('<a href="/renegade-immortal-episode-170/">Renegade Immortal Episode 170</a>', { status: 200 });
+    });
+    assert.equal(latest.episodes.length, 1);
+    assert.equal(latest.episodes[0].title, "Renegade Immortal Episode 170");
+    assert.ok(String(latest.source).includes("animexin.dev"));
+    assert.equal(latest.error, null);
+  });
+
+  it("fetchProviderBrowse tries the next mirror when a list page has no series links", async () => {
+    const browse = await fetchProviderBrowse("animxin", async (url) => {
+      if (String(url).includes("animxin.asia")) {
+        return new Response('<a href="/genres/action/">Action</a>', { status: 200 });
+      }
+      return new Response('<a href="/anime/martial-master/">Martial Master</a>', { status: 200 });
+    });
+    assert.equal(browse.series.length, 1);
+    assert.equal(browse.series[0].title, "Martial Master");
+    assert.equal(browse.error, null);
+  });
+
+  it("fetchProviderSeries returns a synopsis and related series from the page", async () => {
+    const html =
+      '<title>Renegade Immortal - AnimXin</title>' +
+      '<meta property="og:description" content="Wang Lin seeks the path of immortality.">' +
+      '<a href="/renegade-immortal-episode-170/">Renegade Immortal Episode 170</a>' +
+      '<a href="/anime/martial-master/">Martial Master</a>';
+    const series = await fetchProviderSeries("animxin", "https://animxin.asia/renegade-immortal/", async () =>
+      new Response(html, { status: 200 })
+    );
+    assert.equal(series.title, "Renegade Immortal");
+    assert.equal(series.synopsis, "Wang Lin seeks the path of immortality.");
+    assert.equal(series.related.length, 1);
+    assert.equal(series.related[0].title, "Martial Master");
+    assert.equal(series.episodeCount, 1);
   });
 });

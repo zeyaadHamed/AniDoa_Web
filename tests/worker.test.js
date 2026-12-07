@@ -206,10 +206,22 @@ test("translation fails closed when the Durable Object rate limiter is unavailab
   globalThis.fetch = async (input) => {
     networkCalls++;
     const url = String(input);
-    if (url.includes("pipedapi") && url.includes("/search")) {
+    if (url.includes("youtubei/v1/search")) {
       return new Response(
         JSON.stringify({
-          items: [{ title: "Test Donghua Episode 1 English Sub", url: "/watch?v=dQw4w9WgXcQ" }],
+          contents: {
+            sectionListRenderer: {
+              contents: [
+                {
+                  itemSectionRenderer: {
+                    contents: [
+                      { videoRenderer: { videoId: "dQw4w9WgXcQ", title: { runs: [{ text: "Test Donghua Episode 1 English Sub" }] } } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
         }),
         { headers: { "Content-Type": "application/json" } }
       );
@@ -256,7 +268,7 @@ test("translation fails closed when the Durable Object rate limiter is unavailab
     assert.equal(response.status, 503);
     assert.equal(body.code, "STORAGE_UNAVAILABLE");
     assert.equal(response.headers.get("Retry-After"), "60");
-    // Piped search + Innertube player + captions: only English-caption retrieval;
+    // Innertube search + Innertube player + captions: only English-caption retrieval;
     // no Gemini request is allowed.
     assert.equal(networkCalls, 3);
   } finally {
@@ -287,10 +299,22 @@ test("an in-flight episode translation returns 409 instead of starting a duplica
   globalThis.fetch = async (input) => {
     networkCalls++;
     const url = String(input);
-    if (url.includes("pipedapi") && url.includes("/search")) {
+    if (url.includes("youtubei/v1/search")) {
       return new Response(
         JSON.stringify({
-          items: [{ title: "Test Donghua Episode 1 English Sub", url: "/watch?v=dQw4w9WgXcQ" }],
+          contents: {
+            sectionListRenderer: {
+              contents: [
+                {
+                  itemSectionRenderer: {
+                    contents: [
+                      { videoRenderer: { videoId: "dQw4w9WgXcQ", title: { runs: [{ text: "Test Donghua Episode 1 English Sub" }] } } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
         }),
         { headers: { "Content-Type": "application/json" } }
       );
@@ -723,10 +747,22 @@ test("AnimeXin episodes fetch a matched English subtitle file and translate it t
   globalThis.fetch = async (input) => {
     networkCalls++;
     const url = String(input);
-    if (url.includes("pipedapi") && url.includes("/search")) {
+    if (url.includes("youtubei/v1/search")) {
       return new Response(
         JSON.stringify({
-          items: [{ title: "Test Donghua Episode 1 English Sub", url: "/watch?v=dQw4w9WgXcQ" }],
+          contents: {
+            sectionListRenderer: {
+              contents: [
+                {
+                  itemSectionRenderer: {
+                    contents: [
+                      { videoRenderer: { videoId: "dQw4w9WgXcQ", title: { runs: [{ text: "Test Donghua Episode 1 English Sub" }] } } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
         }),
         { headers: { "Content-Type": "application/json" } }
       );

@@ -145,6 +145,64 @@ function safeProvider(providerId) {
   return PROVIDERS.find((provider) => provider.id === providerId);
 }
 
+/**
+ * تنظيف عنوان آتٍ من صفحة مصدر: صفحات المصادر تكرر اسم المسلسل وتُلحق
+ * به بيانات وصفية (الحالة/النوع/اللغات) داخل نص الرابط نفسه، مثلاً:
+ * "ONA Ep 170 Sub Renegade Immortal Renegade Immortal Episode 170
+ * Indonesia, English Sub" ← "Renegade Immortal Episode 170"، و
+ * "Completed Movie Completed Sub Shrouding the Heavens: The Imperial
+ * Path Shrouding the Heavens: The Imperial Path" ← "Shrouding the
+ * Heavens: The Imperial Path". لا يُخترع شيء — فقط تُزال الزوائد.
+ */
+export function cleanCatalogTitle(title) {
+  let text = String(title || "").replace(/\s+/g, " ").trim();
+  if (!text) return "";
+  // لاحقة اسم المصدر ليست جزءاً من العنوان.
+  text = text.replace(/[\s|\u2013\u2014-]+(?:animexin|animxin|anime4up|witanime|wit)\b.*$/i, "").trim();
+  // رموز حالة/نوع في بداية العنوان.
+  const LEADING = /^(?:completed|ongoing|upcoming|hiatus|movie|ona|tv|special|sub|new)\b\s*/i;
+  let prev = "";
+  while (prev !== text) {
+    prev = text;
+    text = text.replace(LEADING, "").trim();
+  }
+  // "Ep N" في البداية عندما يظهر "Episode N" كاملاً لاحقاً في العنوان نفسه.
+  const epLead = text.match(/^(?:ep|episode)\s*(\d{1,4})\b\s*/i);
+  if (epLead && /(?:episode|ep)\s*\d{1,4}/i.test(text.slice(epLead[0].length))) {
+    text = text.slice(epLead[0].length).trim();
+    // قد يكشف الحذف رمزاً جديداً في البداية (مثلاً "Sub" بعد "Ep 170").
+    prev = "";
+    while (prev !== text) {
+      prev = text;
+      text = text.replace(LEADING, "").trim();
+    }
+  }
+  // لاحقات اللغات/الترجمة في نهاية العنوان.
+  prev = "";
+  while (prev !== text) {
+    prev = text;
+    text = text
+      .replace(/\s+(?:subtitle\s+)?(?:indonesia|english|arabic|chinese)(?:\s*,\s*(?:indonesia|english|arabic|chinese))*\s+sub\s*$/i, "")
+      .replace(/\s+sub\s*$/i, "")
+      .trim();
+  }
+  // "[Series] ONA Episode N [tag] [Series] Episode N [tag]" — خذ الذيل النظيف.
+  const dup = text.match(/^(.*?)\s+(?:ona|tv|movie|special)\s+(?:episode|ep)\s*(\d{1,4})\b(.*)$/i);
+  if (dup) {
+    const seriesPart = dup[1].trim();
+    const rest = dup[3] || "";
+    const idx = rest.indexOf(seriesPart);
+    if (idx >= 0) {
+      const tail = rest.slice(idx).trim();
+      if (tail) text = tail;
+    }
+  }
+  // عبارة مكررة حرفياً في البداية: "X X ..." ← "X ...".
+  const repeated = text.match(/^(.+?)\s+\1(\s+.*)?$/);
+  if (repeated) text = (repeated[1] + (repeated[2] || "")).trim();
+  return text;
+}
+
 export function parseCatalogLinks(html, pageUrl, providerId, query, maxResults) {
   const provider = safeProvider(providerId);
   if (!provider || typeof html !== "string") return [];
@@ -158,7 +216,7 @@ export function parseCatalogLinks(html, pageUrl, providerId, query, maxResults) 
   while ((match = anchorPattern.exec(cleanHtml)) && results.length < (Number.isInteger(maxResults) ? Math.min(Math.max(maxResults, 1), 1000) : MAX_RESULTS)) {
     const href = decodeEntities(match[2] || match[3] || match[4] || "").trim();
     const innerHtml = match[6] || "";
-    const title = stripTags(innerHtml);
+    const title = cleanCatalogTitle(stripTags(innerHtml));
     if (!href || !title || title.length < 2) continue;
     if (looksLikeGarbageTitle(title)) continue;
     // روابط مقطوعة "#" فقط ليست حلقات ولا مسلسلات.
@@ -166,6 +224,8 @@ export function parseCatalogLinks(html, pageUrl, providerId, query, maxResults) 
     let target;
     try { target = new URL(href, page); } catch { continue; }
     if (target.protocol !== "https:") continue;
+    // روابط أجزاء "#" (مثل "/#/") ليست صفحات محتوى.
+    if (target.hash) continue;
     // روابط المصدر قد تعبر بين مراياه (مثلاً روابط حلقات Anime4Up على
     // w1.anime4up.rest داخل صفحة animee4up.com) — يُقبل أي مضيف من مرايا
     // المصدر نفسه، لا مضيف الصفحة فقط.
@@ -304,9 +364,9 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
   const titleMatch = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i) ||
     html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const imageMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i);
-  const episodes = parseCatalogLinks(html, finalUrl, providerId, "", 1000)
+  const episodes = parseCatalogLinks(html, finalUrl, providerId, "", 2000)
     .filter((item) => item.kind === "episode")
-    .slice(0, 500)
+    .slice(0, 2000)
     .map((item) => ({ ...item, episodeNumber: parseEpisodeNumber(item.title, item.url) }));
   // ترتيب زمني (الأقدم أولاً) حتى يطابق رقم البطاقة رقم الحلقة الحقيقي.
   episodes.sort((a, b) => {
@@ -315,11 +375,18 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
     return an - bn;
   });
   episodes.forEach((item, index) => { item.position = index; });
+  const descMatch = html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)/i);
+  const related = parseCatalogLinks(html, finalUrl, providerId, "", 100)
+    .filter((item) => item.kind === "series" && item.url !== finalUrl)
+    .slice(0, 8)
+    .map((item) => ({ title: item.title, url: item.url, thumbnail: item.thumbnail || "" }));
   return {
     providerId,
     providerName: provider.name,
-    title: stripTags(titleMatch && titleMatch[1]) || provider.name,
+    title: cleanCatalogTitle(stripTags(titleMatch && titleMatch[1])) || provider.name,
     thumbnail: decodeEntities(imageMatch && imageMatch[1] || ""),
+    synopsis: descMatch ? stripTags(descMatch[1]) : "",
+    related,
     sourceUrl: finalUrl,
     episodes,
     episodeCount: episodes.length,
@@ -349,14 +416,20 @@ export async function fetchProviderLatest(providerId, fetchImpl = fetch) {
         .filter((item) => item.kind === "episode")
         .slice(0, 30)
         .map((item, index) => ({ ...item, position: index }));
-      return {
-        providerId,
-        providerName: provider.name,
-        checkedAt: new Date().toISOString(),
-        source: origin,
-        episodes,
-        error: episodes.length ? null : "لم يتم العثور على روابط حلقات في الصفحة الرئيسية.",
-      };
+      if (episodes.length) {
+        return {
+          providerId,
+          providerName: provider.name,
+          checkedAt: new Date().toISOString(),
+          source: origin,
+          episodes,
+          error: null,
+        };
+      }
+      // صفحة رئيسية بلا روابط حلقات (صفحة تعريفية/هبوط) ليست فشلاً نهائياً:
+      // جرّب المرآة التالية قبل إعلان صفر حلقات.
+      errors.push(origin + " no episode links on homepage");
+      continue;
     } catch (error) {
       errors.push(origin + " " + (error && error.name === "TimeoutError" ? "timeout" : "unreachable"));
     }
@@ -451,7 +524,7 @@ export async function fetchProviderSeriesFromCandidates(providerId, urls, fetchI
 const BROWSE_DENY_SLUGS = new Set([
   "anime", "genres", "genre", "blog", "release-date", "bookmark", "bookmark-2",
   "how-to-download", "help-information", "privacy-policy", "az-lists", "az-lists-2",
-  "forum", "anime-type", "anime-show-dates", "register", "login", "contact",
+  "forum", "anime-type", "anime-show-dates", "register", "login", "contact", "big-brother",
   "search", "browse", "page",
 ]);
 
@@ -516,8 +589,10 @@ export async function fetchProviderBrowse(providerId, fetchImpl = fetch) {
             if (slug && !thumbBySlug.has(slug)) thumbBySlug.set(slug, link.thumbnail);
           }
         }
+        let foundOnPage = 0;
         for (const link of links) {
           if (!isBrowseSeriesLink(providerId, link)) continue;
+          foundOnPage++;
           if (!seriesByUrl.has(link.url)) {
             seriesByUrl.set(link.url, {
               providerId,
@@ -528,7 +603,7 @@ export async function fetchProviderBrowse(providerId, fetchImpl = fetch) {
             });
           }
         }
-        break;
+        if (foundOnPage > 0) break;
       } catch (error) {
         errors.push(origin + browsePath + " " + (error && error.name === "TimeoutError" ? "timeout" : "unreachable"));
       }

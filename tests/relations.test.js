@@ -183,3 +183,45 @@ describe("fetchSeriesRelations (AniList)", () => {
     assert.equal(calls, 0);
   });
 });
+
+describe("fetchSeriesRelations provider fallback", () => {
+  it("falls back to the provider page synopsis when AniList and Jikan are unreachable", async () => {
+    const fetchImpl = async (url) => {
+      const target = String(url);
+      if (target.includes("graphql.anilist.co") || target.includes("api.jikan.moe")) {
+        return new Response("blocked", { status: 500 });
+      }
+      return new Response(
+        '<title>Renegade Immortal - AnimXin</title>' +
+        '<meta property="og:description" content="Wang Lin seeks the path of immortality.">' +
+        '<a href="/renegade-immortal-episode-170/">Renegade Immortal Episode 170</a>' +
+        '<a href="/anime/martial-master/">Martial Master</a>',
+        { status: 200 }
+      );
+    };
+    const result = await fetchSeriesRelations("Renegade Immortal", fetchImpl, {
+      providerId: "animxin",
+      sourceUrl: "https://animxin.asia/renegade-immortal/",
+    });
+    assert.equal(result.matched, true);
+    assert.equal(result.source, "provider");
+    assert.equal(result.synopsis, "Wang Lin seeks the path of immortality.");
+    assert.equal(result.related.length, 1);
+    assert.equal(result.related[0].title, "Martial Master");
+  });
+
+  it("returns unmatched when the provider page has no synopsis or related series", async () => {
+    const fetchImpl = async (url) => {
+      const target = String(url);
+      if (target.includes("graphql.anilist.co") || target.includes("api.jikan.moe")) {
+        return new Response("blocked", { status: 500 });
+      }
+      return new Response('<title>Unknown Show</title>', { status: 200 });
+    };
+    const result = await fetchSeriesRelations("Unknown Show", fetchImpl, {
+      providerId: "animxin",
+      sourceUrl: "https://animxin.asia/unknown-show/",
+    });
+    assert.equal(result.matched, false);
+  });
+});

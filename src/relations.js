@@ -2,16 +2,23 @@
  * AniDoa — relations.js
  * علاقات المسلسل: اقتراحات، الموسم القادم، أفلام مرتبطة، وملخص القصة.
  *
- * المصدران عامّان وبدون مفتاح:
+ * المصادر عامّة وبدون مفتاح:
  *   1) AniList GraphQL (https://graphql.anilist.co) — الأفضل: علاقات مصنّفة
  *      (SEQUEL / PREQUEL / MOVIE) + توصيات.
  *   2) Jikan REST (https://api.jikan.moe/v4) — احتياطي عند حجب AniList.
+ *   3) صفحة المسلسل نفسها في المصدر (ملخص og:description + مسلسلات
+ *      أخرى مذكورة في الصفحة) — احتياطي أخير عندما يتعذّر الوصول إلى
+ *      AniList وJikan من Cloudflare Workers. الملخص من صفحة المصدر نفسها
+ *      فهو ملخص العمل فعلاً؛ أما "الأعمال المرتبطة" هنا فهي مسلسلات أخرى
+ *      ظهرت في صفحة المصدر نفسها، لا علاقات مصنّفة.
  *
  * قاعدة صارمة: لا نخترع شيئاً أبداً. يُقبل أول تطابق عنوان بتشابه كافٍ فقط،
  * وإن لم يوجد تطابق واثق يُرجع { matched: false } فتعرض الواجهة لا شيء
  * في هذه الأقسام بدل بيانات مخترعة. كل الحقول اختيارية — يُعرض فقط ما
  * أعاده المصدر فعلاً.
  */
+
+import { fetchProviderSeries } from "./catalog.js";
 
 const ANILIST_URL = "https://graphql.anilist.co";
 const JIKAN_URL = "https://api.jikan.moe/v4";
@@ -310,26 +317,77 @@ async function fetchFromJikan(title, fetchImpl) {
 }
 
 /**
- * جلب علاقات مسلسل بالعنوان: AniList أولاً، ثم Jikan.
- * يُرجع { matched: false, reason } عند غياب تطابق واثق أو فشل المصدرين.
+ * احتياطي أخير: ملخص العمل ومسلسلات أخرى من صفحة المسلسل نفسها في المصدر.
+ * يعمل حتى عندما يُحجب AniList وJikan من Cloudflare Workers، لأن المصادر
+ * نفسها هي التي يقرأها AniDoa أصلاً.
  */
-export async function fetchSeriesRelations(title, fetchImpl = fetch) {
+async function fetchFromProvider(title, providerId, sourceUrl, fetchImpl) {
+  if (!providerId || !sourceUrl) return { matched: false, source: "provider", reason: "no-source" };
+  const series = await fetchProviderSeries(providerId, sourceUrl, fetchImpl);
+  const synopsis =
+    typeof series.synopsis === "string" && series.synopsis.trim().length > 3
+      ? series.synopsis.trim()
+      : null;
+  const related = (Array.isArray(series.related) ? series.related : [])
+    .filter((entry) => entry && entry.title && entry.title !== series.title)
+    .slice(0, 8)
+    .map((entry) => relatedEntry(null, entry.title, null, null, null, entry.thumbnail || null));
+  if (!synopsis && !related.length) return { matched: false, source: "provider", reason: "no-content" };
+  return {
+    matched: true,
+    source: "provider",
+    matchedTitle: series.title || title,
+    synopsis,
+    format: null,
+    status: null,
+    episodes: typeof series.episodeCount === "number" ? series.episodeCount : null,
+    genres: [],
+    score: null,
+    coverImage: cleanUrl(series.thumbnail),
+    nextSeason: [],
+    previousSeason: [],
+    movies: [],
+    related,
+    recommendations: [],
+  };
+}
+
+/**
+ * جلب علاقات مسلسل بالعنوان: AniList أولاً، ثم Jikan، ثم صفحة المصدر نفسها.
+ * يُرجع { matched: false, reason } عند غياب تطابق واثق أو فشل المصادر كلها.
+ * providerHint اختياري: { providerId, sourceUrl } لصفحة المسلسل في المصدر.
+ */
+export async function fetchSeriesRelations(title, fetchImpl = fetch, providerHint) {
   const query = typeof title === "string" ? title.trim().slice(0, 200) : "";
   if (query.length < 2) return { matched: false, reason: "title-too-short" };
+  let mismatch = null;
   try {
     const anilist = await fetchFromAnilist(query, fetchImpl);
     if (anilist.matched) return anilist;
     if (anilist.reason === "title-mismatch") {
-      // AniList وجد عملاً آخر — لا نجرّب Jikan بعنوان قد يطابق الخطأ نفسه.
-      return anilist;
+      // AniList وجد عملاً آخر — لا نجرّب Jikan بعنوان قد يطابق الخطأ نفسه،
+      // لكن صفحة المصدر نفسها آمنة لأنها صفحة العمل المطلوب بالذات.
+      mismatch = anilist;
     }
   } catch (error) {
     console.error("[AniDoa] AniList relations failed:", error && error.message);
   }
-  try {
-    return await fetchFromJikan(query, fetchImpl);
-  } catch (error) {
-    console.error("[AniDoa] Jikan relations failed:", error && error.message);
-    return { matched: false, reason: "sources-unavailable" };
+  if (!mismatch) {
+    try {
+      const jikan = await fetchFromJikan(query, fetchImpl);
+      if (jikan.matched) return jikan;
+    } catch (error) {
+      console.error("[AniDoa] Jikan relations failed:", error && error.message);
+    }
   }
+  if (providerHint && providerHint.providerId && providerHint.sourceUrl) {
+    try {
+      const provider = await fetchFromProvider(query, providerHint.providerId, providerHint.sourceUrl, fetchImpl);
+      if (provider.matched) return provider;
+    } catch (error) {
+      console.error("[AniDoa] Provider relations failed:", error && error.message);
+    }
+  }
+  if (mismatch) return mismatch;
+  return { matched: false, reason: "sources-unavailable" };
 }

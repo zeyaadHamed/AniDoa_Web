@@ -51,7 +51,7 @@ import {
 } from "./security.js";
 
 const MAX_MANUAL_TEXT_BYTES = 500 * 1024;
-const MAX_EPISODES_PER_SERIES = 500;
+const MAX_EPISODES_PER_SERIES = 2000;
 const RATE_LIMIT_PER_IP_PER_HOUR = 15;
 const RATE_LIMIT_GLOBAL_PER_DAY = 500;
 const MAX_JSON_REQUEST_BYTES = 16 * 1024;
@@ -467,7 +467,7 @@ async function handleImportProviderSeries(request, env) {
       thumbnail: found.thumbnail,
       episodes,
       fetchedAt: new Date().toISOString(),
-      truncated: found.episodeCount >= 500,
+      truncated: found.episodeCount >= 2000,
       totalFetched: episodes.length,
       totalAvailable: found.episodeCount,
     };
@@ -615,7 +615,7 @@ async function refreshImportedProviderSeries(env) {
         thumbnail: fresh.thumbnail || existing.thumbnail || "",
         episodes,
         fetchedAt: new Date().toISOString(),
-        truncated: fresh.episodeCount >= 500,
+        truncated: fresh.episodeCount >= 2000,
         totalFetched: episodes.length,
         totalAvailable: fresh.episodeCount,
       };
@@ -654,7 +654,10 @@ async function getSeriesRelations(env, playlistId) {
       return cached.data;
     }
   }
-  const data = await fetchSeriesRelations(series.title || "");
+  const data = await fetchSeriesRelations(series.title || "", fetch, {
+    providerId: series.providerId || "",
+    sourceUrl: series.sourceUrl || "",
+  });
   try {
     await kvPutJson(env, cacheKey, { fetchedAt: new Date().toISOString(), data });
   } catch (e) {
@@ -778,7 +781,7 @@ async function handleSeries(env, url) {
       thumbnail: found.thumbnail,
       episodes,
       fetchedAt: new Date().toISOString(),
-      truncated: found.episodeCount >= 500,
+      truncated: found.episodeCount >= 2000,
       totalFetched: episodes.length,
       totalAvailable: found.episodeCount,
     };
@@ -947,9 +950,13 @@ export default {
       if (path === "/api/relations" && method === "GET") {
         const playlistId = url.searchParams.get("playlist") || "";
         const title = url.searchParams.get("title") || "";
-        // صفحات المسلسلات غير المضافة بعد تجلب علاقاتها بالعنوان مباشرة.
+        // صفحات المسلسلات غير المضافة بعد تجلب علاقاتها بالعنوان مباشرة،
+        // مع تلميح لصفحة المصدر كاحتياطي أخير للملخص والعلاقات.
         if (title.trim().length >= 2) {
-          const relations = await fetchSeriesRelations(title.trim().slice(0, 200));
+          const relations = await fetchSeriesRelations(title.trim().slice(0, 200), fetch, {
+            providerId: url.searchParams.get("provider") || "",
+            sourceUrl: url.searchParams.get("url") || "",
+          });
           return jsonResponse(relations);
         }
         if (!isValidPlaylistId(playlistId)) {
