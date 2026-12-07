@@ -33,8 +33,8 @@ workers_dev = true
 # ربط Cloudflare KV — استبدل القيمتين بالـ IDs الحقيقية من Dashboard
 [[kv_namespaces]]
 binding = "ANIDOA_KV"
-id = "fd214f6dcf44cfba0bb6a11df9abc16"
-preview_id = "fd214f6dcf44cfba0bb6a11df9abc16"
+id = "fd214f6d6cf44cfba0bb6a11df9abc16"
+preview_id = "fd214f6d6cf44cfba0bb6a11df9abc16"
 
 
 # Atomic translation budget (SQLite-backed Durable Object).
