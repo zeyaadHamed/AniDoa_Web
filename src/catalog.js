@@ -171,18 +171,21 @@ export function cleanCatalogTitle(title) {
   const epLead = text.match(/^(?:ep|episode)\s*(\d{1,4})\b\s*/i);
   if (epLead && /(?:episode|ep)\s*\d{1,4}/i.test(text.slice(epLead[0].length))) {
     text = text.slice(epLead[0].length).trim();
-    // قد يكشف الحذف رمزاً جديداً في البداية (مثلاً "Sub" بعد "Ep 170").
+    // قد يكشف الحذف رمزاً جديداً في البداية (مثلاً "Sub" بعد "Ep 170"،
+    // أو "[253] Sub" بعد "Ep 45 [253]").
     prev = "";
     while (prev !== text) {
       prev = text;
-      text = text.replace(LEADING, "").trim();
+      text = text.replace(LEADING, "").replace(LEADING_BRACKET, "").trim();
     }
   }
-  // لاحقات اللغات/الترجمة في نهاية العنوان.
+  // لاحقات اللغات/الترجمة في نهاية العنوان — سواء انتهت بـ "Sub" أو بـ
+  // "Subtitle <لغات>" بلا "Sub" (مثل "Episode 51 Subtitle Indonesia, English").
   prev = "";
   while (prev !== text) {
     prev = text;
     text = text
+      .replace(/\s+subtitle\s+(?:indonesia|english|arabic|chinese)(?:\s*,\s*(?:indonesia|english|arabic|chinese))*\s*$/i, "")
       .replace(/\s+(?:subtitle\s+)?(?:indonesia|english|arabic|chinese)(?:\s*,\s*(?:indonesia|english|arabic|chinese))*\s+sub\s*$/i, "")
       .replace(/\s+sub\s*$/i, "")
       .trim();

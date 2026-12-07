@@ -417,6 +417,14 @@ describe("cleanCatalogTitle", () => {
       cleanCatalogTitle("Gu An [One Slash to the Heavens] Gu An Episode 21"),
       "Gu An Episode 21"
     );
+    assert.equal(
+      cleanCatalogTitle("ONA Ep 45 [253] Sub Swallowed Star Season 5 Swallowed Star Season 5 Episode 45 [253] Indonesia, English Sub"),
+      "Swallowed Star Season 5 Episode 45 [253]"
+    );
+    assert.equal(
+      cleanCatalogTitle("Beyond Time’s Gaze Episode 51 Subtitle Indonesia, English"),
+      "Beyond Time’s Gaze Episode 51"
+    );
     assert.equal(cleanCatalogTitle("One Piece Episode 1180"), "One Piece Episode 1180");
     assert.equal(cleanCatalogTitle("Attack on Titan Season 2 Episode 5"), "Attack on Titan Season 2 Episode 5");
   });
