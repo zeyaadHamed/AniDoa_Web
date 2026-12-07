@@ -476,14 +476,19 @@ describe("step 3 failover and series metadata", () => {
   it("fetchProviderSeries returns a synopsis and related series from the page", async () => {
     const html =
       '<title>Renegade Immortal - AnimXin</title>' +
-      '<meta property="og:description" content="Wang Lin seeks the path of immortality.">' +
+      '<meta property="og:description" content="Renegade Immortal Subtitle Indonesia, English, Portuguese, Turkish, Spanish, Italian, Polish, Arabic, Thai, German Renegade Immortal">' +
+      '<div class="entry-content">English Wang Lin was a very intelligent child and had loving parents. One day he got the chance to become an Immortal! Indonesia Wang Lin adalah anak yang sangat cerdas.</div>' +
       '<a href="/renegade-immortal-episode-170/">Renegade Immortal Episode 170</a>' +
-      '<a href="/anime/martial-master/">Martial Master</a>';
+      '<a href="/anime/martial-master/">Martial Master</a>' +
+      '<a href="/anime">Donghua List</a>' +
+      '<a href="/release-date/">Release Date</a>' +
+      '<a href="/genres/">Genres</a>' +
+      '<a href="/bookmark-2/">Bookmark</a>';
     const series = await fetchProviderSeries("animxin", "https://animxin.asia/renegade-immortal/", async () =>
       new Response(html, { status: 200 })
     );
     assert.equal(series.title, "Renegade Immortal");
-    assert.equal(series.synopsis, "Wang Lin seeks the path of immortality.");
+    assert.equal(series.synopsis, "Wang Lin was a very intelligent child and had loving parents. One day he got the chance to become an Immortal!");
     assert.equal(series.related.length, 1);
     assert.equal(series.related[0].title, "Martial Master");
     assert.equal(series.episodeCount, 1);

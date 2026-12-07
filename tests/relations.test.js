@@ -193,7 +193,8 @@ describe("fetchSeriesRelations provider fallback", () => {
       }
       return new Response(
         '<title>Renegade Immortal - AnimXin</title>' +
-        '<meta property="og:description" content="Wang Lin seeks the path of immortality.">' +
+        '<meta property="og:description" content="Renegade Immortal Subtitle Indonesia, English, Portuguese, Turkish, Spanish, Italian, Polish, Arabic, Thai, German Renegade Immortal">' +
+        '<div class="entry-content">English Wang Lin seeks the path of immortality and defies his mediocre talent. Indonesia Wang Lin adalah anak yang sangat cerdas.</div>' +
         '<a href="/renegade-immortal-episode-170/">Renegade Immortal Episode 170</a>' +
         '<a href="/anime/martial-master/">Martial Master</a>',
         { status: 200 }
@@ -205,7 +206,7 @@ describe("fetchSeriesRelations provider fallback", () => {
     });
     assert.equal(result.matched, true);
     assert.equal(result.source, "provider");
-    assert.equal(result.synopsis, "Wang Lin seeks the path of immortality.");
+    assert.equal(result.synopsis, "Wang Lin seeks the path of immortality and defies his mediocre talent.");
     assert.equal(result.related.length, 1);
     assert.equal(result.related[0].title, "Martial Master");
   });

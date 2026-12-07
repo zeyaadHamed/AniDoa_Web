@@ -342,6 +342,36 @@ export function getProvider(providerId) {
   return safeProvider(providerId) || null;
 }
 
+const SYNOPSIS_LANGUAGES = [
+  "indonesia", "arabic", "portuguese", "turkish", "spanish", "italian",
+  "polish", "thai", "german", "french", "russian", "malay",
+];
+
+/**
+ * ملخص العمل من صفحة المسلسل نفسها. og:description في AnimXin ليست ملخصاً
+ * بل قائمة لغات ("Renegade Immortal Subtitle Indonesia, English, ...")،
+ * والملخص الحقيقي في <div class="entry-content"> متعدد اللغات: نأخذ القسم
+ * الإنجليزي الأول (بعد تسمية اللغة وقبل بداية ترجمة اللغة التالية).
+ */
+export function extractProviderSynopsis(html) {
+  const entryMatch = html.match(/<div[^>]*class=["'][^"']*entry-content[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+  if (entryMatch) {
+    let text = stripTags(entryMatch[1]).replace(/\s+/g, " ").trim();
+    text = text.replace(/^(?:english|indonesia|arabic|portuguese|turkish|spanish|italian|polish|thai|german|french|russian|malay)\s+/i, "");
+    const langCut = text.match(/[.!?]\s+(?:indonesia|arabic|portuguese|turkish|spanish|italian|polish|thai|german|french|russian|malay)\s+[A-Z\u00C0-\u00FF]/i);
+    if (langCut && langCut.index > 50) text = text.slice(0, langCut.index + 1).trim();
+    if (text.length > 40) return text;
+  }
+  const descMatch = html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)/i);
+  if (descMatch) {
+    let text = stripTags(descMatch[1]).replace(/\s+/g, " ").trim();
+    // تجاهل وصف هو مجرد "عنوان + Subtitle + قائمة لغات" بلا ملخص.
+    text = text.replace(/^.+?\bsubtitle\s+(?:indonesia|english|arabic|portuguese|turkish|spanish|italian|polish|thai|german|french|russian|malay)(?:\s*,\s*(?:indonesia|english|arabic|portuguese|turkish|spanish|italian|polish|thai|german|french|russian|malay))*\s*/i, "");
+    if (text.length > 40) return text;
+  }
+  return "";
+}
+
 export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fetch) {
   const provider = safeProvider(providerId);
   if (!provider) throw new Error("مصدر المسلسل غير معروف.");
@@ -397,9 +427,9 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
     return an - bn;
   });
   episodes.forEach((item, index) => { item.position = index; });
-  const descMatch = html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)/i);
+  const synopsis = extractProviderSynopsis(html);
   const related = parseCatalogLinks(html, finalUrl, providerId, "", 100)
-    .filter((item) => item.kind === "series" && item.url !== finalUrl)
+    .filter((item) => item.kind === "series" && item.url !== finalUrl && isBrowseSeriesLink(providerId, item))
     .slice(0, 8)
     .map((item) => ({ title: item.title, url: item.url, thumbnail: item.thumbnail || "" }));
   return {
@@ -407,7 +437,7 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
     providerName: provider.name,
     title: cleanCatalogTitle(stripTags(titleMatch && titleMatch[1])) || provider.name,
     thumbnail: decodeEntities(imageMatch && imageMatch[1] || ""),
-    synopsis: descMatch ? stripTags(descMatch[1]) : "",
+    synopsis,
     related,
     sourceUrl: finalUrl,
     episodes,

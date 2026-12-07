@@ -646,7 +646,9 @@ async function refreshImportedProviderSeries(env) {
 async function getSeriesRelations(env, playlistId) {
   const series = await kvGetJson(env, "playlist:" + playlistId);
   if (!series) return { matched: false, reason: "not-in-library" };
-  const cacheKey = "relations:" + playlistId;
+  // v2: أُضيف الاحتياطي من صفحة المصدر نفسه (ملخص + أعمال مرتبطة) —
+  // مفاتيح v1 القديمة (بلا ملخص غالباً) تُتجاهل وتُعاد تعبئتها.
+  const cacheKey = "relations:v2:" + playlistId;
   const cached = await kvGetJson(env, cacheKey);
   if (cached && cached.fetchedAt) {
     const age = Date.now() - Date.parse(cached.fetchedAt);
