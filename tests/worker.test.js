@@ -47,8 +47,8 @@ function jsonRequest(url, method, body, headers) {
   });
 }
 
-const PLAYLIST_ID = "PL1234567890abcdef";
-const VIDEO_ID = "dQw4w9WgXcQ";
+const PLAYLIST_ID = "SRC_" + "a".repeat(24);
+const VIDEO_ID = "DM_" + "b".repeat(24);
 
 test("health reports not-ready when required secrets are missing", async () => {
   const env = {
@@ -65,8 +65,6 @@ test("health reports not-ready when required secrets are missing", async () => {
     providerCatalog: true,
     dailymotionPlayer: true,
     videaSync: false,
-    youtubeLegacy: false,
-    youtubeKeyless: true,
     gemini: false,
     rateLimiter: true,
   });
@@ -76,7 +74,6 @@ test("health reports not-ready when required secrets are missing", async () => {
 test("health reports ready when KV, Gemini and the rate limiter are configured (no admin secret)", async () => {
   const env = {
     ANIDOA_KV: makeKv(),
-    YOUTUBE_API_KEY: "not-a-real-key",
     GEMINI_API_KEY: "not-a-real-key",
     ANIDOA_RATE_LIMITER: makeLimiter(),
   };
@@ -86,8 +83,8 @@ test("health reports ready when KV, Gemini and the rate limiter are configured (
   assert.equal(response.status, 200);
   assert.equal(body.ok, true);
   assert.equal(body.kv, "ok");
-  assert.equal(body.configuration.youtubeLegacy, true);
-  assert.equal(body.configuration.youtubeKeyless, true);
+  assert.equal("youtubeLegacy" in body.configuration, false);
+  assert.equal("youtubeKeyless" in body.configuration, false);
   assert.equal(body.configuration.gemini, true);
   assert.equal("admin" in body.configuration, false);
 });
@@ -104,7 +101,7 @@ test("unknown episode URLs return 404 instead of silently opening episode one", 
     }),
   };
   const response = await worker.fetch(
-    new Request("https://anidoa.test/watch?playlist=" + PLAYLIST_ID + "&episode=abcdefghijk"),
+    new Request("https://anidoa.test/watch?playlist=" + PLAYLIST_ID + "&episode=DM_" + "c".repeat(24)),
     env
   );
 
@@ -193,7 +190,9 @@ test("manual translation reuses a saved result without another Gemini call", asy
 test("translation fails closed when the Durable Object rate limiter is unavailable", async () => {
   const series = {
     playlistId: PLAYLIST_ID,
-    episodes: [{ videoId: VIDEO_ID, title: "Episode one" }],
+    title: "Test Donghua",
+    providerId: "animxin",
+    episodes: [{ videoId: VIDEO_ID, title: "Episode one", position: 0 }],
   };
   const env = {
     ANIDOA_KV: makeKv({
@@ -207,6 +206,14 @@ test("translation fails closed when the Durable Object rate limiter is unavailab
   globalThis.fetch = async (input) => {
     networkCalls++;
     const url = String(input);
+    if (url.includes("pipedapi") && url.includes("/search")) {
+      return new Response(
+        JSON.stringify({
+          items: [{ title: "Test Donghua Episode 1 English Sub", url: "/watch?v=dQw4w9WgXcQ" }],
+        }),
+        { headers: { "Content-Type": "application/json" } }
+      );
+    }
     if (url.includes("youtubei/v1/player")) {
       return new Response(
         JSON.stringify({
@@ -249,8 +256,9 @@ test("translation fails closed when the Durable Object rate limiter is unavailab
     assert.equal(response.status, 503);
     assert.equal(body.code, "STORAGE_UNAVAILABLE");
     assert.equal(response.headers.get("Retry-After"), "60");
-    // The two requests above only retrieve English captions; no Gemini request is allowed.
-    assert.equal(networkCalls, 2);
+    // Piped search + Innertube player + captions: only English-caption retrieval;
+    // no Gemini request is allowed.
+    assert.equal(networkCalls, 3);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -259,7 +267,9 @@ test("translation fails closed when the Durable Object rate limiter is unavailab
 test("an in-flight episode translation returns 409 instead of starting a duplicate Gemini request", async () => {
   const series = {
     playlistId: PLAYLIST_ID,
-    episodes: [{ videoId: VIDEO_ID, title: "Episode one" }],
+    title: "Test Donghua",
+    providerId: "animxin",
+    episodes: [{ videoId: VIDEO_ID, title: "Episode one", position: 0 }],
   };
   const env = {
     ANIDOA_KV: makeKv({
@@ -277,6 +287,14 @@ test("an in-flight episode translation returns 409 instead of starting a duplica
   globalThis.fetch = async (input) => {
     networkCalls++;
     const url = String(input);
+    if (url.includes("pipedapi") && url.includes("/search")) {
+      return new Response(
+        JSON.stringify({
+          items: [{ title: "Test Donghua Episode 1 English Sub", url: "/watch?v=dQw4w9WgXcQ" }],
+        }),
+        { headers: { "Content-Type": "application/json" } }
+      );
+    }
     if (url.includes("youtubei/v1/player")) {
       return new Response(
         JSON.stringify({
@@ -319,20 +337,20 @@ test("an in-flight episode translation returns 409 instead of starting a duplica
     assert.equal(response.status, 409);
     assert.equal(body.code, "TRANSLATION_IN_PROGRESS");
     assert.equal(response.headers.get("Retry-After"), "30");
-    assert.equal(networkCalls, 2);
+    assert.equal(networkCalls, 3);
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
 test("JSON endpoints reject oversized Content-Length before parsing", async () => {
-  const request = new Request("https://anidoa.test/api/series", {
+  const request = new Request("https://anidoa.test/api/catalog/import", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       "Content-Length": "17000",
     },
-    body: JSON.stringify({ playlistUrl: "https://youtube.com/playlist?list=" + PLAYLIST_ID }),
+    body: JSON.stringify({ providerId: "animxin", title: "Test Donghua" }),
   });
   const response = await worker.fetch(request, {
     ANIDOA_KV: makeKv(),
@@ -342,7 +360,7 @@ test("JSON endpoints reject oversized Content-Length before parsing", async () =
 });
 
 
-test("provider-based readiness does not require a YouTube API key", async () => {
+test("health has no YouTube fields and readiness needs no YouTube key", async () => {
   const env = {
     ANIDOA_KV: makeKv(),
     GEMINI_API_KEY: "not-a-real-key",
@@ -352,7 +370,8 @@ test("provider-based readiness does not require a YouTube API key", async () => 
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.ok, true);
-  assert.equal(body.configuration.youtubeLegacy, false);
+  assert.equal("youtubeLegacy" in body.configuration, false);
+  assert.equal("youtubeKeyless" in body.configuration, false);
 });
 
 test("GET /api/relations returns not-in-library for an unknown playlist", async () => {
@@ -489,6 +508,289 @@ test("POST /api/catalog/refresh-latest runs the sync and rotates the series wind
     const latestBody = await latest.json();
     assert.ok(latestBody.sync && latestBody.sync.ranAt);
     assert.equal(latestBody.sync.series.length, 5);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("POST /api/series returns 404 — the YouTube playlist import path is removed", async () => {
+  const response = await worker.fetch(
+    jsonRequest("https://anidoa.test/api/series", "POST", {
+      playlistUrl: "https://youtube.com/playlist?list=PL1234567890abcdef",
+    }),
+    { ANIDOA_KV: makeKv() }
+  );
+
+  assert.equal(response.status, 404);
+});
+
+test("watching a legacy non-provider series returns 410 with a re-add hint", async () => {
+  const series = {
+    playlistId: PLAYLIST_ID,
+    title: "Legacy Donghua",
+    episodes: [{ videoId: VIDEO_ID, title: "Episode one" }],
+  };
+  const env = {
+    ANIDOA_KV: makeKv({
+      ["playlist:" + PLAYLIST_ID]: JSON.stringify(series),
+    }),
+  };
+  const response = await worker.fetch(
+    new Request("https://anidoa.test/watch?playlist=" + PLAYLIST_ID + "&episode=" + VIDEO_ID),
+    env
+  );
+
+  assert.equal(response.status, 410);
+  assert.match(await response.text(), /غير مدعوم بعد الآن/);
+});
+
+test("WIT episodes use the provider's own Arabic track — no subtitle fetch, no AI translation", async () => {
+  const series = {
+    playlistId: PLAYLIST_ID,
+    title: "Test Donghua",
+    providerId: "witanime",
+    episodes: [{ videoId: VIDEO_ID, title: "Episode one", position: 0 }],
+  };
+  const env = {
+    ANIDOA_KV: makeKv({
+      ["playlist:" + PLAYLIST_ID]: JSON.stringify(series),
+    }),
+    ANIDOA_RATE_LIMITER: makeLimiter(),
+    GEMINI_API_KEY: "not-a-real-key",
+  };
+  const originalFetch = globalThis.fetch;
+  let networkCalls = 0;
+  globalThis.fetch = async () => {
+    networkCalls++;
+    throw new Error("No network call is allowed for WIT episodes");
+  };
+  try {
+    const response = await worker.fetch(
+      new Request(
+        "https://anidoa.test/api/subtitles?playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID
+      ),
+      env
+    );
+    const body = await response.json();
+
+    assert.equal(response.status, 404);
+    assert.equal(body.code, "NO_SUBTITLES");
+    assert.equal(body.manual, true);
+    assert.equal(body.providerArabic, true);
+    assert.equal(networkCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Anime4Up episodes use the provider's own Arabic track — no subtitle fetch, no AI translation", async () => {
+  const series = {
+    playlistId: PLAYLIST_ID,
+    title: "Test Donghua",
+    providerId: "anime4up",
+    episodes: [{ videoId: VIDEO_ID, title: "Episode one", position: 0 }],
+  };
+  const env = {
+    ANIDOA_KV: makeKv({
+      ["playlist:" + PLAYLIST_ID]: JSON.stringify(series),
+    }),
+    ANIDOA_RATE_LIMITER: makeLimiter(),
+    GEMINI_API_KEY: "not-a-real-key",
+  };
+  const originalFetch = globalThis.fetch;
+  let networkCalls = 0;
+  globalThis.fetch = async () => {
+    networkCalls++;
+    throw new Error("No network call is allowed for Anime4Up episodes");
+  };
+  try {
+    const response = await worker.fetch(
+      new Request(
+        "https://anidoa.test/api/subtitles?playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID
+      ),
+      env
+    );
+    const body = await response.json();
+
+    assert.equal(response.status, 404);
+    assert.equal(body.code, "NO_SUBTITLES");
+    assert.equal(body.manual, true);
+    assert.equal(body.providerArabic, true);
+    assert.equal(networkCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("subtitles for a legacy non-provider episode return 404 without any network call", async () => {
+  const series = {
+    playlistId: PLAYLIST_ID,
+    title: "Legacy Donghua",
+    episodes: [{ videoId: VIDEO_ID, title: "Episode one", position: 0 }],
+  };
+  const env = {
+    ANIDOA_KV: makeKv({
+      ["playlist:" + PLAYLIST_ID]: JSON.stringify(series),
+    }),
+    ANIDOA_RATE_LIMITER: makeLimiter(),
+    GEMINI_API_KEY: "not-a-real-key",
+  };
+  const originalFetch = globalThis.fetch;
+  let networkCalls = 0;
+  globalThis.fetch = async () => {
+    networkCalls++;
+    throw new Error("No network call is allowed for legacy episodes");
+  };
+  try {
+    const response = await worker.fetch(
+      new Request(
+        "https://anidoa.test/api/subtitles?playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID
+      ),
+      env
+    );
+    const body = await response.json();
+
+    assert.equal(response.status, 404);
+    assert.equal(body.code, "NO_SUBTITLES");
+    assert.equal(body.manual, true);
+    assert.equal(networkCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("AnimeXin episodes without a YouTube match return 404 NO_SUBTITLES with manual:true", async () => {
+  const series = {
+    playlistId: PLAYLIST_ID,
+    title: "Test Donghua",
+    providerId: "animxin",
+    episodes: [{ videoId: VIDEO_ID, title: "Episode one", position: 0 }],
+  };
+  const env = {
+    ANIDOA_KV: makeKv({
+      ["playlist:" + PLAYLIST_ID]: JSON.stringify(series),
+    }),
+    ANIDOA_RATE_LIMITER: makeLimiter(),
+    GEMINI_API_KEY: "not-a-real-key",
+  };
+  const originalFetch = globalThis.fetch;
+  let networkCalls = 0;
+  globalThis.fetch = async (input) => {
+    networkCalls++;
+    const url = String(input);
+    if (url.includes("/search")) {
+      return new Response(JSON.stringify({ items: [] }), {
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    throw new Error("Unexpected network URL: " + url);
+  };
+  try {
+    const response = await worker.fetch(
+      new Request(
+        "https://anidoa.test/api/subtitles?playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID
+      ),
+      env
+    );
+    const body = await response.json();
+
+    assert.equal(response.status, 404);
+    assert.equal(body.code, "NO_SUBTITLES");
+    assert.equal(body.manual, true);
+    assert.ok(networkCalls > 0, "the episode-match search must have been attempted");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("AnimeXin episodes fetch a matched English subtitle file and translate it to Arabic", async () => {
+  const series = {
+    playlistId: PLAYLIST_ID,
+    title: "Test Donghua",
+    providerId: "animxin",
+    episodes: [{ videoId: VIDEO_ID, title: "Episode one", position: 0 }],
+  };
+  const kv = makeKv({
+    ["playlist:" + PLAYLIST_ID]: JSON.stringify(series),
+  });
+  const env = {
+    ANIDOA_KV: kv,
+    ANIDOA_RATE_LIMITER: makeLimiter(),
+    GEMINI_API_KEY: "not-a-real-key",
+  };
+  const originalFetch = globalThis.fetch;
+  let networkCalls = 0;
+  globalThis.fetch = async (input) => {
+    networkCalls++;
+    const url = String(input);
+    if (url.includes("pipedapi") && url.includes("/search")) {
+      return new Response(
+        JSON.stringify({
+          items: [{ title: "Test Donghua Episode 1 English Sub", url: "/watch?v=dQw4w9WgXcQ" }],
+        }),
+        { headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (url.includes("youtubei/v1/player")) {
+      return new Response(
+        JSON.stringify({
+          captions: {
+            playerCaptionsTracklistRenderer: {
+              captionTracks: [
+                { languageCode: "en", baseUrl: "https://captions.test/en" },
+              ],
+            },
+          },
+        }),
+        { headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (url.includes("captions.test/en")) {
+      return new Response(
+        JSON.stringify({
+          events: [
+            { tStartMs: 1000, dDurationMs: 1200, segs: [{ utf8: "Hello from captions" }] },
+          ],
+        }),
+        { headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (url.includes("generativelanguage.googleapis.com")) {
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: '[{"start":1,"end":2.2,"text":"مرحباً من الترجمة"}]',
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { headers: { "Content-Type": "application/json" } }
+      );
+    }
+    throw new Error("Unexpected network URL: " + url);
+  };
+  try {
+    const response = await worker.fetch(
+      new Request(
+        "https://anidoa.test/api/subtitles?playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID
+      ),
+      env
+    );
+    const body = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.equal(body.cached, false);
+    assert.equal(body.source, "innertube");
+    assert.equal(body.subtitles[0].text, "مرحباً من الترجمة");
+    assert.ok(networkCalls >= 4, "search + captions + Gemini must all have run");
+    const cached = JSON.parse(kv.store.get("sub:" + VIDEO_ID));
+    assert.equal(cached.subtitles[0].text, "مرحباً من الترجمة");
   } finally {
     globalThis.fetch = originalFetch;
   }

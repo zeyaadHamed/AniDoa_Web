@@ -6,19 +6,19 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { renderHome, renderWatchPage, renderExternalWatchPage, renderErrorPage, logoSVG } from "../src/ui.js";
+import { renderHome, renderExternalWatchPage, renderErrorPage, logoSVG } from "../src/ui.js";
 
 const SAMPLE_SERIES = {
-  playlistId: "PL1234567890abcdef",
+  playlistId: "SRC_" + "a".repeat(24),
   title: "Test Series",
-  thumbnail: "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+  thumbnail: "https://example.com/poster.jpg",
   episodeCount: 2,
   truncated: false,
 };
 
 const SAMPLE_EPISODES = [
-  { videoId: "dQw4w9WgXcQ", title: "Episode One", thumbnail: "", position: 0, publishedAt: "" },
-  { videoId: "abcdefghijk", title: "Episode Two", thumbnail: "", position: 1, publishedAt: "" },
+  { videoId: "DM_" + "b".repeat(24), title: "Episode One", thumbnail: "", position: 0, publishedAt: "" },
+  { videoId: "DM_" + "c".repeat(24), title: "Episode Two", thumbnail: "", position: 1, publishedAt: "" },
 ];
 
 describe("logoSVG", () => {
@@ -42,9 +42,12 @@ describe("renderHome", () => {
     assert.ok(html.includes('id="searchInput"'), "search input missing");
     assert.ok(html.includes('id="catalogSearch"'), "source catalog search missing");
     assert.ok(html.includes('id="catalogProvider"'), "provider selector missing");
-    assert.ok(html.includes("/watch?playlist=PL1234567890abcdef"), "watch link missing");
-    assert.ok(html.includes('id="ytAddForm"'), "YouTube playlist add form missing");
-    assert.ok(html.includes('id="ytPlaylistUrl"'), "YouTube playlist URL input missing");
+    assert.ok(html.includes("/watch?playlist=" + SAMPLE_SERIES.playlistId), "watch link missing");
+    assert.ok(!html.includes('id="ytAddForm"'), "YouTube playlist add form must be gone");
+    assert.ok(!html.includes('id="ytPlaylistUrl"'), "YouTube playlist URL input must be gone");
+    assert.ok(!html.includes("youtube-panel"), "YouTube panel must be gone");
+    assert.ok(!html.includes("youtube.com"), "no youtube.com references on home");
+    assert.ok(!html.includes("youtu.be"), "no youtu.be references on home");
     assert.ok(html.includes('id="refreshLatestBtn"'), "refresh-latest button missing");
     assert.ok(html.includes('id="syncStatus"'), "sync status element missing");
     assert.ok(!html.includes("catalogAdminSecret"), "admin password field must be gone");
@@ -62,22 +65,39 @@ describe("renderHome", () => {
   });
 });
 
-describe("renderWatchPage", () => {
-  const html = renderWatchPage(SAMPLE_SERIES, SAMPLE_EPISODES[0], SAMPLE_EPISODES);
+describe("renderExternalWatchPage", () => {
+  const externalSeries = {
+    playlistId: "SRC_" + "a".repeat(24),
+    title: "External Donghua",
+    providerId: "animxin",
+    thumbnail: "https://example.com/poster.jpg",
+  };
+  const externalEpisodes = [
+    { videoId: "DM_" + "b".repeat(24), title: "Episode One", position: 0 },
+    { videoId: "DM_" + "c".repeat(24), title: "Episode Two", position: 1 },
+  ];
+  const externalPlayer = {
+    playerId: "xhojl",
+    dailymotionVideoId: "k3bfVnc1ZofnF7Nb81E",
+    episodeUrl: "https://animxin.asia/episode-1/",
+  };
+  const html = renderExternalWatchPage(externalSeries, externalEpisodes[0], externalEpisodes, externalPlayer);
 
-  it("embeds the YouTube IFrame API and the subtitle overlay", () => {
-    assert.ok(html.includes("iframe_api"), "YouTube IFrame API missing");
+  it("plays ONLY provider players inside AniDoa — no YouTube player anywhere", () => {
+    assert.ok(html.includes("geo.dailymotion.com/libs/player/xhojl.js"), "Dailymotion player missing");
+    assert.ok(!html.includes("iframe_api"), "YouTube IFrame API must be gone");
+    assert.ok(!html.includes("youtube.com"), "no youtube.com references in the watch page");
+    assert.ok(!html.includes("youtu.be"), "no youtu.be references in the watch page");
+    assert.ok(!html.includes("YT.Player"), "no YT.Player in the watch page");
     assert.ok(html.includes('id="subtitleOverlay"'), "subtitle overlay missing");
     assert.ok(html.includes('id="subtitleText"'), "subtitle text element missing");
   });
 
-  it("includes the subtitle sync controls", () => {
+  it("includes the subtitle sync and font controls", () => {
     assert.ok(html.includes('id="syncPlus"'), "sync + button missing");
     assert.ok(html.includes('id="syncMinus"'), "sync - button missing");
-    assert.ok(html.includes('id="syncReset"'), "sync reset button missing");
     assert.ok(html.includes('id="fontUp"'), "font size up missing");
-    assert.ok(html.includes('id="colorYellow"'), "color toggle missing");
-    assert.ok(html.includes('id="bgOpacity"'), "background opacity slider missing");
+    assert.ok(html.includes('id="fontDown"'), "font size down missing");
   });
 
   it("includes the manual form WITHOUT any admin password field", () => {
@@ -100,18 +120,11 @@ describe("renderWatchPage", () => {
     assert.ok(html.includes("&playlist="), "playlist param missing from subtitles fetch");
   });
 
-  it("embeds the cue engine functions for the fast player loop", () => {
-    assert.ok(html.includes("findActiveCue"), "findActiveCue not embedded in player script");
-    assert.ok(html.includes("cuesToSrt"), "cuesToSrt not embedded in player script");
-    assert.ok(html.includes("lastCueIndex"), "cached cue index missing");
-  });
-
   it("shows next/previous navigation and the episode list", () => {
     assert.ok(html.includes("الحلقة التالية"), "next episode button missing");
     assert.ok(html.includes("الحلقة السابقة"), "previous episode button missing");
     assert.ok(html.includes("Episode One"), "episode list missing");
     assert.ok(html.includes("Episode Two"), "episode list missing");
-    assert.ok(html.includes('id="autoNext"'), "autoplay checkbox missing");
   });
 
   it("renders the redesigned series page: hero, episode grid, relations sections", () => {
@@ -129,12 +142,30 @@ describe("renderWatchPage", () => {
   });
 
   it("shows a note when the series is truncated at 500 episodes", () => {
-    const truncatedHtml = renderWatchPage(
-      { ...SAMPLE_SERIES, truncated: true },
-      SAMPLE_EPISODES[0],
-      SAMPLE_EPISODES
+    const truncatedHtml = renderExternalWatchPage(
+      { ...externalSeries, truncated: true },
+      externalEpisodes[0],
+      externalEpisodes,
+      externalPlayer
     );
     assert.ok(truncatedHtml.includes("500 حلقة"));
+  });
+
+  it("does NOT auto-enable the source Arabic track for AnimeXin (machine-translated)", () => {
+    assert.ok(
+      html.includes("الترجمة العربية هنا من AniDoa"),
+      "AnimeXin must use the AniDoa AI overlay, not the source Arabic track"
+    );
+  });
+
+  it("auto-enables the source Arabic track for WIT (genuine Arabic subs)", () => {
+    const witHtml = renderExternalWatchPage(
+      { ...externalSeries, providerId: "witanime" },
+      externalEpisodes[0],
+      externalEpisodes,
+      externalPlayer
+    );
+    assert.ok(witHtml.includes("تم تفعيل الترجمة العربية المتاحة من المصدر"));
   });
 });
 

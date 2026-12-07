@@ -9,7 +9,6 @@ import assert from "node:assert/strict";
 import {
   securityHeaders,
   withSecurityHeaders,
-  extractPlaylistId,
   isValidVideoId,
   isValidPlaylistId,
   timingSafeEqual,
@@ -19,76 +18,38 @@ import {
   rateLimitKey,
 } from "../src/security.js";
 
-describe("extractPlaylistId", () => {
-  it("extracts list= from a playlist URL", () => {
-    assert.equal(
-      extractPlaylistId("https://www.youtube.com/playlist?list=PL1234567890abcdef"),
-      "PL1234567890abcdef"
-    );
-  });
-
-  it("extracts list= from a watch URL", () => {
-    assert.equal(
-      extractPlaylistId("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLabcDEF123456"),
-      "PLabcDEF123456"
-    );
-  });
-
-  it("extracts list= from a youtu.be URL", () => {
-    assert.equal(
-      extractPlaylistId("https://youtu.be/dQw4w9WgXcQ?list=PLxyz987654321"),
-      "PLxyz987654321"
-    );
-  });
-
-  it("accepts a bare playlist ID", () => {
-    assert.equal(extractPlaylistId("PL1234567890abcdef"), "PL1234567890abcdef");
-  });
-
-  it("returns null for invalid input", () => {
-    assert.equal(extractPlaylistId(""), null);
-    assert.equal(extractPlaylistId("not a url"), null);
-    assert.equal(extractPlaylistId("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), null);
-    assert.equal(extractPlaylistId(null), null);
-    assert.equal(extractPlaylistId(undefined), null);
-    assert.equal(extractPlaylistId(123), null);
-  });
-});
-
 describe("isValidVideoId / isValidPlaylistId", () => {
-  it("accepts valid YouTube video IDs (11 chars)", () => {
-    assert.equal(isValidVideoId("dQw4w9WgXcQ"), true);
-    assert.equal(isValidVideoId("aB3-_xY9z0Q"), true);
+  it("accepts only provider episode IDs (DM_ + 24 hex)", () => {
+    assert.equal(isValidVideoId("DM_" + "a".repeat(24)), true);
+    assert.equal(isValidVideoId("DM_" + "0123456789abcdef01234567"), true);
   });
 
-  it("rejects invalid video IDs", () => {
+  it("rejects YouTube video IDs and any other shape", () => {
+    assert.equal(isValidVideoId("dQw4w9WgXcQ"), false);
+    assert.equal(isValidVideoId("aB3-_xY9z0Q"), false);
+    assert.equal(isValidVideoId("DM_short"), false);
+    assert.equal(isValidVideoId("DM_" + "g".repeat(24)), false);
+    assert.equal(isValidVideoId("DM_" + "a".repeat(23)), false);
+    assert.equal(isValidVideoId("DM_" + "a".repeat(25)), false);
     assert.equal(isValidVideoId("short"), false);
-    assert.equal(isValidVideoId("dQw4w9WgXcQ1"), false);
-    assert.equal(isValidVideoId("dQw4w9WgXc!"), false);
-    assert.equal(isValidVideoId("dQw4w9WgXc Q"), false);
     assert.equal(isValidVideoId(""), false);
     assert.equal(isValidVideoId(null), false);
   });
 
-  it("accepts valid playlist IDs (10–64 chars)", () => {
-    assert.equal(isValidPlaylistId("PL1234567890abcdef"), true);
-    assert.equal(isValidPlaylistId("UU12345678"), true);
-    assert.equal(isValidPlaylistId("P".repeat(64)), true);
+  it("accepts only provider series IDs (SRC_ + 24 hex)", () => {
+    assert.equal(isValidPlaylistId("SRC_" + "b".repeat(24)), true);
+    assert.equal(isValidPlaylistId("SRC_" + "0123456789abcdef01234567"), true);
   });
 
-  it("rejects invalid playlist IDs", () => {
+  it("rejects YouTube playlist IDs and any other shape", () => {
+    assert.equal(isValidPlaylistId("PL1234567890abcdef"), false);
+    assert.equal(isValidPlaylistId("UU12345678"), false);
+    assert.equal(isValidPlaylistId("SRC_short"), false);
+    assert.equal(isValidPlaylistId("SRC_" + "g".repeat(24)), false);
+    assert.equal(isValidPlaylistId("SRC_" + "b".repeat(23)), false);
     assert.equal(isValidPlaylistId("short"), false);
-    assert.equal(isValidPlaylistId("P".repeat(65)), false);
-    assert.equal(isValidPlaylistId("PL1234 5678"), false);
     assert.equal(isValidPlaylistId(""), false);
     assert.equal(isValidPlaylistId(null), false);
-  });
-
-  it("accepts internal source IDs without weakening YouTube ID checks", () => {
-    assert.equal(isValidVideoId("DM_" + "a".repeat(24)), true);
-    assert.equal(isValidPlaylistId("SRC_" + "b".repeat(24)), true);
-    assert.equal(isValidVideoId("DM_short"), false);
-    assert.equal(isValidPlaylistId("SRC_short"), false);
   });
 });
 
@@ -110,13 +71,17 @@ describe("hourBucket / dayBucket / rateLimitKey", () => {
 });
 
 describe("securityHeaders", () => {
-  it("includes a CSP covering YouTube, fonts and frame-ancestors 'none'", () => {
+  it("includes a CSP covering provider players and fonts, with no YouTube hosts", () => {
     const headers = securityHeaders();
-    assert.ok(headers["Content-Security-Policy"].includes("https://www.youtube.com"));
-    assert.ok(headers["Content-Security-Policy"].includes("https://fonts.googleapis.com"));
-    assert.ok(headers["Content-Security-Policy"].includes("https://fonts.gstatic.com"));
-    assert.ok(headers["Content-Security-Policy"].includes("frame-ancestors 'none'"));
-    assert.ok(headers["Content-Security-Policy"].includes("https://i.ytimg.com"));
+    const csp = headers["Content-Security-Policy"];
+    assert.ok(csp.includes("https://fonts.googleapis.com"));
+    assert.ok(csp.includes("https://fonts.gstatic.com"));
+    assert.ok(csp.includes("frame-ancestors 'none'"));
+    assert.ok(csp.includes("dailymotion.com"), "Dailymotion player host must stay allowed");
+    assert.ok(csp.includes("videa.hu"), "Videa player host must stay allowed");
+    assert.ok(!csp.includes("youtube.com"), "no YouTube host in CSP");
+    assert.ok(!csp.includes("ytimg.com"), "no ytimg host in CSP");
+    assert.ok(!csp.includes("youtube-nocookie"), "no youtube-nocookie in CSP");
   });
 
   it("includes the standard hardening headers", () => {

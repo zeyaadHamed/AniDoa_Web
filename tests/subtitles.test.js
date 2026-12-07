@@ -1,6 +1,7 @@
 /**
  * AniDoa — tests/subtitles.test.js
- * اختبارات محللات الترجمة في src/subtitles.js (SRT / VTT / JSON3 / TimedText XML).
+ * اختبارات محللات الترجمة (SRT / VTT / JSON3 / TimedText XML) ومطابقة حلقات
+ * AnimeXin مع فيديوهات يوتيوب لسحب ترجمتها الإنجليزية (مصدر ترجمة فقط).
  * Node built-ins فقط — بدون أي اعتماديات.
  */
 
@@ -13,132 +14,332 @@ import {
   parseTimedTextXML,
   srtTimeToSeconds,
   cleanCueText,
+  dedupeAndSortCues,
+  getEnglishSubtitles,
+  findYouTubeVideoForEpisode,
+  extractVideoIdFromUrl,
+  extractSearchVideos,
+  scoreSearchCandidate,
 } from "../src/subtitles.js";
 
-function approx(actual, expected) {
-  assert.ok(
-    Math.abs(actual - expected) < 0.001,
-    "expected " + actual + " to be approximately " + expected
-  );
-}
+const SAMPLE_SRT = `1
+00:00:01,000 --> 00:00:04,000
+Hello <b>world</b>
 
-describe("srtTimeToSeconds", () => {
-  it("parses HH:MM:SS,mmm", () => {
-    approx(srtTimeToSeconds("01:02:03,456"), 3723.456);
-    assert.equal(srtTimeToSeconds("00:00:01,000"), 1);
-    assert.equal(srtTimeToSeconds("00:00:00,500"), 0.5);
-  });
+2
+00:00:05,500 --> 00:00:08,000
+Second line &amp; more
+`;
 
-  it("parses MM:SS.mmm and bare seconds", () => {
-    assert.equal(srtTimeToSeconds("02:03.5"), 123.5);
-    assert.equal(srtTimeToSeconds("45.25"), 45.25);
-  });
+const SAMPLE_VTT = `WEBVTT
 
-  it("returns 0 for invalid input", () => {
-    assert.equal(srtTimeToSeconds(""), 0);
-    assert.equal(srtTimeToSeconds(null), 0);
-    assert.equal(srtTimeToSeconds("not a time"), 0);
-  });
-});
+00:01.000 --> 00:04.000
+First cue
+
+NOTE a comment block
+should be ignored
+
+00:05.500 --> 00:08.000
+Second cue
+`;
 
 describe("parseSRT", () => {
-  it("parses two cues including a multiline cue", () => {
-    const srt =
-      "1\n00:00:01,000 --> 00:00:03,500\nHello world\nsecond line\n\n" +
-      "2\n00:00:04,000 --> 00:00:06,000\nGoodbye\n";
-    const cues = parseSRT(srt);
+  it("parses cues, strips HTML tags and decodes entities", () => {
+    const cues = parseSRT(SAMPLE_SRT);
     assert.equal(cues.length, 2);
     assert.equal(cues[0].start, 1);
-    assert.equal(cues[0].end, 3.5);
-    assert.equal(cues[0].text, "Hello world second line");
-    assert.equal(cues[1].start, 4);
-    assert.equal(cues[1].end, 6);
-    assert.equal(cues[1].text, "Goodbye");
+    assert.equal(cues[0].end, 4);
+    assert.equal(cues[0].text, "Hello world");
+    assert.equal(cues[1].text, "Second line & more");
   });
 
-  it("returns [] for empty or invalid input", () => {
+  it("handles missing index numbers and CRLF line endings", () => {
+    const cues = parseSRT("00:00:01,000 --> 00:00:02,000\r\nNo index\r\n\r\n");
+    assert.equal(cues.length, 1);
+    assert.equal(cues[0].text, "No index");
+  });
+
+  it("returns an empty array for empty or invalid input", () => {
     assert.deepEqual(parseSRT(""), []);
     assert.deepEqual(parseSRT(null), []);
-    assert.deepEqual(parseSRT("no timestamps here"), []);
+    assert.deepEqual(parseSRT("not a subtitle file"), []);
   });
 });
 
 describe("parseVTT", () => {
-  it("parses a WebVTT file", () => {
-    const vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:02.500\nHello VTT\n\n00:00:03.000 --> 00:00:04.000\nSecond cue\n";
-    const cues = parseVTT(vtt);
+  it("parses WEBVTT cues and skips NOTE blocks", () => {
+    const cues = parseVTT(SAMPLE_VTT);
     assert.equal(cues.length, 2);
     assert.equal(cues[0].start, 1);
-    assert.equal(cues[0].end, 2.5);
-    assert.equal(cues[0].text, "Hello VTT");
+    assert.equal(cues[0].text, "First cue");
+    assert.equal(cues[1].start, 5.5);
     assert.equal(cues[1].text, "Second cue");
   });
 
-  it("skips NOTE blocks", () => {
-    const vtt = "WEBVTT\n\nNOTE this is a comment\n\n00:00:01.000 --> 00:00:02.000\nReal cue\n";
-    const cues = parseVTT(vtt);
-    assert.equal(cues.length, 1);
-    assert.equal(cues[0].text, "Real cue");
+  it("returns an empty array for empty input", () => {
+    assert.deepEqual(parseVTT(""), []);
+    assert.deepEqual(parseVTT("WEBVTT\n\n"), []);
   });
 });
 
 describe("parseJson3", () => {
-  it("parses YouTube json3 events", () => {
-    const json3 = {
+  it("parses YouTube json3 events into cues", () => {
+    const cues = parseJson3({
       events: [
-        { tStartMs: 1000, dDurationMs: 2000, segs: [{ utf8: "Hello " }, { utf8: "there" }] },
-        { tStartMs: 4000, dDurationMs: 1000, segs: [{ utf8: "Next" }] },
-        { tStartMs: 6000, dDurationMs: 1000 },
+        { tStartMs: 1200, dDurationMs: 1800, segs: [{ utf8: "Hello " }, { utf8: "world" }] },
+        { tStartMs: 3500, dDurationMs: 1500, segs: [{ utf8: "Second cue" }] },
+        { tStartMs: 6000, segs: [{ utf8: "No duration cue" }] },
       ],
-    };
-    const cues = parseJson3(json3);
-    assert.equal(cues.length, 2);
-    assert.equal(cues[0].start, 1);
-    assert.equal(cues[0].end, 3);
-    assert.equal(cues[0].text, "Hello there");
-    assert.equal(cues[1].start, 4);
-    assert.equal(cues[1].end, 5);
+    });
+    assert.equal(cues.length, 3);
+    assert.deepEqual(cues[0], { start: 1.2, end: 3, text: "Hello world" });
+    assert.deepEqual(cues[1], { start: 3.5, end: 5, text: "Second cue" });
+    assert.equal(cues[2].end, 8);
   });
 
-  it("returns [] for missing events", () => {
-    assert.deepEqual(parseJson3({}), []);
+  it("ignores events without segments or text", () => {
+    const cues = parseJson3({
+      events: [
+        { tStartMs: 1000, dDurationMs: 1000, segs: [{ utf8: "  " }] },
+        { tStartMs: 2000, dDurationMs: 1000 },
+        { tStartMs: 3000, dDurationMs: 1000, segs: [{ utf8: "Kept" }] },
+      ],
+    });
+    assert.equal(cues.length, 1);
+    assert.equal(cues[0].text, "Kept");
+  });
+
+  it("returns an empty array for invalid input", () => {
     assert.deepEqual(parseJson3(null), []);
+    assert.deepEqual(parseJson3({}), []);
+    assert.deepEqual(parseJson3({ events: "nope" }), []);
   });
 });
 
 describe("parseTimedTextXML", () => {
-  it("parses YouTube TimedText XML", () => {
-    const xml =
-      '<transcript><text start="1.2" dur="2.3">Hello &amp; goodbye</text>' +
-      '<text start="4.0" dur="1.5">Next line</text></transcript>';
+  it("parses YouTube TimedText XML into cues", () => {
+    const xml = `<transcript>
+      <text start="1.2" dur="2.3">Hello &amp; welcome</text>
+      <text start="4.0" dur="1.5">Second <b>cue</b></text>
+    </transcript>`;
     const cues = parseTimedTextXML(xml);
     assert.equal(cues.length, 2);
-    approx(cues[0].start, 1.2);
-    approx(cues[0].end, 3.5);
-    assert.equal(cues[0].text, "Hello & goodbye");
-    assert.equal(cues[1].start, 4);
-    assert.equal(cues[1].end, 5.5);
-    assert.equal(cues[1].text, "Next line");
+    assert.deepEqual(cues[0], { start: 1.2, end: 3.5, text: "Hello & welcome" });
+    assert.equal(cues[1].text, "Second cue");
   });
 
-  it("returns [] for empty input", () => {
+  it("returns an empty array for empty or non-XML input", () => {
     assert.deepEqual(parseTimedTextXML(""), []);
     assert.deepEqual(parseTimedTextXML("<transcript></transcript>"), []);
   });
 });
 
+describe("srtTimeToSeconds", () => {
+  it("converts HH:MM:SS,mmm and MM:SS.mmm correctly", () => {
+    assert.equal(srtTimeToSeconds("00:01:23,456"), 83.456);
+    assert.equal(srtTimeToSeconds("01:23.456"), 83.456);
+    assert.equal(srtTimeToSeconds("00:00:00,000"), 0);
+    assert.equal(srtTimeToSeconds("10"), 10);
+  });
+
+  it("returns 0 for invalid input", () => {
+    assert.equal(srtTimeToSeconds(""), 0);
+    assert.equal(srtTimeToSeconds(null), 0);
+    assert.equal(srtTimeToSeconds("garbage"), 0);
+  });
+});
+
 describe("cleanCueText", () => {
-  it("strips HTML tags", () => {
-    assert.equal(cleanCueText("<b>Hello</b> <i>world</i>"), "Hello world");
-    assert.equal(cleanCueText('<font color="red">Hi</font>'), "Hi");
-  });
-
-  it("decodes HTML entities", () => {
-    assert.equal(cleanCueText("&lt;tag&gt; &amp; &quot;quoted&quot;"), '<tag> & "quoted"');
-  });
-
-  it("returns '' for empty input", () => {
+  it("strips tags, decodes entities and collapses whitespace", () => {
+    assert.equal(cleanCueText("  <i>Hello</i>  &amp;  world  "), "Hello & world");
+    assert.equal(cleanCueText("A&nbsp;B"), "A B");
     assert.equal(cleanCueText(""), "");
     assert.equal(cleanCueText(null), "");
+  });
+});
+
+describe("dedupeAndSortCues", () => {
+  it("sorts by start, drops empties and merges identical timestamps", () => {
+    const cues = dedupeAndSortCues([
+      { start: 5, end: 7, text: "Second" },
+      { start: 1, end: 2, text: "First" },
+      { start: 1, end: 2, text: "First" },
+      { start: 3, end: 4, text: "" },
+      { start: 9, end: 8, text: "Inverted" },
+    ]);
+    assert.deepEqual(cues, [
+      { start: 1, end: 2, text: "First" },
+      { start: 5, end: 7, text: "Second" },
+    ]);
+  });
+});
+
+describe("extractVideoIdFromUrl", () => {
+  it("extracts the 11-char id from watch and short URLs", () => {
+    assert.equal(extractVideoIdFromUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+    assert.equal(extractVideoIdFromUrl("/watch?v=dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+    assert.equal(extractVideoIdFromUrl("https://youtu.be/dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+    assert.equal(extractVideoIdFromUrl("https://example.com/other"), null);
+    assert.equal(extractVideoIdFromUrl(null), null);
+  });
+});
+
+describe("scoreSearchCandidate", () => {
+  it("scores series-title + episode-number matches highest", () => {
+    assert.equal(scoreSearchCandidate("Test Donghua Episode 1 English Sub", "Test Donghua", 1), 5);
+    assert.ok(scoreSearchCandidate("Test Donghua Episode 2", "Test Donghua", 2) > 0);
+    assert.equal(scoreSearchCandidate("Test Donghua Episode 1", "Test Donghua", 2), 3);
+  });
+
+  it("rejects candidates that do not match the series title at all", () => {
+    assert.equal(scoreSearchCandidate("Completely Different Show Episode 1", "Test Donghua", 1), 0);
+    assert.equal(scoreSearchCandidate("", "Test Donghua", 1), 0);
+    assert.equal(scoreSearchCandidate("Test Donghua Episode 1", "", 1), 0);
+  });
+});
+
+describe("extractSearchVideos", () => {
+  it("finds videoRenderer entries anywhere in a search response", () => {
+    const items = extractSearchVideos({
+      contents: {
+        sectionListRenderer: {
+          contents: [
+            {
+              itemSectionRenderer: {
+                contents: [
+                  { videoRenderer: { videoId: "dQw4w9WgXcQ", title: { runs: [{ text: "First" }] } } },
+                  { channelRenderer: { channelId: "UC123" } },
+                  { videoRenderer: { videoId: "dQw4w9WgXcQ", title: { simpleText: "Duplicate" } } },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    });
+    assert.equal(items.length, 1);
+    assert.equal(items[0].videoId, "dQw4w9WgXcQ");
+    assert.equal(items[0].title, "First");
+  });
+});
+
+describe("findYouTubeVideoForEpisode", () => {
+  it("returns the best Piped search match for the episode", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("pipedapi") && url.includes("/search")) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              { title: "Other Show Episode 9", url: "/watch?v=aaaaaaaaaaa" },
+              { title: "Test Donghua Episode 1 English Sub", url: "/watch?v=dQw4w9WgXcQ" },
+            ],
+          }),
+          { headers: { "Content-Type": "application/json" } }
+        );
+      }
+      throw new Error("Unexpected network URL: " + url);
+    };
+    try {
+      const match = await findYouTubeVideoForEpisode("Test Donghua", "Episode one", 0);
+      assert.ok(match);
+      assert.equal(match.candidates[0].videoId, "dQw4w9WgXcQ");
+      assert.equal(match.candidates[0].score, 5);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("returns null when no search result matches the series title", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("pipedapi") && url.includes("/search")) {
+        return new Response(
+          JSON.stringify({
+            items: [{ title: "Completely Different Show Episode 1", url: "/watch?v=aaaaaaaaaaa" }],
+          }),
+          { headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("youtubei/v1/search")) {
+        return new Response(JSON.stringify({}), {
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      throw new Error("Unexpected network URL: " + url);
+    };
+    try {
+      const match = await findYouTubeVideoForEpisode("Test Donghua", "Episode one", 0);
+      assert.equal(match, null);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("falls back to Innertube search when Piped search fails", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("pipedapi") && url.includes("/search")) {
+        return new Response("Piped down", { status: 500 });
+      }
+      if (url.includes("youtubei/v1/search")) {
+        return new Response(
+          JSON.stringify({
+            contents: {
+              sectionListRenderer: {
+                contents: [
+                  {
+                    itemSectionRenderer: {
+                      contents: [
+                        {
+                          videoRenderer: {
+                            videoId: "dQw4w9WgXcQ",
+                            title: { runs: [{ text: "Test Donghua Episode 1 English Sub" }] },
+                          },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
+          }),
+          { headers: { "Content-Type": "application/json" } }
+        );
+      }
+      throw new Error("Unexpected network URL: " + url);
+    };
+    try {
+      const match = await findYouTubeVideoForEpisode("Test Donghua", "Episode one", 0);
+      assert.ok(match);
+      assert.equal(match.candidates[0].videoId, "dQw4w9WgXcQ");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("returns null for an empty series title without touching the network", async () => {
+    const originalFetch = globalThis.fetch;
+    let networkCalls = 0;
+    globalThis.fetch = async () => {
+      networkCalls++;
+      throw new Error("Network should not be called");
+    };
+    try {
+      const match = await findYouTubeVideoForEpisode("", "Episode one", 0);
+      assert.equal(match, null);
+      assert.equal(networkCalls, 0);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
+
+describe("subtitle fetchers (AnimeXin subtitle source only)", () => {
+  it("exposes getEnglishSubtitles for the AnimeXin translation pipeline", () => {
+    assert.equal(typeof getEnglishSubtitles, "function");
   });
 });

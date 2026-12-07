@@ -10,9 +10,8 @@
 # الأسرار (Secrets) — تُضبط من Dashboard فقط:
 # Workers & Pages ← اختر Worker ← Settings ← Variables ← Add variable
 # وفعّل خيار Encrypt (Secret) لكل من:
-#   YOUTUBE_API_KEY  : مفتاح YouTube Data API v3 (اختياري — للمسارات القديمة فقط)
-#   GEMINI_API_KEY   : مفتاح Google Gemini (مطلوب لترجمة ملفات SRT/VTT)
-#   SUPADATA_API_KEY : مفتاح Supadata (اختياري — دعم قديم)
+#   GEMINI_API_KEY   : مفتاح Google Gemini (مطلوب لترجمة ملفات SRT/VTT وترجمة حلقات AnimeXin)
+#   SUPADATA_API_KEY : مفتاح Supadata (اختياري — المستوى الثالث لسحب ترجمة حلقات AnimeXin)
 #   VIDEA_API_KEY    : مفتاح Videa PlayerAPI (اختياري — لمزامنة الترجمة مع Videa)
 # لا توجد كلمة سر مدير: الموقع مشروع شخصي مفتوح الإضافة والترجمة اليدوية.
 #
@@ -50,7 +49,6 @@ new_sqlite_classes = ["AniDoaRateLimiter"]
 [vars]
 # لا تضع المفاتيح السرية هنا أبداً — ضعها كـ Secrets من Dashboard.
 # هذه المتغيرات للتوثيق فقط:
-# YOUTUBE_API_KEY  = "يُضبط كـ Secret"
 # GEMINI_API_KEY   = "يُضبط كـ Secret"
 # SUPADATA_API_KEY = "يُضبط كـ Secret (اختياري)"
 # GEMINI_MODEL     = "gemini-3.5-flash-lite" (اختياري — Var عادي لتجاوز نموذج الترجمة)

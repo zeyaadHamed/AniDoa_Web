@@ -2,17 +2,17 @@
  * AniDoa — security.js
  * أدوات أمان نقية (Pure Helpers) قابلة للاختبار بدون Cloudflare Workers.
  *
- * تشمل: ترويسات الأمان، التحقق من صيغ المعرّفات، استخراج playlistId،
+ * تشمل: ترويسات الأمان، التحقق من صيغ المعرّفات،
  * مقارنة مقاومة للتوقيت، استخراج IP العميل، وأدوات حدود الطلبات (Rate Limit).
  */
 
 const CSP_DIRECTIVES = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://www.youtube.com https://s.ytimg.com https://geo.dailymotion.com https://videa.hu",
+  "script-src 'self' 'unsafe-inline' https://geo.dailymotion.com https://videa.hu",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
-  "img-src 'self' data: https://i.ytimg.com https://yt3.ggpht.com https://*.dmcdn.net https://animxin.asia https://animexin.dev https://animexin.xyz https://animexin.vip https://anime4up.moe https://anime4up.rest https://anime4up.com https://witanime.net https://witanime.site https://witanime.rest https://witanime.xyz",
-  "frame-src https://www.youtube.com https://www.youtube-nocookie.com https://geo.dailymotion.com https://*.dailymotion.com https://videa.hu",
+  "img-src 'self' data: https://*.dmcdn.net https://animxin.asia https://animexin.dev https://animexin.xyz https://animexin.vip https://anime4up.moe https://anime4up.rest https://anime4up.com https://witanime.net https://witanime.site https://witanime.rest https://witanime.xyz",
+  "frame-src https://geo.dailymotion.com https://*.dailymotion.com https://videa.hu",
   "connect-src 'self' https://*.dailymotion.com https://*.dmcdn.net https://videa.hu",
   "base-uri 'self'",
   "form-action 'self'",
@@ -57,31 +57,19 @@ export function withSecurityHeaders(response, extra) {
 }
 
 /**
- * استخراج playlistId من رابط كامل أو معرّف خام.
- * يقبل: youtube.com/playlist?list=... و watch?v=..&list=.. و youtu.be/..?list=.. ومعرّفاً خاماً.
- */
-export function extractPlaylistId(input) {
-  if (!input || typeof input !== "string") return null;
-  const trimmed = input.trim();
-  if (!trimmed) return null;
-  const listMatch = trimmed.match(/[?&]list=([A-Za-z0-9_-]+)/);
-  if (listMatch) return listMatch[1];
-  if (isValidPlaylistId(trimmed)) return trimmed;
-  return null;
-}
-
-/**
- * معرّف فيديو يوتيوب صالح: 11 حرفاً بالضبط من [A-Za-z0-9_-].
+ * معرّف حلقة مصدر صالح: DM_ + 24 خانة سداسية عشرية (معرّف داخلي مستقر
+ * يُشتق من رابط الحلقة في المصدر). لا توجد أي معرّفات يوتيوب بعد الآن.
  */
 export function isValidVideoId(id) {
-  return typeof id === "string" && (/^[A-Za-z0-9_-]{11}$/.test(id) || /^DM_[A-Fa-f0-9]{24}$/.test(id));
+  return typeof id === "string" && /^DM_[A-Fa-f0-9]{24}$/.test(id);
 }
 
 /**
- * معرّف قائمة تشغيل صالح: 10 إلى 64 حرفاً من [A-Za-z0-9_-].
+ * معرّف مسلسل صالح: SRC_ + 24 خانة سداسية عشرية (معرّف داخلي مستقر
+ * يُشتق من المصدر ورابط صفحة المسلسل). لا توجد أي قوائم يوتيوب بعد الآن.
  */
 export function isValidPlaylistId(id) {
-  return typeof id === "string" && (/^[A-Za-z0-9_-]{10,64}$/.test(id) || /^SRC_[A-Fa-f0-9]{24}$/.test(id));
+  return typeof id === "string" && /^SRC_[A-Fa-f0-9]{24}$/.test(id);
 }
 
 /**

@@ -1,16 +1,26 @@
 /**
  * AniDoa — subtitles.js
- * سحب ملفات الترجمة الإنجليزية من يوتيوب بنظام Fallback متدرج (4 مستويات).
+ * سحب ملفات الترجمة الإنجليزية وتحويلها إلى cues، ومطابقة حلقة مع فيديو
+ * يوتيوب لسحب ترجمته.
  *
- * المستوى 1: YouTube Innertube API مباشرة (Android ثم iOS)
- * المستوى 2: Piped API / Invidious API مع تدوير بين السيرفرات
- * المستوى 3: Supadata API (اختياري عبر SUPADATA_API_KEY)
- * المستوى 4: رمي NoSubtitlesError — الواجهة تعرض رفع ملف SRT يدوياً
+ * قاعدة المصادر (قرار صاحب الموقع):
+ * - WIT وAnime4Up يوفران ترجمة عربية أصلية مدمجة في مشغل المصدر نفسه —
+ *   تُفعَّل مباشرة من المشغل ولا تحتاج أي ترجمة ذكاء اصطناعي.
+ * - AnimeXin وحدها تحتاج سحب ملف ترجمة وترجمته: عربيته آلية، ومعظم
+ *   حلقاته Hardsub إنجليزي/إندونيسي بلا ملف ترجمة. لحلقات AnimeXin
+ *   نطابق الحلقة مع فيديو يوتيوب (بالعنوان ورقم الحلقة) ونسحب ترجمته
+ *   الإنجليزية عبر Innertube/Piped/Invidious/Supadata ثم تترجمها Gemini.
+ *   هذا المسار مصدر ترجمة فقط — ليس مصدر فيديو ولا مشغلاً: يوتيوب أُزيل
+ *   كمصدر فيديو وكمشغل من كل AniDoa.
+ *
+ * لا يوجد سحب تلقائي إلا لحلقات AnimeXin؛ باقي الحلقات تعتمد على الترجمة
+ * المحفوظة في KV أو رفع ملف SRT/VTT يدوياً (POST /api/translate-manual).
  */
 
 // مفتاح Innertube العام المضمّن في تطبيقات يوتيوب (ليس مفتاحاً سرياً خاصاً بالمستخدم)
 const INNERTUBE_API_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
 const INNERTUBE_PLAYER_URL = "https://www.youtube.com/youtubei/v1/player?key=" + INNERTUBE_API_KEY;
+const INNERTUBE_SEARCH_URL = "https://www.youtube.com/youtubei/v1/search?key=" + INNERTUBE_API_KEY;
 
 const PIPED_SERVERS = [
   "https://pipedapi.kavin.rocks",
@@ -78,7 +88,7 @@ export function cleanCueText(text) {
   out = out.replace(/&quot;/g, '"');
   out = out.replace(/&#39;/g, "'");
   out = out.replace(/&nbsp;/g, " ");
-  out = out.replace(/\{\\[^}]*\}/g, "");
+  out = out.replace(/\{\[^}]*\}/g, "");
   out = out.replace(/\s+/g, " ").trim();
   return out;
 }
@@ -383,7 +393,7 @@ async function fetchViaInnertube(videoId) {
 }
 
 /**
- * المستوى 2أ: Piped — تدوير بين 3 سيرفرات.
+ * المستوى 2أ: Piped — تدوير بين سيرفرين.
  */
 async function fetchViaPiped(videoId) {
   let lastError = null;
@@ -551,8 +561,10 @@ async function fetchViaSupadata(videoId, env) {
 }
 
 /**
- * الدالة الرئيسية: سحب الترجمة الإنجليزية مع Fallback متدرج.
- * لا تتوقف أبداً بخطأ شبكة عابر — تجرّب كل المستويات ثم ترمي NoSubtitlesError.
+ * الدالة الرئيسية: سحب الترجمة الإنجليزية لفيديو يوتيوب مع Fallback متدرج.
+ * تُستخدم كمصدر ترجمة فقط لحلقات AnimeXin (بعد مطابقتها مع فيديو يوتيوب) —
+ * لا تُستخدم كمصدر فيديو ولا مشغل. لا تتوقف أبداً بخطأ شبكة عابر —
+ * تجرّب كل المستويات ثم ترمي NoSubtitlesError.
  */
 export async function getEnglishSubtitles(videoId, env) {
   if (!videoId || typeof videoId !== "string") {
@@ -594,4 +606,177 @@ export async function getEnglishSubtitles(videoId, env) {
   throw new NoSubtitlesError(
     "تعذّر العثور على ترجمة إنجليزية لهذه الحلقة. قد تكون الحلقة بدون ترجمة (Hardsub) أو حظر يوتيوب كل السيرفرات مؤقتاً."
   );
+}
+
+// ---------------------------------------------------------------------------
+// مطابقة حلقة AnimeXin مع فيديو يوتيوب لسحب ترجمته الإنجليزية.
+// الفيديو المطابَق مصدر ترجمة فقط — لا يُعرض ولا يُشغَّل أبداً في AniDoa.
+// ---------------------------------------------------------------------------
+
+/**
+ * استخراج videoId من رابط مشاهدة يوتيوب (/watch?v=... أو youtu.be/...).
+ */
+export function extractVideoIdFromUrl(url) {
+  if (!url || typeof url !== "string") return null;
+  const watch = url.match(/[?&]v=([A-Za-z0-9_-]{11})/);
+  if (watch) return watch[1];
+  const short = url.match(/youtu\.be\/([A-Za-z0-9_-]{11})/);
+  if (short) return short[1];
+  return null;
+}
+
+function normalizeTitle(value) {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * تقييم مرشح بحث: يجب أن يحتوي العنوان على اسم المسلسل (أو أغلب كلماته)،
+ * ويُفضَّل من يذكر رقم الحلقة نفسه. أي مرشح بلا تطابق اسم يأخذ صفراً
+ * ويُستبعد — ترجمة خاطئة أسوأ من لا ترجمة.
+ */
+export function scoreSearchCandidate(candidateTitle, seriesTitle, episodeNumber) {
+  const title = normalizeTitle(candidateTitle);
+  const series = normalizeTitle(seriesTitle);
+  if (!title || !series) return 0;
+  let score = 0;
+  if (title.includes(series)) {
+    score += 3;
+  } else {
+    const words = series.split(" ").filter((w) => w.length > 2);
+    if (words.length === 0) return 0;
+    const hits = words.filter((w) => title.includes(w)).length;
+    if (hits / words.length < 0.5) return 0;
+    score += 1;
+  }
+  const ep = String(episodeNumber);
+  const epPattern = new RegExp("(episode|ep)\\s*0*" + ep + "(\\D|$)");
+  if (epPattern.test(title)) score += 2;
+  return score;
+}
+
+function runsText(node) {
+  if (!node) return "";
+  if (typeof node === "string") return node;
+  if (Array.isArray(node.runs)) return node.runs.map((run) => (run && run.text) || "").join("");
+  if (typeof node.simpleText === "string") return node.simpleText;
+  return "";
+}
+
+/**
+ * بحث عميق في JSON عن عناصر videoRenderer (نتائج بحث Innertube).
+ */
+export function extractSearchVideos(root) {
+  const items = [];
+  const seen = new Set();
+  const stack = [root];
+  while (stack.length) {
+    const node = stack.pop();
+    if (!node || typeof node !== "object") continue;
+    if (Array.isArray(node)) {
+      for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
+      continue;
+    }
+    const renderer = node.videoRenderer;
+    if (renderer && typeof renderer === "object") {
+      const videoId = renderer.videoId;
+      if (typeof videoId === "string" && /^[A-Za-z0-9_-]{11}$/.test(videoId) && !seen.has(videoId)) {
+        seen.add(videoId);
+        items.push({ videoId, title: runsText(renderer.title) || "", url: "/watch?v=" + videoId });
+      }
+    }
+    for (const key of Object.keys(node)) stack.push(node[key]);
+  }
+  return items;
+}
+
+async function searchPipedForEpisode(query) {
+  for (const server of PIPED_SERVERS) {
+    try {
+      const response = await fetchWithTimeout(
+        server + "/search?q=" + encodeURIComponent(query) + "&filter=videos",
+        {},
+        8000
+      );
+      if (!response.ok) continue;
+      const data = await response.json();
+      const items = Array.isArray(data && data.items) ? data.items : [];
+      if (items.length) return items;
+    } catch (e) {
+      console.error("[AniDoa] Piped search " + server + " failed:", e && e.message);
+    }
+  }
+  return [];
+}
+
+async function searchInnertubeForEpisode(query) {
+  const response = await fetchWithTimeout(
+    INNERTUBE_SEARCH_URL,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent": "com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        context: {
+          client: { clientName: "ANDROID", clientVersion: "19.09.37", androidSdkVersion: 30, hl: "en", gl: "US" },
+        },
+        query,
+      }),
+    },
+    10000
+  );
+  if (!response.ok) {
+    throw new Error("Innertube search HTTP " + response.status);
+  }
+  return extractSearchVideos(await response.json());
+}
+
+/**
+ * مطابقة حلقة مع فيديو يوتيوب لسحب ترجمته الإنجليزية (حلقات AnimeXin فقط).
+ * يُرجع { query, candidates: [{ videoId, title, score }] } مرتبة بالأفضل،
+ * أو null إن لم يوجد أي مرشح واثق. جرّب "episode N" ثم "ep N".
+ */
+export async function findYouTubeVideoForEpisode(seriesTitle, episodeTitle, episodeIndex) {
+  const episodeNumber = (Number.isInteger(episodeIndex) ? episodeIndex : 0) + 1;
+  const queries = [];
+  const base = String(seriesTitle || "").trim();
+  if (!base) return null;
+  for (const form of ["episode " + episodeNumber, "ep " + episodeNumber]) {
+    const query = base + " " + form;
+    if (!queries.includes(query)) queries.push(query);
+  }
+  for (const query of queries) {
+    let items = await searchPipedForEpisode(query);
+    if (!items.length) {
+      try {
+        items = await searchInnertubeForEpisode(query);
+      } catch (e) {
+        console.error("[AniDoa] Innertube search failed:", e && e.message);
+        items = [];
+      }
+    }
+    const scored = items
+      .map((item) => {
+        const videoId =
+          (typeof item.videoId === "string" && /^[A-Za-z0-9_-]{11}$/.test(item.videoId) ? item.videoId : null) ||
+          extractVideoIdFromUrl(item.url || "");
+        return {
+          videoId,
+          title: item.title || "",
+          score: scoreSearchCandidate(item.title || "", seriesTitle, episodeNumber),
+        };
+      })
+      .filter((c) => c.videoId && c.score > 0)
+      .sort((a, b) => b.score - a.score);
+    if (scored.length) {
+      return { query, candidates: scored.slice(0, 3) };
+    }
+  }
+  return null;
 }

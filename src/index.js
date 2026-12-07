@@ -1,6 +1,6 @@
 /**
  * AniDoa — src/index.js
- * Cloudflare Worker الرئيسي: التوجيه، YouTube Data API، التخزين في KV، الترجمة.
+ * Cloudflare Worker الرئيسي: التوجيه، كتالوج المصادر، التخزين في KV، الترجمة.
  *
  * البنية:
  *   KV: series:index            → فهرس المسلسلات [{playlistId,title,thumbnail,episodeCount,addedAt,truncated}]
@@ -8,16 +8,28 @@
  *   KV: sub:{videoId}           → الترجمة العربية الجاهزة {videoId,source,translatedAt,subtitles}
  *   Durable Object SQLite → عدّادات حدود الترجمة (15/ساعة لكل IP، 500/يوم إجمالاً)
  *
+ * المصادر والتشغيل: التشغيل من المصادر الثلاثة فقط (Anime4Up وWIT وAnimXin) —
+ * مشغلات Dailymotion/Videa المضمّنة داخل AniDoa. لا يوجد أي مسار يوتيوب:
+ * لا استيراد قوائم تشغيل، ولا مشغل يوتيوب، ولا سحب ترجمة من يوتيوب.
+ *
  * نموذج الحماية (v2):
- * - صفحة المشاهدة تعمل فقط لمسلسلات موجودة في المكتبة — لا يُستدعى YouTube API
- *   أبداً من رابط مشاهدة عشوائي، فلا يمكن استنزاف الحصة اليومية بروابط خارجية.
- * - الترجمة (التلقائية واليدوية) تتطلب أن تكون الحلقة عضواً في مسلسل بالمكتبة.
+ * - صفحة المشاهدة تعمل فقط لمسلسلات موجودة في المكتبة.
+ * - الترجمة اليدوية تتطلب أن تكون الحلقة عضواً في مسلسل بالمكتبة.
  * - حد ذريّ عبر Durable Object + SQLite: 15/ساعة لكل IP و 500/يوم إجمالاً.
  * - ترويسات أمان على كل الردود.
  * - لا توجد كلمة سر مدير: الموقع مشروع شخصي، والاستيراد والترجمة اليدوية مفتوحة.
  *
+ * مصدر الترجمة العربية حسب المصدر (قرار صاحب الموقع):
+ * - WIT وAnime4Up: ترجمة عربية أصلية مدمجة في مشغل المصدر — تُفعَّل مباشرة
+ *   ولا تحتاج أي ترجمة ذكاء اصطناعي.
+ * - AnimeXin وحدها: تُطابَق الحلقة مع فيديو يوتيوب لسحب ترجمته الإنجليزية
+ *   (Innertube/Piped — مصدر ترجمة فقط، ليس مصدر فيديو ولا مشغلاً)، ثم
+ *   تترجمها Gemini إلى عربية وتُعرض فوق مشغل المصدر داخل AniDoa.
+ * - أي حلقة: الترجمة المحفوظة في KV، أو رفع ملف SRT/VTT يدوياً لترجمته
+ *   عبر Gemini (POST /api/translate-manual).
+ *
  * المتغيرات المطلوبة (Secrets من Dashboard):
- *   GEMINI_API_KEY, SUPADATA_API_KEY (اختياري), VIDEA_API_KEY (اختياري)
+ *   GEMINI_API_KEY, VIDEA_API_KEY (اختياري)
  * متغيرات عادية (Vars من Dashboard — ليست Secrets):
  *   GEMINI_MODEL (اختياري — تجاوز نموذج الترجمة، الافتراضي gemini-3.5-flash-lite)
  * الربط المطلوب:
@@ -25,25 +37,19 @@
  *   ANIDOA_RATE_LIMITER (DurableObjectNamespace)
  */
 
-import { getEnglishSubtitles, parseSRT, parseVTT, NoSubtitlesError, fetchWithTimeout } from "./subtitles.js";
-import { fetchYouTubePlaylistKeyless } from "./youtube.js";
+import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
 import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
 import { translateSubtitles, getActiveModel } from "./translator.js";
-import { renderHome, renderWatchPage, renderExternalWatchPage, renderErrorPage, logoSVG } from "./ui.js";
+import { renderHome, renderExternalWatchPage, renderErrorPage, logoSVG } from "./ui.js";
 import {
   withSecurityHeaders,
-  extractPlaylistId,
   isValidVideoId,
   isValidPlaylistId,
   getClientIp,
 } from "./security.js";
 
-// إعادة تصدير للتوافق مع الإصدار الأول (كان extractPlaylistId يُصدَّر من هنا).
-export { extractPlaylistId } from "./security.js";
-
-const YOUTUBE_API_BASE = "https://www.googleapis.com/youtube/v3";
 const MAX_MANUAL_TEXT_BYTES = 500 * 1024;
 const MAX_EPISODES_PER_SERIES = 500;
 const RATE_LIMIT_PER_IP_PER_HOUR = 15;
@@ -239,184 +245,6 @@ async function saveSeriesIndex(env, index) {
   await kvPutJson(env, "series:index", index);
 }
 
-/**
- * جلب عنوان قائمة التشغيل من YouTube Data API.
- */
-async function fetchPlaylistTitle(playlistId, apiKey) {
-  const url =
-    YOUTUBE_API_BASE +
-    "/playlists?part=snippet&id=" +
-    encodeURIComponent(playlistId) +
-    "&key=" +
-    encodeURIComponent(apiKey);
-  const response = await fetchWithTimeout(url, { headers: { Accept: "application/json" } }, 15000);
-  if (!response.ok) {
-    if (response.status === 403) {
-      throw new Error("تم رفض طلب YouTube (403). تحقق من مفتاح YOUTUBE_API_KEY أو رصيد الحصة اليومية (Quota).");
-    }
-    if (response.status === 404) {
-      throw new Error("قائمة التشغيل غير موجودة.");
-    }
-    throw new Error("فشل جلب بيانات قائمة التشغيل من يوتيوب (HTTP " + response.status + ").");
-  }
-  const data = await response.json();
-  const item = data && data.items && data.items[0];
-  if (!item) throw new Error("قائمة التشغيل غير موجودة أو خاصة.");
-  const snippet = item.snippet || {};
-  const thumbnails = snippet.thumbnails || {};
-  const thumb = (thumbnails.high && thumbnails.high.url) || (thumbnails.medium && thumbnails.medium.url) || (thumbnails.default && thumbnails.default.url) || "";
-  return { title: snippet.title || "مسلسل بدون عنوان", thumbnail: thumb };
-}
-
-/**
- * جلب حلقات قائمة التشغيل بالترتيب (صفحات 50 حلقة).
- * يُوقف عند 500 حلقة كحد أقصى لكل مسلسل (لحماية KV وحصة YouTube API)،
- * ويُرجع {episodes, truncated, totalAvailable, totalFetched}.
- */
-async function fetchPlaylistEpisodes(playlistId, apiKey) {
-  const episodes = [];
-  let pageToken = "";
-  let guard = 0;
-  let truncated = false;
-  let totalAvailable = null;
-  while (guard < 40) {
-    guard++;
-    let url =
-      YOUTUBE_API_BASE +
-      "/playlistItems?part=snippet&maxResults=50&playlistId=" +
-      encodeURIComponent(playlistId) +
-      "&key=" +
-      encodeURIComponent(apiKey);
-    if (pageToken) url += "&pageToken=" + encodeURIComponent(pageToken);
-    const response = await fetchWithTimeout(url, { headers: { Accept: "application/json" } }, 15000);
-    if (!response.ok) {
-      if (response.status === 403) {
-        throw new Error("تم رفض طلب YouTube (403). قد تكون حصة YouTube API اليومية قد انتهت — حاول لاحقاً.");
-      }
-      if (response.status === 404) {
-        throw new Error("قائمة التشغيل غير موجودة.");
-      }
-      throw new Error("فشل جلب حلقات قائمة التشغيل (HTTP " + response.status + ").");
-    }
-    const data = await response.json();
-    if (totalAvailable === null && data && data.pageInfo && typeof data.pageInfo.totalResults === "number") {
-      totalAvailable = data.pageInfo.totalResults;
-    }
-    const items = (data && data.items) || [];
-    for (const item of items) {
-      const snippet = item && item.snippet;
-      if (!snippet) continue;
-      const videoId = snippet.resourceId && snippet.resourceId.videoId;
-      if (!videoId) continue;
-      const thumbnails = snippet.thumbnails || {};
-      const thumb =
-        (thumbnails.medium && thumbnails.medium.url) ||
-        (thumbnails.high && thumbnails.high.url) ||
-        (thumbnails.default && thumbnails.default.url) ||
-        "";
-      episodes.push({
-        videoId,
-        title: snippet.title || "حلقة بدون عنوان",
-        thumbnail: thumb,
-        position: typeof snippet.position === "number" ? snippet.position : episodes.length,
-        publishedAt: snippet.publishedAt || "",
-      });
-    }
-    if (episodes.length >= MAX_EPISODES_PER_SERIES) {
-      truncated = Boolean(data && data.nextPageToken);
-      break;
-    }
-    pageToken = (data && data.nextPageToken) || "";
-    if (!pageToken) break;
-  }
-  episodes.sort((a, b) => a.position - b.position);
-  const capped = episodes.slice(0, MAX_EPISODES_PER_SERIES);
-  capped.forEach((ep, i) => {
-    ep.position = i;
-  });
-  return { episodes: capped, truncated, totalAvailable, totalFetched: capped.length };
-}
-
-/**
- * جلب مسلسل يوتيوب وحفظه في المكتبة.
- * إن كان YOUTUBE_API_KEY مضبوطاً نستخدم Data API (الأكثر موثوقية)، وإلا
- * نستخدم المسار بدون مفتاح (Piped ثم Innertube) حتى لا يموت مسار يوتيوب
- * كله عند غياب المفتاح.
- */
-async function fetchAndStoreSeries(playlistId, env) {
-  const apiKey = env && env.YOUTUBE_API_KEY;
-  let meta;
-  let fetched;
-  if (apiKey) {
-    meta = await fetchPlaylistTitle(playlistId, apiKey);
-    fetched = await fetchPlaylistEpisodes(playlistId, apiKey);
-  } else {
-    const keyless = await fetchYouTubePlaylistKeyless(playlistId);
-    meta = { title: keyless.title, thumbnail: keyless.thumbnail };
-    fetched = {
-      episodes: keyless.episodes,
-      truncated: keyless.episodes.length >= MAX_EPISODES_PER_SERIES,
-      totalAvailable: keyless.totalAvailable,
-      totalFetched: keyless.totalFetched,
-    };
-  }
-  const episodes = fetched.episodes;
-  if (episodes.length === 0) {
-    throw new Error("قائمة التشغيل فارغة أو كل حلقاتها خاصة.");
-  }
-  const series = {
-    playlistId,
-    title: meta.title,
-    thumbnail: meta.thumbnail || (episodes[0] && episodes[0].thumbnail) || "",
-    episodes,
-    fetchedAt: new Date().toISOString(),
-    truncated: fetched.truncated,
-    totalFetched: fetched.totalFetched,
-    totalAvailable: fetched.totalAvailable,
-  };
-  await kvPutJson(env, "playlist:" + playlistId, series);
-  const index = await listSeriesIndex(env);
-  const existingAt = index.findIndex((s) => s.playlistId === playlistId);
-  const entry = {
-    playlistId,
-    title: series.title,
-    thumbnail: series.thumbnail,
-    episodeCount: episodes.length,
-    truncated: fetched.truncated,
-    addedAt: existingAt >= 0 ? index[existingAt].addedAt : new Date().toISOString(),
-  };
-  if (existingAt >= 0) index[existingAt] = entry;
-  else index.unshift(entry);
-  await saveSeriesIndex(env, index);
-  return series;
-}
-
-async function handleAddSeries(request, env) {
-  const parsed = await readJsonBody(request, MAX_JSON_REQUEST_BYTES);
-  if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
-  const body = parsed.value;
-  const playlistId = extractPlaylistId((body && (body.playlistUrl || body.playlistId)) || "");
-  if (!playlistId) {
-    return errorResponse("رابط قائمة التشغيل غير صالح. الصق رابط يوتيوب يحتوي على list= أو معرّف القائمة.", 400);
-  }
-  try {
-    const series = await fetchAndStoreSeries(playlistId, env);
-    return jsonResponse({
-      ok: true,
-      message: "تمت إضافة المسلسل بنجاح.",
-      series: {
-        playlistId: series.playlistId,
-        title: series.title,
-        thumbnail: series.thumbnail,
-        episodeCount: series.episodes.length,
-      },
-    });
-  } catch (e) {
-    console.error("[AniDoa] Add series failed:", e && e.message);
-    return errorResponse(e.message || "فشلت إضافة المسلسل.", 502);
-  }
-}
-
 async function handleDeleteSeries(request, env, url) {
   const playlistId = url.searchParams.get("playlistId");
   if (!playlistId) return errorResponse("حدد playlistId للحذف.", 400);
@@ -425,35 +253,6 @@ async function handleDeleteSeries(request, env, url) {
   const next = index.filter((s) => s.playlistId !== playlistId);
   await saveSeriesIndex(env, next);
   return jsonResponse({ ok: true, message: "تم حذف المسلسل." });
-}
-
-async function handleRefreshSeries(request, env) {
-  const parsed = await readJsonBody(request, MAX_JSON_REQUEST_BYTES);
-  if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
-  const body = parsed.value;
-  const playlistId = extractPlaylistId((body && (body.playlistUrl || body.playlistId)) || "");
-  if (!playlistId) {
-    return errorResponse("رابط قائمة التشغيل غير صالح. الصق رابط يوتيوب يحتوي على list= أو معرّف القائمة.", 400);
-  }
-  const existing = await kvGetJson(env, "playlist:" + playlistId);
-  if (!existing) {
-    return errorResponse("المسلسل غير موجود في المكتبة. أضفه أولاً عبر إضافة مسلسل جديد.", 404, {
-      code: "NOT_IN_LIBRARY",
-    });
-  }
-  try {
-    const series = await fetchAndStoreSeries(playlistId, env);
-    return jsonResponse({
-      ok: true,
-      message: "تم تحديث المسلسل بنجاح.",
-      playlistId: series.playlistId,
-      episodeCount: series.episodes.length,
-      truncated: series.truncated,
-    });
-  } catch (e) {
-    console.error("[AniDoa] Refresh series failed:", e && e.message);
-    return errorResponse(e.message || "فشل تحديث المسلسل.", 502);
-  }
 }
 
 async function handleGetSubtitles(request, env, url) {
@@ -474,22 +273,47 @@ async function handleGetSubtitles(request, env, url) {
       subtitles: cached.subtitles,
     });
   }
-  if (videoId.startsWith("DM_")) {
-    return errorResponse("لا توجد ترجمة نصية قابلة للسحب تلقائياً من هذا المشغل. ارفع ملف SRT أو VTT لترجمته.", 404, { code: "NO_SUBTITLES", manual: true });
+  const series = membership.series || {};
+  const episode = (series.episodes || []).find((ep) => ep.videoId === videoId) || {};
+  const providerId = series.providerId || episode.providerId || "";
+  // WIT وAnime4Up يوفران ترجمة عربية أصلية مدمجة في مشغل المصدر نفسه —
+  // لا حاجة لأي ترجمة ذكاء اصطناعي لها؛ المسار العربي يُفعَّل من المشغل.
+  if (providerId === "anime4up" || providerId === "witanime") {
+    return errorResponse("هذا المصدر يوفر ترجمة عربية مدمجة في مشغله — فعّل المسار العربي من المشغل. أو ارفع ملف SRT أو VTT لترجمته.", 404, { code: "NO_SUBTITLES", manual: true, providerArabic: true });
   }
-  let english;
+  // AnimeXin فقط: عربيته آلية ومعظم حلقاته Hardsub إنجليزي/إندونيسي،
+  // فنجلب ملف ترجمة إنجليزية بمطابقة الحلقة على يوتيوب (مصدر ترجمة فقط —
+  // ليس مصدر فيديو ولا مشغلاً) ثم نترجمه بالذكاء الاصطناعي إلى عربية.
+  if (providerId !== "animxin") {
+    return errorResponse("لا توجد ترجمة عربية محفوظة لهذه الحلقة بعد. ارفع ملف SRT أو VTT لترجمته.", 404, { code: "NO_SUBTITLES", manual: true });
+  }
+  let english = null;
   try {
-    english = await getEnglishSubtitles(videoId, env);
-  } catch (e) {
-    if (e instanceof NoSubtitlesError || (e && e.code === "NO_SUBTITLES")) {
-      return errorResponse(
-        "تعذّر العثور على ترجمة إنجليزية لهذه الحلقة. قد تكون الحلقة بدون ترجمة (Hardsub). يمكنك رفع ملف .srt أو لصق نص الترجمة ليترجمها السيرفر فوراً.",
-        404,
-        { code: "NO_SUBTITLES", manual: true }
-      );
+    const match = await findYouTubeVideoForEpisode(
+      series.title || "",
+      episode.title || "",
+      typeof episode.position === "number" ? episode.position : 0
+    );
+    if (!match || !Array.isArray(match.candidates) || match.candidates.length === 0) {
+      throw new NoSubtitlesError("لم نجد حلقة مطابقة لسحب ترجمتها.");
     }
-    console.error("[AniDoa] Subtitle fetch failed:", e && e.message);
-    return errorResponse("تعذّر سحب ترجمة الحلقة. حاول مرة أخرى.", 502);
+    let lastError = null;
+    for (const candidate of match.candidates.slice(0, 3)) {
+      try {
+        english = await getEnglishSubtitles(candidate.videoId, env);
+        break;
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    if (!english) throw lastError || new NoSubtitlesError("تعذّر سحب ترجمة الحلقة المطابقة.");
+  } catch (e) {
+    console.error("[AniDoa] AnimeXin subtitle match failed:", e && e.message);
+    return errorResponse(
+      "تعذّر العثور على ترجمة إنجليزية لهذه الحلقة. يمكنك رفع ملف .srt أو لصق نص الترجمة ليترجمها السيرفر فوراً.",
+      404,
+      { code: "NO_SUBTITLES", manual: true }
+    );
   }
   const limit = await checkRateLimit(env, request, videoId);
   if (!limit.allowed) return rateLimitResponse(limit);
@@ -858,8 +682,7 @@ async function handleWatch(env, url) {
       404
     );
   }
-  // المكتبة فقط: لا يُستدعى YouTube API أبداً من رابط مشاهدة، حتى لا يستهلك
-  // رابط عشوائي حصة YouTube اليومية. المسلسلات تُضاف من البحث في المصادر.
+  // المكتبة فقط: المسلسلات تُضاف من البحث في المصادر الثلاثة.
   const series = await kvGetJson(env, "playlist:" + playlistId);
   if (!series) {
     return htmlResponse(
@@ -906,7 +729,15 @@ async function handleWatch(env, url) {
       return htmlResponse(renderErrorPage("تعذر تشغيل الحلقة داخل AniDoa", (error && error.message ? error.message : "المشغل غير مدعوم.") + " لم نتمكن من إيجاد مشغل يسمح بالتضمين داخل الموقع لهذه الحلقة."), 502);
     }
   }
-  return htmlResponse(renderWatchPage(series, episode, episodes));
+  // مسلسلات يوتيوب القديمة (إن وُجدت في KV) غير مدعومة بعد الآن:
+  // التشغيل داخل AniDoa من المصادر الثلاثة فقط.
+  return htmlResponse(
+    renderErrorPage(
+      "هذا المسلسل غير مدعوم بعد الآن",
+      "هذا المسلسل أُضيف من يوتيوب، وتشغيل يوتيوب أُزيل من AniDoa. أعد إضافته من كتالوج المصادر (Anime4Up أو WIT أو AnimXin) لمشاهدته داخل الموقع."
+    ),
+    410
+  );
 }
 
 export default {
@@ -930,8 +761,6 @@ export default {
           providerCatalog: true,
           dailymotionPlayer: true,
           videaSync: !!(env && env.VIDEA_API_KEY),
-          youtubeLegacy: !!(env && env.YOUTUBE_API_KEY),
-          youtubeKeyless: true,
           gemini: !!(env && env.GEMINI_API_KEY),
           rateLimiter: !!(env && env.ANIDOA_RATE_LIMITER),
         };
@@ -1023,14 +852,6 @@ export default {
       if (path === "/api/series" && method === "GET") {
         const seriesList = await listSeriesIndex(env);
         return jsonResponse({ series: seriesList });
-      }
-
-      if (path === "/api/series" && method === "POST") {
-        return await handleAddSeries(request, env);
-      }
-
-      if (path === "/api/series/refresh" && method === "POST") {
-        return await handleRefreshSeries(request, env);
       }
 
       if (path === "/api/series" && method === "DELETE") {
