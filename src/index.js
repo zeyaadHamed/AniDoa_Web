@@ -39,10 +39,10 @@
 
 import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
-import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes } from "./catalog.js";
+import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
 import { translateSubtitles, getActiveModel } from "./translator.js";
-import { renderHome, renderExternalWatchPage, renderErrorPage, logoSVG } from "./ui.js";
+import { renderHome, renderExternalWatchPage, renderErrorPage, renderLibraryPage, renderSeriesPage, logoSVG } from "./ui.js";
 import {
   withSecurityHeaders,
   isValidVideoId,
@@ -668,6 +668,127 @@ async function handleHome(env) {
   return htmlResponse(renderHome(seriesList));
 }
 
+const BROWSE_TTL_MS = 60 * 60 * 1000;
+
+/**
+ * قوائم تصفح المكتبات: تُحفظ في KV ساعة كاملة حتى تفتح صفحات المكتبة
+ * فوراً، وتُحدَّث من المصدر عند انتهاء الصلاحية أو بطلب صريح.
+ */
+async function getBrowseData(env, providerId, forceRefresh) {
+  const key = "browse:" + providerId;
+  const cached = await kvGetJson(env, key);
+  if (!forceRefresh && cached && cached.fetchedAt && Array.isArray(cached.series)) {
+    const age = Date.now() - Date.parse(cached.fetchedAt);
+    if (Number.isFinite(age) && age < BROWSE_TTL_MS) return cached;
+  }
+  try {
+    const fresh = await fetchProviderBrowse(providerId);
+    try {
+      await kvPutJson(env, key, fresh);
+    } catch (e) {
+      console.error("[AniDoa] Browse cache save failed:", e && e.message);
+    }
+    return fresh;
+  } catch (error) {
+    if (cached && Array.isArray(cached.series)) return { ...cached, error: (error && error.message) || "فشل التحديث" };
+    throw error;
+  }
+}
+
+async function handleLibrary(kind, env) {
+  const providerIds = kind === "donghua" ? ["animxin"] : ["anime4up", "witanime"];
+  const results = await Promise.all(providerIds.map(async (id) => {
+    try {
+      return await getBrowseData(env, id, false);
+    } catch (error) {
+      const provider = getProvider(id);
+      return { providerId: id, providerName: (provider && provider.name) || id, series: [], error: (error && error.message) || "تعذر جلب القائمة." };
+    }
+  }));
+  return htmlResponse(renderLibraryPage(kind, results));
+}
+
+/**
+ * صفحة مسلسل: من المكتبة (playlist) أو مباشرة من المصدر (provider+url)
+ * أو من رابط حلقة (provider+episodeUrl — يُشتق رابط المسلسل منه).
+ * المسلسلات غير المضافة بعد تُعرض بمعرّفها المحسوب نفسه الذي يستخدمه
+ * الاستيراد، فتعمل أزرار الحلقات بعد الاستيراد دون تغيير الروابط.
+ */
+async function handleSeries(env, url) {
+  const playlistId = url.searchParams.get("playlist") || "";
+  const providerId = url.searchParams.get("provider") || "";
+  const sourceUrl = url.searchParams.get("url") || "";
+  const episodeUrl = url.searchParams.get("episodeUrl") || "";
+  if (playlistId) {
+    if (!isValidPlaylistId(playlistId)) {
+      return htmlResponse(renderErrorPage("المسلسل غير موجود", "رابط المسلسل غير صالح."), 404);
+    }
+    const series = await kvGetJson(env, "playlist:" + playlistId);
+    if (!series) {
+      return htmlResponse(
+        renderErrorPage("المسلسل غير موجود في مكتبة AniDoa", "هذا المسلسل غير مضاف إلى المكتبة بعد. ابحث عنه في المصادر وأضفه."),
+        404
+      );
+    }
+    const episodes = sanitizeStoredEpisodes(series.episodes);
+    if (episodes.length === 0) {
+      return htmlResponse(renderErrorPage("المسلسل بلا حلقات صالحة", "قائمة الحلقات المحفوظة لا تحوي أي حلقة قابلة للتشغيل. أعد إضافة المسلسل من كتالوج المصادر."), 404);
+    }
+    return htmlResponse(renderSeriesPage(series, episodes, { inLibrary: true }));
+  }
+  if (!providerId) {
+    return htmlResponse(renderErrorPage("لم يتم تحديد المسلسل", "ارجع إلى الرئيسية واختر مسلسلاً."), 400);
+  }
+  try {
+    let found = null;
+    if (sourceUrl) {
+      found = await fetchProviderSeries(providerId, sourceUrl);
+    } else if (episodeUrl) {
+      const candidates = deriveSeriesUrlCandidates(providerId, episodeUrl);
+      found = await fetchProviderSeriesFromCandidates(providerId, candidates);
+    } else {
+      return htmlResponse(renderErrorPage("لم يتم تحديد المسلسل", "ارجع إلى الرئيسية واختر مسلسلاً."), 400);
+    }
+    if (!found.episodes.length) {
+      return htmlResponse(renderErrorPage("تعذر قراءة حلقات المسلسل", "لم نجد حلقات قابلة للعرض في صفحة المصدر."), 502);
+    }
+    const computedPlaylistId = await stableSourceId("SRC_", providerId + ":" + found.sourceUrl);
+    const existing = await kvGetJson(env, "playlist:" + computedPlaylistId);
+    if (existing) {
+      const episodes = sanitizeStoredEpisodes(existing.episodes);
+      if (episodes.length) return htmlResponse(renderSeriesPage(existing, episodes, { inLibrary: true }));
+    }
+    const episodes = await Promise.all(found.episodes.map(async (episode) => ({
+      videoId: await stableSourceId("DM_", providerId + ":" + episode.url),
+      title: episode.title,
+      thumbnail: "",
+      position: episode.position,
+      episodeNumber: typeof episode.episodeNumber === "number" ? episode.episodeNumber : null,
+      publishedAt: "",
+      providerId,
+      sourceUrl: episode.url,
+      sourceType: "provider",
+    })));
+    const series = {
+      playlistId: computedPlaylistId,
+      providerId,
+      sourceType: "provider",
+      sourceUrl: found.sourceUrl,
+      title: found.title,
+      thumbnail: found.thumbnail,
+      episodes,
+      fetchedAt: new Date().toISOString(),
+      truncated: found.episodeCount >= 500,
+      totalFetched: episodes.length,
+      totalAvailable: found.episodeCount,
+    };
+    return htmlResponse(renderSeriesPage(series, episodes, { inLibrary: false }));
+  } catch (error) {
+    console.error("[AniDoa] Series page failed:", error && error.message);
+    return htmlResponse(renderErrorPage("تعذر فتح صفحة المسلسل", (error && error.message) || "تعذر جلب بيانات المسلسل من المصدر."), 502);
+  }
+}
+
 async function handleWatch(env, url) {
   let playlistId = url.searchParams.get("playlist") || "";
   let videoId = url.searchParams.get("episode") || "";
@@ -825,11 +946,31 @@ export default {
 
       if (path === "/api/relations" && method === "GET") {
         const playlistId = url.searchParams.get("playlist") || "";
+        const title = url.searchParams.get("title") || "";
+        // صفحات المسلسلات غير المضافة بعد تجلب علاقاتها بالعنوان مباشرة.
+        if (title.trim().length >= 2) {
+          const relations = await fetchSeriesRelations(title.trim().slice(0, 200));
+          return jsonResponse(relations);
+        }
         if (!isValidPlaylistId(playlistId)) {
           return errorResponse("معرّف المسلسل غير صالح.", 400, { code: "INVALID_INPUT" });
         }
         const relations = await getSeriesRelations(env, playlistId);
         return jsonResponse(relations);
+      }
+
+      if (path === "/api/catalog/browse" && method === "GET") {
+        const provider = url.searchParams.get("provider") || "";
+        const force = url.searchParams.get("refresh") === "1";
+        if (!getProvider(provider)) {
+          return errorResponse("مصدر التصفح غير معروف.", 400);
+        }
+        try {
+          const data = await getBrowseData(env, provider, force);
+          return jsonResponse(data);
+        } catch (error) {
+          return errorResponse((error && error.message) || "تعذر جلب قائمة المصدر.", 502);
+        }
       }
 
       if (path === "/api/catalog/import" && method === "POST") {
@@ -882,6 +1023,18 @@ export default {
 
       if (path === "/" && method === "GET") {
         return await handleHome(env);
+      }
+
+      if (path === "/library/donghua" && method === "GET") {
+        return await handleLibrary("donghua", env);
+      }
+
+      if (path === "/library/anime" && method === "GET") {
+        return await handleLibrary("anime", env);
+      }
+
+      if (path === "/series" && method === "GET") {
+        return await handleSeries(env, url);
       }
 
       if ((path === "/watch" || path.startsWith("/watch/")) && method === "GET") {

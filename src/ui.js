@@ -158,14 +158,8 @@ header.site{background:rgba(8,10,17,.91);border-bottom-color:rgba(16,185,129,.22
 .searchbar{margin-top:22px}
 .searchbar input{background:rgba(21,28,44,.9);border-color:rgba(255,255,255,.09)}
 .searchbar input:focus,.field input:focus,.field textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(16,185,129,.12)}
-.catalog-episodes{margin-top:14px}.catalog-episodes h3{font-size:17px}.catalog-episode-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}.catalog-episode-list a{display:grid;gap:3px;padding:10px 12px;background:#0F172A;border:1px solid var(--border);border-radius:10px}.catalog-episode-list a:hover{border-color:var(--primary)}.catalog-episode-list small{color:var(--muted);font-size:12px}.catalog-result{display:flex}
 .catalog-actions{display:flex;gap:6px;flex-wrap:wrap}.catalog-actions .btn{flex:1}
 .catalog-results{display:grid;gap:8px;margin-top:12px}.catalog-result{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:#0F172A}.catalog-result:hover{border-color:var(--primary)}.catalog-result b{display:block}.catalog-result small{display:block;color:var(--muted);font-size:12px}.catalog-result>span:last-child{white-space:nowrap;color:var(--secondary);font-size:13px;font-weight:700}#catalogProvider{max-width:180px;background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:12px;padding:10px}
-.source-strip{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:0 0 23px;padding:12px 14px;border:1px solid var(--border);border-radius:14px;background:rgba(21,28,44,.56)}
-.source-strip-label{font-size:12px;color:var(--muted);font-weight:800;margin-inline-end:4px}
-.source-chip{display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:8px;background:rgba(16,185,129,.10);border:1px solid rgba(16,185,129,.28);font-size:12px;font-weight:800;color:#F1C2CB}
-.source-chip small{font-size:10px;color:var(--secondary);font-weight:700}
-.source-chip.active{background:rgba(16,185,129,.09);border-color:rgba(16,185,129,.28);color:#A7E8D0}
 .panel{border-color:rgba(16,185,129,.22);background:linear-gradient(145deg,rgba(21,28,44,.98),rgba(17,22,34,.98));box-shadow:0 15px 35px rgba(0,0,0,.12)}
 .panel h2{font-size:21px}
 .card{border-color:rgba(255,255,255,.08);background:linear-gradient(155deg,#182033,#111827)}
@@ -183,7 +177,7 @@ header.site{background:rgba(8,10,17,.91);border-bottom-color:rgba(16,185,129,.22
 .chip.active{box-shadow:0 0 18px rgba(16,185,129,.22)}
 footer{border-color:rgba(16,185,129,.20)}
 @media(max-width:720px){.home-hero{grid-template-columns:1fr;padding:27px 22px;min-height:0}.hero-seal{width:130px;height:130px;margin-top:12px}.hero-seal span{font-size:60px}.hero-seal small{font-size:7px}.hero-title{font-size:36px}.hero-metrics{justify-content:center;gap:22px}.hero-copy{text-align:center}.hero-kicker{justify-content:center}.hero-subtitle{margin-inline:auto}.nav{gap:5px}.nav a{padding:7px 10px;font-size:12px}}
-@media(max-width:420px){.home-hero{padding:23px 16px}.hero-title{font-size:31px}.hero-metrics{gap:16px}.source-strip{gap:6px}.source-chip{font-size:11px;padding:5px 7px}}
+@media(max-width:420px){.home-hero{padding:23px 16px}.hero-title{font-size:31px}.hero-metrics{gap:16px}}
 .series-hero{display:grid;grid-template-columns:112px minmax(0,1fr);gap:16px;align-items:start;margin-top:18px}
 .series-poster{width:112px;aspect-ratio:2/3;object-fit:cover;border-radius:14px;border:1px solid var(--border);background:#0F172A}
 .series-poster-fallback{width:112px;aspect-ratio:2/3;border-radius:14px;border:1px solid var(--border);background:#0F172A;display:flex;align-items:center;justify-content:center;font-size:34px}
@@ -213,9 +207,32 @@ footer{border-color:rgba(16,185,129,.20)}
 .player-note{color:var(--muted);font-size:13px;margin-top:8px}
 .sync-status{font-size:13px;color:var(--muted);margin-top:8px}
 @media(max-width:560px){.series-hero{grid-template-columns:88px minmax(0,1fr);gap:12px}.series-poster,.series-poster-fallback{width:88px}.series-hero h1{font-size:19px}}
+.header-search{display:flex;align-items:center}
+.header-search input{background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:999px;padding:8px 14px;font-size:13px;width:170px;outline:none}
+.header-search input:focus{border-color:var(--primary)}
+@media(max-width:760px){.header-search{display:none}}
+.nav a.active{background:rgba(16,185,129,.18);border-color:var(--primary)}
+.lib-hero{margin:24px 0 8px}
+.lib-hero h1{margin:0 0 6px}
+.filter-bar{display:flex;gap:10px;margin:16px 0;flex-wrap:wrap}
+.filter-bar input{flex:1;min-width:200px;background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:12px;padding:12px 14px;font-size:15px;outline:none}
+.filter-bar input:focus{border-color:var(--primary)}
+.provider-note{font-size:13px;color:var(--muted);margin:0 0 14px}
+.series-page-actions{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+.series-page-actions .btn{flex:0 0 auto}
+.trend-strip{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+@media(min-width:700px){.trend-strip{grid-template-columns:repeat(4,1fr)}}
+.trend-card{display:flex;gap:10px;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:10px;align-items:center}
+.trend-card:hover{border-color:var(--primary)}
+.trend-card img{width:64px;aspect-ratio:2/3;object-fit:cover;border-radius:8px;flex-shrink:0;background:#0F172A}
+.trend-card .trend-title{font-weight:800;font-size:13.5px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.trend-card .trend-meta{color:var(--muted);font-size:12px;margin-top:2px}
 `;
 
-function layout(title, bodyHtml, extraScript) {
+function layout(title, bodyHtml, extraScript, activeNav) {
+  const nav = activeNav || "";
+  const navLink = (href, label, key) =>
+    '<a href="' + href + '"' + (nav === key ? ' class="active"' : "") + ">" + label + "</a>";
   return (
     "<!DOCTYPE html>\n" +
     '<html lang="ar" dir="rtl">\n' +
@@ -233,7 +250,8 @@ function layout(title, bodyHtml, extraScript) {
     "<body>\n" +
     '<header class="site"><div class="header-inner">' +
     '<a class="brand" href="/">' + logoSVG(42) + '<span class="logo-text">Ani<em>Doa</em><small>دونغهوا بترجمة عربية ذكية</small></span></a>' +
-    '<nav class="nav"><a href="/">الرئيسية</a></nav>' +
+    '<nav class="nav">' + navLink("/", "الرئيسية", "home") + navLink("/library/donghua", "مكتبة الدونغهوا", "donghua") + navLink("/library/anime", "مكتبة الأنمي", "anime") + navLink("/#latest-panel", "أحدث الحلقات", "latest") + "</nav>" +
+    '<form class="header-search" action="/" method="get"><input name="q" type="search" placeholder="ابحث عن مسلسل..." aria-label="بحث في المصادر"></form>' +
     "</div></header>\n" +
     '<main class="container">' + bodyHtml + "</main>\n" +
     "<footer>صُنع بحب لمحبي الدونغهوا — AniDoa &copy; " + new Date().getFullYear() + " — الترجمة تتم بالذكاء الاصطناعي وقد تحتوي على أخطاء بسيطة.</footer>\n" +
@@ -258,9 +276,9 @@ export function renderHome(seriesList) {
         : '<div class="thumb" style="aspect-ratio:16/9;background:#1B2438;display:flex;align-items:center;justify-content:center;font-size:32px">🎬</div>';
       return (
         '<article class="card" data-title="' + escapeHtml((s.title || "").toLowerCase()) + '" data-playlist="' + escapeHtml(s.playlistId) + '">' +
-        '<a href="/watch?playlist=' + encodeURIComponent(s.playlistId) + '">' + thumb + "</a>" +
+        '<a href="/series?playlist=' + encodeURIComponent(s.playlistId) + '">' + thumb + "</a>" +
         '<div class="card-body">' +
-        '<div class="card-title">' + escapeHtml(s.title || "مسلسل بدون عنوان") + "</div>" +
+        '<div class="card-title"><a href="/series?playlist=' + encodeURIComponent(s.playlistId) + '">' + escapeHtml(s.title || "مسلسل بدون عنوان") + "</a></div>" +
         '<div class="card-meta"><span>📺 ' + (s.episodeCount || 0) + " حلقة</span>" +
         (s.truncated ? '<span class="badge">أول 500 حلقة</span>' : "") +
         '<span class="continue-badge" data-continue-for="' + escapeHtml(s.playlistId) + '"></span></div>' +
@@ -281,8 +299,8 @@ export function renderHome(seriesList) {
     '<div class="section-kicker">YOUR LIBRARY</div><h1 id="library">مكتبة العوالم</h1>' +
     '<p class="subtitle">ابحث في مسلسلاتك المحفوظة وتابع المشاهدة من حيث توقفت.</p>' +
     '<div class="searchbar"><input id="searchInput" type="search" placeholder="ابحث عن مسلسل..." aria-label="بحث"></div>' +
-    '<div class="source-strip"><span class="source-strip-label">حالة نطاقات المصادر</span><span class="source-chip" id="provider-anime4up">Anime4Up <small>لم يُفحص بعد</small></span><span class="source-chip" id="provider-witanime">WIT <small>لم يُفحص بعد</small></span><span class="source-chip" id="provider-animxin">AnimXin <small>لم يُفحص بعد</small></span></div>' +
-    '<section class="panel" id="catalog-panel"><h2>اكتشف الدونغهوا من المصادر</h2><p class="subtitle">ابحث في المصادر الثلاثة معاً أو اختر مصدراً واحداً، ثم أضف المسلسل إلى مكتبتك لمشاهدة حلقاته داخل AniDoa.</p><form id="catalogSearch" class="searchbar"><select id="catalogProvider" aria-label="المصدر"><option value="all">كل المصادر</option><option value="animxin">AnimXin / AnimeXin</option><option value="anime4up">Anime4Up</option><option value="witanime">WIT</option></select><input id="catalogQuery" type="search" minlength="2" placeholder="اسم الدونغهوا..." required><button class="btn" id="catalogBtn" type="submit">بحث</button></form><div id="catalogAlert" class="alert"></div><div id="catalogResults" class="catalog-results"></div><div id="catalogEpisodes" class="catalog-episodes"></div></section>' +
+    '<section class="panel" id="trending-panel"><h2>رائج الآن من AnimXin</h2><p class="subtitle">أشهر الدونغهوا في المصدر — اضغط أي عنوان لفتح صفحته.</p><div id="trendingGrid" class="trend-strip"><div class="alert show info">جارٍ تحميل القائمة...</div></div></section>' +
+    '<section class="panel" id="catalog-panel"><h2>اكتشف الدونغهوا من المصادر</h2><p class="subtitle">ابحث في المصادر الثلاثة معاً أو اختر مصدراً واحداً، ثم أضف المسلسل إلى مكتبتك لمشاهدة حلقاته داخل AniDoa.</p><form id="catalogSearch" class="searchbar"><select id="catalogProvider" aria-label="المصدر"><option value="all">كل المصادر</option><option value="animxin">AnimXin / AnimeXin</option><option value="anime4up">Anime4Up</option><option value="witanime">WIT</option></select><input id="catalogQuery" type="search" minlength="2" placeholder="اسم الدونغهوا..." required><button class="btn" id="catalogBtn" type="submit">بحث</button></form><div id="catalogAlert" class="alert"></div><div id="catalogResults" class="catalog-results"></div></section>' +
     '<section class="panel" id="latest-panel"><h2>آخر الحلقات من المصادر</h2><p class="subtitle">تُحدّث القائمة تلقائياً كل ساعة عندما يسمح المصدر بالوصول، أو حدّثها الآن من الزر.</p><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><button class="btn small" id="refreshLatestBtn" type="button">تحديث الآن</button><span class="sync-status" id="syncStatus"></span></div><div id="latestEpisodes" class="catalog-results"><div class="alert show info">في انتظار أول تحديث مجدول.</div></div></section>' +
     '<div id="resumeBar" class="resume-bar"></div>' +
     (list.length === 0
@@ -294,9 +312,18 @@ export function renderHome(seriesList) {
   const script =
     "<script>\n" +
     "var SERIES_INDEX = " + safeJsonForHtml(list) + ";\n" +
-    "fetch('/api/providers').then(function(r){return r.json()}).then(function(data){(data.providers||[]).forEach(function(p){var el=document.getElementById('provider-'+p.id);if(!el)return;var online=(p.mirrors||[]).filter(function(m){return m.status==='online'}).length;var total=(p.mirrors||[]).length;var small=el.querySelector('small');if(small)small.textContent=online+'/'+total+' نطاقات تستجيب من السيرفر';el.classList.toggle('active',online>0)})}).catch(function(){});" +
-    "function catalogEscape(value) {\n  return String(value || \"\").replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\").replace(/\"/g, \"&quot;\").replace(/'/g, \"&#39;\");\n}\ndocument.getElementById(\"catalogSearch\").addEventListener(\"submit\", async function (e) {\n  e.preventDefault();\n  var selectedProvider = document.getElementById(\"catalogProvider\").value;\n  var providers = selectedProvider === \"all\" ? [\"anime4up\", \"witanime\", \"animxin\"] : [selectedProvider];\n  var query = document.getElementById(\"catalogQuery\").value.trim();\n  var btn = document.getElementById(\"catalogBtn\");\n  var alert = document.getElementById(\"catalogAlert\");\n  var results = document.getElementById(\"catalogResults\");\n  var episodesPanel = document.getElementById(\"catalogEpisodes\");\n  btn.disabled = true;\n  btn.textContent = \"جارٍ البحث...\";\n  alert.className = \"alert show info\";\n  alert.textContent = \"جارٍ البحث في المصادر المختارة...\";\n  results.innerHTML = \"\";\n  episodesPanel.innerHTML = \"\";\n  try {\n    var batches = await Promise.all(providers.map(async function (providerId) {\n      try {\n        var response = await fetch(\"/api/catalog/search?provider=\" + encodeURIComponent(providerId) + \"&q=\" + encodeURIComponent(query));\n        var data = await response.json();\n        if (!response.ok) throw new Error(data.error || \"تعذر البحث\");\n        return { data: data, error: null, providerId: providerId };\n      } catch (error) {\n        return { data: null, error: error.message || \"فشل البحث\", providerId: providerId };\n      }\n    }));\n    var found = [];\n    var errors = [];\n    batches.forEach(function (batch) {\n      if (batch.data && Array.isArray(batch.data.results)) {\n        batch.data.results.forEach(function (item) {\n          found.push({ item: item, providerName: batch.data.providerName, searchedMirror: batch.data.searchedMirror });\n        });\n        if (!batch.data.results.length) errors.push(batch.data.providerName + \": لا توجد نتائج\");\n      } else if (batch.error) {\n        errors.push(batch.providerId + \": \" + batch.error);\n      }\n    });\n    if (!found.length) {\n      alert.className = \"alert show info\";\n      alert.textContent = \"لم تظهر نتائج في المصادر المتاحة. \" + errors.join(\" — \");\n      return;\n    }\n    alert.className = \"alert show success\";\n    alert.textContent = \"تم العثور على \" + found.length + \" نتيجة من \" + batches.filter(function (b) { return b.data && b.data.results && b.data.results.length; }).length + \" مصدر.\";\n    if (errors.length) alert.textContent += \" تعذّر البحث في بعض المصادر: \" + errors.join(\" — \");\n    results.innerHTML = found.map(function (entry) {\n      var item = entry.item;\n      var action = item.kind === \"series\"\n        ? '<span class=\"catalog-actions\"><button class=\"btn small ghost catalog-open-series\" type=\"button\" data-provider=\"' + catalogEscape(item.providerId) + '\" data-url=\"' + catalogEscape(item.url) + '\">عرض الحلقات</button><button class=\"btn small catalog-import-series\" type=\"button\" data-provider=\"' + catalogEscape(item.providerId) + '\" data-url=\"' + catalogEscape(item.url) + '\">إضافة للمكتبة</button></span>'\n        : '<span class=\"subtitle\">حلقة من المصدر — أضف صفحة المسلسل للمكتبة لمشاهدتها داخل AniDoa</span>';\n      return '<div class=\"catalog-result\"><span><b>' + catalogEscape(item.title) + '</b><small>' +\n        (item.kind === \"episode\" ? \"حلقة\" : \"صفحة مسلسل\") + \" · \" + catalogEscape(entry.providerName) +\n        '</small></span>' + action + '</div>';\n    }).join(\"\");\n  } catch (err) {\n    alert.className = \"alert show error\";\n    alert.textContent = err.message || \"فشل البحث.\";\n  } finally {\n    btn.disabled = false;\n    btn.textContent = \"بحث\";\n  }\n});\ndocument.getElementById(\"catalogResults\").addEventListener(\"click\", async function (e) {\n  var importButton = e.target.closest(\".catalog-import-series\");\n  if (importButton) {\n    importButton.disabled = true;\n    importButton.textContent = \"جارٍ الاستيراد...\";\n    try {\n      var imported = await fetch(\"/api/catalog/import\", {\n        method: \"POST\",\n        headers: { \"Content-Type\": \"application/json\" },\n        body: JSON.stringify({ providerId: importButton.dataset.provider, url: importButton.dataset.url })\n      });\n      var importData = await imported.json();\n      if (!imported.ok) throw new Error(importData.error || \"تعذر استيراد المسلسل.\");\n      document.getElementById(\"catalogAlert\").className = \"alert show success\";\n      document.getElementById(\"catalogAlert\").textContent = \"تمت إضافة \" + importData.series.title + \" إلى المكتبة.\";\n      setTimeout(function () { window.location.reload(); }, 900);\n    } catch (error) {\n      document.getElementById(\"catalogAlert\").className = \"alert show error\";\n      document.getElementById(\"catalogAlert\").textContent = error.message || \"فشل الاستيراد.\";\n      importButton.disabled = false;\n      importButton.textContent = \"إضافة للمكتبة\";\n    }\n    return;\n  }\n  var button = e.target.closest(\".catalog-open-series\");\n  if (!button) return;\n  var panel = document.getElementById(\"catalogEpisodes\");\n  panel.innerHTML = '<div class=\"alert show info\">جارٍ جلب قائمة الحلقات...</div>';\n  button.disabled = true;\n  try {\n    var url = \"/api/catalog/series?provider=\" + encodeURIComponent(button.dataset.provider) + \"&url=\" + encodeURIComponent(button.dataset.url);\n    var response = await fetch(url);\n    var data = await response.json();\n    if (!response.ok) throw new Error(data.error || \"تعذر جلب الحلقات.\");\n    if (!data.episodes || !data.episodes.length) {\n      panel.innerHTML = '<div class=\"alert show info\">لم يتمكن AniDoa من قراءة قائمة الحلقات من هذه الصفحة.</div>';\n      return;\n    }\n    panel.innerHTML = '<h3>' + catalogEscape(data.title) + ' · ' + data.episodeCount + ' حلقة</h3>' +\n      '<p class=\"subtitle\">أضف المسلسل إلى مكتبتك من زر «إضافة للمكتبة» أعلاه، ثم شاهد الحلقات من مشغلات AniDoa المتاحة.</p>' +\n      '<div class=\"catalog-episode-list\">' + data.episodes.map(function (episode, index) {\n        return '<div class=\"catalog-result\"><span><b>الحلقة ' + (index + 1) + '</b><small>' + catalogEscape(episode.title) + '</small></span><span class=\"subtitle\">ضمن مكتبة المصدر</span></div>';\n      }).join(\"\") + '</div>';\n  } catch (err) {\n    panel.innerHTML = '<div class=\"alert show error\">' + catalogEscape(err.message || \"فشل جلب الحلقات.\") + '</div>';\n  } finally {\n    button.disabled = false;\n  }\n});\n" +
-    "fetch(\"/api/catalog/latest\").then(function (r) { return r.json(); }).then(function (data) {\n  var box = document.getElementById(\"latestEpisodes\");\n  var syncEl = document.getElementById('syncStatus');\n  if (syncEl) {\n    if (data.sync && data.sync.ranAt) {\n      var syncDate = new Date(data.sync.ranAt);\n      var errs = [];\n      (data.sync.catalog || []).forEach(function (c) { if (c.error) errs.push(c.providerId + ': ' + c.error); });\n      syncEl.textContent = 'آخر تحديث: ' + syncDate.toLocaleString('ar-EG') + (errs.length ? ' — أخطاء: ' + errs.join('؛ ') : ' — كل المصادر بخير');\n    } else { syncEl.textContent = 'لم يحدث تحديث مجدول بعد — جرّب زر «تحديث الآن».'; }\n  }\n  var items = [];\n  (data.providers || []).forEach(function (provider) {\n    (provider.episodes || []).forEach(function (episode) {\n      items.push({ providerName: provider.providerName, title: episode.title, url: episode.url });\n    });\n  });\n  if (!items.length) {\n    box.innerHTML = '<div class=\"alert show info\">لم تصل بيانات حلقات بعد. سيتم المحاولة في التحديث الدوري القادم.</div>';\n    return;\n  }\n  box.innerHTML = items.slice(0, 60).map(function (item) {\n    return '<div class=\"catalog-result\"><span><b>' +\n      catalogEscape(item.title) + '</b><small>' + catalogEscape(item.providerName) + '</small></span><span class=\"subtitle\">اكتشاف فقط — أضف المسلسل للمكتبة لمشاهدته داخل AniDoa</span></div>';  }).join(\"\");\n}).catch(function () {});\n" +
+    "function catalogEscape(value) {\n  return String(value || \"\").replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\").replace(/\"/g, \"&quot;\").replace(/'/g, \"&#39;\");\n}\ndocument.getElementById(\"catalogSearch\").addEventListener(\"submit\", async function (e) {\n  e.preventDefault();\n  var selectedProvider = document.getElementById(\"catalogProvider\").value;\n  var providers = selectedProvider === \"all\" ? [\"anime4up\", \"witanime\", \"animxin\"] : [selectedProvider];\n  var query = document.getElementById(\"catalogQuery\").value.trim();\n  var btn = document.getElementById(\"catalogBtn\");\n  var alert = document.getElementById(\"catalogAlert\");\n  var results = document.getElementById(\"catalogResults\");\n  btn.disabled = true;\n  btn.textContent = \"جارٍ البحث...\";\n  alert.className = \"alert show info\";\n  alert.textContent = \"جارٍ البحث في المصادر المختارة...\";\n  results.innerHTML = \"\";\n  try {\n    var batches = await Promise.all(providers.map(async function (providerId) {\n      try {\n        var response = await fetch(\"/api/catalog/search?provider=\" + encodeURIComponent(providerId) + \"&q=\" + encodeURIComponent(query));\n        var data = await response.json();\n        if (!response.ok) throw new Error(data.error || \"تعذر البحث\");\n        return { data: data, error: null, providerId: providerId };\n      } catch (error) {\n        return { data: null, error: error.message || \"فشل البحث\", providerId: providerId };\n      }\n    }));\n    var found = [];\n    var errors = [];\n    batches.forEach(function (batch) {\n      if (batch.data && Array.isArray(batch.data.results)) {\n        batch.data.results.forEach(function (item) {\n          found.push({ item: item, providerName: batch.data.providerName, searchedMirror: batch.data.searchedMirror });\n        });\n        if (!batch.data.results.length) errors.push(batch.data.providerName + \": لا توجد نتائج\");\n      } else if (batch.error) {\n        errors.push(batch.providerId + \": \" + batch.error);\n      }\n    });\n    if (!found.length) {\n      alert.className = \"alert show info\";\n      alert.textContent = \"لم تظهر نتائج في المصادر المتاحة. \" + errors.join(\" — \");\n      return;\n    }\n    alert.className = \"alert show success\";\n    alert.textContent = \"تم العثور على \" + found.length + \" نتيجة من \" + batches.filter(function (b) { return b.data && b.data.results && b.data.results.length; }).length + \" مصدر.\";\n    if (errors.length) alert.textContent += \" تعذّر البحث في بعض المصادر: \" + errors.join(\" — \");\n    results.innerHTML = found.map(function (entry) {\n      var item = entry.item;\n      var action = item.kind === \"series\"\n        ? '<span class=\"catalog-actions\"><a class=\"btn small ghost\" href=\"/series?provider=' + encodeURIComponent(item.providerId) + '&url=' + encodeURIComponent(item.url) + '\">عرض المسلسل</a><button class=\"btn small catalog-import-series\" type=\"button\" data-provider=\"' + catalogEscape(item.providerId) + '\" data-url=\"' + catalogEscape(item.url) + '\">إضافة للمكتبة</button></span>'\n        : '<span class=\"subtitle\">حلقة من المصدر — أضف صفحة المسلسل للمكتبة لمشاهدتها داخل AniDoa</span>';\n      return '<div class=\"catalog-result\"><span><b>' + catalogEscape(item.title) + '</b><small>' +\n        (item.kind === \"episode\" ? \"حلقة\" : \"صفحة مسلسل\") + \" · \" + catalogEscape(entry.providerName) +\n        '</small></span>' + action + '</div>';\n    }).join(\"\");\n  } catch (err) {\n    alert.className = \"alert show error\";\n    alert.textContent = err.message || \"فشل البحث.\";\n  } finally {\n    btn.disabled = false;\n    btn.textContent = \"بحث\";\n  }\n});\ndocument.getElementById(\"catalogResults\").addEventListener(\"click\", async function (e) {\n  var importButton = e.target.closest(\".catalog-import-series\");\n  if (importButton) {\n    importButton.disabled = true;\n    importButton.textContent = \"جارٍ الاستيراد...\";\n    try {\n      var imported = await fetch(\"/api/catalog/import\", {\n        method: \"POST\",\n        headers: { \"Content-Type\": \"application/json\" },\n        body: JSON.stringify({ providerId: importButton.dataset.provider, url: importButton.dataset.url })\n      });\n      var importData = await imported.json();\n      if (!imported.ok) throw new Error(importData.error || \"تعذر استيراد المسلسل.\");\n      document.getElementById(\"catalogAlert\").className = \"alert show success\";\n      document.getElementById(\"catalogAlert\").textContent = \"تمت إضافة \" + importData.series.title + \" إلى المكتبة.\";\n      setTimeout(function () { window.location.reload(); }, 900);\n    } catch (error) {\n      document.getElementById(\"catalogAlert\").className = \"alert show error\";\n      document.getElementById(\"catalogAlert\").textContent = error.message || \"فشل الاستيراد.\";\n      importButton.disabled = false;\n      importButton.textContent = \"إضافة للمكتبة\";\n    }\n    return;\n  }\n});\n" +
+    "fetch(\"/api/catalog/latest\").then(function (r) { return r.json(); }).then(function (data) {\n  var box = document.getElementById(\"latestEpisodes\");\n  var syncEl = document.getElementById('syncStatus');\n  if (syncEl) {\n    if (data.sync && data.sync.ranAt) {\n      var syncDate = new Date(data.sync.ranAt);\n      var errs = [];\n      (data.sync.catalog || []).forEach(function (c) { if (c.error) errs.push(c.providerId + ': ' + c.error); });\n      syncEl.textContent = 'آخر تحديث: ' + syncDate.toLocaleString('ar-EG') + (errs.length ? ' — أخطاء: ' + errs.join('؛ ') : ' — كل المصادر بخير');\n    } else { syncEl.textContent = 'لم يحدث تحديث مجدول بعد — جرّب زر «تحديث الآن».'; }\n  }\n  var items = [];\n  (data.providers || []).forEach(function (provider) {\n    (provider.episodes || []).forEach(function (episode) {\n      items.push({ providerId: provider.providerId, providerName: provider.providerName, title: episode.title, url: episode.url });\n    });\n  });\n  if (!items.length) {\n    var autoTried = null;\n    try { autoTried = sessionStorage.getItem('anidoa_auto_refresh'); } catch (e) {}\n    if (!autoTried && !(data.sync && data.sync.ranAt)) {\n      try { sessionStorage.setItem('anidoa_auto_refresh', '1'); } catch (e) {}\n      box.innerHTML = '<div class=\"alert show info\">القائمة فارغة — جارٍ جلب أحدث الحلقات من المصادر الآن...</div>';\n      fetch('/api/catalog/refresh-latest', { method: 'POST' }).then(function () { window.location.reload(); }).catch(function () { box.innerHTML = '<div class=\"alert show info\">لم تصل بيانات حلقات بعد. جرّب زر «تحديث الآن».</div>'; });\n      return;\n    }\n    box.innerHTML = '<div class=\"alert show info\">لم تصل بيانات حلقات بعد. سيتم المحاولة في التحديث الدوري القادم.</div>';\n    return;\n  }\n  box.innerHTML = items.slice(0, 60).map(function (item) {\n    return '<a class=\"catalog-result\" href=\"/series?provider=' + encodeURIComponent(item.providerId) + '&episodeUrl=' + encodeURIComponent(item.url) + '\"><span><b>' +\n      catalogEscape(item.title) + '</b><small>' + catalogEscape(item.providerName) + '</small></span><span class=\"subtitle\">اضغط لفتح صفحة المسلسل</span></a>';  }).join(\"\");\n}).catch(function () {});\n" +
+    "fetch('/api/catalog/browse?provider=animxin').then(function (r) { return r.json(); }).then(function (data) {\n" +
+    "  var grid = document.getElementById('trendingGrid');\n" +
+    "  if (!grid) return;\n" +
+    "  var list = (data && data.series) || [];\n" +
+    "  if (!list.length) { grid.innerHTML = '<div class=\"alert show info\">تعذّر تحميل القائمة الرائجة الآن.</div>'; return; }\n" +
+    "  grid.innerHTML = list.slice(0, 8).map(function (item) {\n" +
+    "    var thumb = item.thumbnail ? '<img src=\"' + catalogEscape(item.thumbnail) + '\" alt=\"\" loading=\"lazy\">' : '<div style=\"width:64px;aspect-ratio:2/3;border-radius:8px;background:#0F172A;display:flex;align-items:center;justify-content:center;font-size:24px;flex-shrink:0\">🎬</div>';\n" +
+    "    return '<a class=\"trend-card\" href=\"/series?provider=animxin&url=' + encodeURIComponent(item.url) + '\">' + thumb + '<span><span class=\"trend-title\">' + catalogEscape(item.title) + '</span><span class=\"trend-meta\">AnimXin</span></span></a>';\n" +
+    "  }).join('');\n" +
+    "}).catch(function () { var grid = document.getElementById('trendingGrid'); if (grid) grid.innerHTML = '<div class=\"alert show info\">تعذّر تحميل القائمة الرائجة الآن.</div>'; });\n" +
     "document.getElementById('refreshLatestBtn').addEventListener('click', async function () {\n" +
     "  var btn = this; btn.disabled = true; btn.textContent = 'جارٍ التحديث...';\n" +
     "  var syncEl = document.getElementById('syncStatus');\n" +
@@ -377,7 +404,7 @@ export function renderHome(seriesList) {
     "refreshContinueBadges();\n" +
     "</script>";
 
-  return layout("الرئيسية", body, script);
+  return layout("الرئيسية", body, script, "home");
 }
 
 function seriesHeroHtml(series, episode, episodes, currentIndex) {
@@ -432,7 +459,7 @@ function relationsLoaderScript() {
     "  section.style.display='';\n" +
     "}\n" +
     "function loadRelations(){\n" +
-    "  fetch('/api/relations?playlist='+encodeURIComponent(PLAYLIST_ID)).then(function(r){return r.json();}).then(function(data){\n" +
+    "  fetch((typeof RELATIONS_URL !== 'undefined' && RELATIONS_URL) || ('/api/relations?playlist='+encodeURIComponent(PLAYLIST_ID))).then(function(r){return r.json();}).then(function(data){\n" +
     "    if(!data||!data.matched)return;\n" +
     "    if(data.synopsis){var syn=document.getElementById('seriesSynopsis'); if(syn)syn.textContent=data.synopsis;}\n" +
     "    var meta=document.getElementById('seriesMetaExtra');\n" +
@@ -494,6 +521,134 @@ function episodeNavHtml(series, episodes, currentIndex, extraQuery) {
   );
 }
 
+/**
+ * صفحة مكتبة (دونغهوا أو أنمي): شبكة بطاقات حقيقية من قوائم المصادر،
+ * مع بحث فوري داخل الصفحة. كل بطاقة تفتح صفحة المسلسل الحقيقية.
+ */
+export function renderLibraryPage(kind, browseResults) {
+  const isDonghua = kind === "donghua";
+  const title = isDonghua ? "مكتبة الدونغهوا" : "مكتبة الأنمي";
+  const subtitle = isDonghua
+    ? "كل الدونغهوا من AnimXin — تصفّح القائمة، افتح أي مسلسل لعرض حلقاته، وأضفه إلى مكتبتك لمشاهدته داخل AniDoa."
+    : "كل الأنمي من WIT و Anime4Up — تصفّح القائمة، افتح أي مسلسل لعرض حلقاته، وأضفه إلى مكتبتك لمشاهدته داخل AniDoa.";
+  const results = Array.isArray(browseResults) ? browseResults : [];
+  const cards = [];
+  const errors = [];
+  for (const result of results) {
+    const items = Array.isArray(result.series) ? result.series : [];
+    if (!items.length && result.error) errors.push(result.providerName + ": " + result.error);
+    for (const item of items) {
+      cards.push({ ...item, providerName: result.providerName });
+    }
+  }
+  const cardsHtml = cards
+    .map((item) => {
+      const thumb = item.thumbnail
+        ? '<img class="thumb" src="' + escapeHtml(item.thumbnail) + '" alt="" loading="lazy">'
+        : '<div class="thumb" style="aspect-ratio:16/9;background:#1B2438;display:flex;align-items:center;justify-content:center;font-size:32px">🎬</div>';
+      const seriesUrl = "/series?provider=" + encodeURIComponent(item.providerId) + "&url=" + encodeURIComponent(item.url);
+      return (
+        '<article class="card" data-title="' + escapeHtml((item.title || "").toLowerCase()) + '">' +
+        '<a href="' + seriesUrl + '">' + thumb + "</a>" +
+        '<div class="card-body">' +
+        '<div class="card-title"><a href="' + seriesUrl + '">' + escapeHtml(item.title || "مسلسل بدون عنوان") + "</a></div>" +
+        '<div class="card-meta"><span class="badge green">' + escapeHtml(item.providerName || "") + "</span></div>" +
+        '<div class="card-actions"><a class="btn small" href="' + seriesUrl + '">عرض المسلسل</a></div>' +
+        "</div></article>"
+      );
+    })
+    .join("");
+  const body =
+    '<section class="lib-hero"><div class="section-kicker">' + (isDonghua ? "DONGHUA LIBRARY" : "ANIME LIBRARY") + "</div>" +
+    "<h1>" + title + "</h1>" +
+    '<p class="subtitle">' + subtitle + "</p></section>" +
+    '<div class="filter-bar"><input id="libraryFilter" type="search" placeholder="ابحث داخل هذه المكتبة..." aria-label="بحث داخل المكتبة"></div>' +
+    (errors.length
+      ? '<div class="alert show info">' + errors.map((e) => escapeHtml(e)).join("<br>") + "</div>"
+      : "") +
+    (cards.length
+      ? '<div class="grid" id="libraryGrid">' + cardsHtml + "</div>"
+      : '<div class="empty"><b>لا توجد مسلسلات بعد</b>تعذّر جلب قوائم المصادر الآن. حدّث الصفحة بعد قليل.</div>') +
+    '<div id="noLibraryResults" class="empty" style="display:none"><b>لا توجد نتائج مطابقة</b>جرّب كلمة بحث أخرى.</div>';
+  const script =
+    "<script>\n" +
+    "document.getElementById('libraryFilter').addEventListener('input', function (e) {\n" +
+    "  var q = (e.target.value || '').trim().toLowerCase();\n" +
+    "  var cards = document.querySelectorAll('#libraryGrid .card');\n" +
+    "  var visible = 0;\n" +
+    "  cards.forEach(function (c) {\n" +
+    "    var title = c.getAttribute('data-title') || '';\n" +
+    "    var show = !q || title.indexOf(q) !== -1;\n" +
+    "    c.style.display = show ? '' : 'none';\n" +
+    "    if (show) visible++;\n" +
+    "  });\n" +
+    "  var noResults = document.getElementById('noLibraryResults');\n" +
+    "  if (noResults) noResults.style.display = (cards.length > 0 && visible === 0) ? '' : 'none';\n" +
+    "});\n" +
+    "</script>";
+  return layout(title, body, script, isDonghua ? "donghua" : "anime");
+}
+
+/**
+ * صفحة مسلسل حقيقية: بوستر وعنوان وبيانات وملخص (يُجلب من /api/relations)
+ * وشبكة حلقات قابلة للضغط وأقسام علاقات. إن لم يكن المسلسل في المكتبة
+ * بعد، أزرار الحلقات تستورده أولاً ثم تنتقل للمشاهدة.
+ */
+export function renderSeriesPage(series, episodes, options) {
+  const opts = options || {};
+  const inLibrary = !!opts.inLibrary;
+  const playlistId = series.playlistId;
+  const eps = Array.isArray(episodes) ? episodes : [];
+  const thumb = series.thumbnail
+    ? '<img class="series-poster" src="' + escapeHtml(series.thumbnail) + '" alt="" loading="lazy">'
+    : '<div class="series-poster-fallback">🎬</div>';
+  const sourceLabel =
+    series.sourceType === "provider"
+      ? (series.providerId === "animxin" ? "AnimXin" : series.providerId === "anime4up" ? "Anime4Up" : series.providerId === "witanime" ? "WIT" : "مصدر خارجي")
+      : "يوتيوب";
+  const relationsUrl = inLibrary
+    ? "/api/relations?playlist=" + encodeURIComponent(playlistId)
+    : "/api/relations?title=" + encodeURIComponent(series.title || "");
+  const body =
+    '<a class="btn small ghost" href="/" style="margin-top:16px;display:inline-block">← الرئيسية</a>' +
+    '<section class="series-hero">' +
+    thumb +
+    "<div>" +
+    "<h1>" + escapeHtml(series.title || "مسلسل") + "</h1>" +
+    '<div class="series-meta"><span class="badge green">📺 ' + eps.length + " حلقة</span>" +
+    '<span class="badge">' + escapeHtml(sourceLabel) + "</span>" +
+    (series.truncated ? '<span class="badge">أول 500 حلقة</span>' : "") +
+    '<span class="badge green" id="seriesMetaExtra" style="display:none"></span></div>' +
+    '<p class="series-synopsis" id="seriesSynopsis"></p>' +
+    '<div class="series-page-actions">' +
+    (inLibrary
+      ? '<a class="btn" href="/watch?playlist=' + encodeURIComponent(playlistId) + '">▶ شاهد أحدث حلقة</a>'
+      : '<button class="btn" id="addToLibraryBtn" type="button">إضافة إلى المكتبة</button>') +
+    "</div>" +
+    '<div id="seriesAlert" class="alert"></div>' +
+    "</div></section>" +
+    episodeGridHtml(series, eps, -1, "") +
+    relationsSectionsHtml();
+  const script =
+    "<script>\n" +
+    "var PLAYLIST_ID = " + safeJsonForHtml(playlistId) + ";\n" +
+    "var RELATIONS_URL = " + safeJsonForHtml(relationsUrl) + ";\n" +
+    "var IN_LIBRARY = " + (inLibrary ? "true" : "false") + ";\n" +
+    "var PROVIDER_ID = " + safeJsonForHtml(series.providerId || "") + ";\n" +
+    "var SOURCE_URL = " + safeJsonForHtml(series.sourceUrl || "") + ";\n" +
+    relationsLoaderScript() +
+    "loadRelations();\n" +
+    "function importSeries() {\n" +
+    "  return fetch('/api/catalog/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ providerId: PROVIDER_ID, url: SOURCE_URL }) }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); });\n" +
+    "}\n" +
+    "function showSeriesAlert(msg, kind) { var el = document.getElementById('seriesAlert'); el.textContent = msg; el.className = 'alert show ' + (kind || 'info'); }\n" +
+    "var addBtn = document.getElementById('addToLibraryBtn');\n" +
+    "if (addBtn) { addBtn.addEventListener('click', function () { addBtn.disabled = true; addBtn.textContent = 'جارٍ الإضافة...'; importSeries().then(function (res) { if (!res.ok) throw new Error(res.data.error || 'تعذّر الاستيراد.'); showSeriesAlert('تمت إضافة ' + (res.data.series && res.data.series.title ? res.data.series.title : '') + ' إلى المكتبة.', 'success'); setTimeout(function () { window.location.reload(); }, 900); }).catch(function (err) { showSeriesAlert(err.message || 'فشل الاستيراد.', 'error'); addBtn.disabled = false; addBtn.textContent = 'إضافة إلى المكتبة'; }); }); }\n" +
+    "if (!IN_LIBRARY) { document.querySelectorAll('.ep-num-btn').forEach(function (btn) { btn.addEventListener('click', function (e) { e.preventDefault(); var href = btn.getAttribute('href'); showSeriesAlert('جارٍ إضافة المسلسل إلى المكتبة أولاً...', 'info'); importSeries().then(function (res) { if (!res.ok) throw new Error(res.data.error || 'تعذّر الاستيراد.'); window.location.href = href; }).catch(function (err) { showSeriesAlert(err.message || 'فشل الاستيراد.', 'error'); }); }); }); }\n" +
+    "</script>";
+  return layout(series.title || "مسلسل", body, script, "");
+}
+
 export function renderExternalWatchPage(series, episode, episodes, playerConfig) {
   const eps = Array.isArray(episodes) ? episodes : [];
   const index = eps.findIndex((item) => item.videoId === episode.videoId);
@@ -532,7 +687,7 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig)
   const videaBootstrap = 'function startPlayer(){var key=' + safeJsonForHtml(playerConfig.apiKey || "") + ';if(!key){showStatus("مشغل Videa ظاهر، لكن مزامنة الترجمة تحتاج مفتاح PlayerAPI مجاني من Videa مع السماح بدومين موقعك.","info");document.getElementById("manualBtn").disabled=true;return;}window.videaPlayerAPILoaded=function(){try{currentPlayer=new VIDEA.VideaPlayer({iframeID:"videa_player_iframe",events:{onReady:function(){showStatus("مشغل Videa جاهز والترجمة متزامنة.","success");setInterval(function(){if(!currentPlayer||stateBusy)return;stateBusy=true;try{var time=currentPlayer.getCurrentTime();if(typeof time==="number")renderCue(time);}catch(e){}finally{stateBusy=false;}},300);},onKeyError:function(){tryNextPlayer("مفتاح Videa غير صحيح أو الدومين غير مسموح به.");document.getElementById("manualBtn").disabled=true;}}});}catch(e){tryNextPlayer("تعذر تهيئة Videa PlayerAPI.");}};var api=document.createElement("script");api.src="https://videa.hu/static/api/player_api_v1.0.3.js?key="+encodeURIComponent(key)+"&callback=videaPlayerAPILoaded";api.onerror=function(){tryNextPlayer("تعذر تحميل Videa PlayerAPI.");};document.head.appendChild(api);}';
   const playerBootstrap = selected.playerType === "videa" ? videaBootstrap : dailymotionBootstrap;
   const body =
-    '<a class="btn small ghost" href="/" style="margin-top:16px;display:inline-block">← العودة إلى المكتبة</a>' +
+    '<a class="btn small ghost" href="/series?playlist=' + encodeURIComponent(series.playlistId) + '" style="margin-top:16px;display:inline-block">← العودة إلى صفحة المسلسل</a>' +
     seriesHeroHtml(series, episode, eps, current) +
     '<div class="player-wrap">' + playerMarkup +
     '<div class="subtitle-overlay" id="subtitleOverlay" aria-live="off"><span id="subtitleText" style="display:none"></span></div></div>' +

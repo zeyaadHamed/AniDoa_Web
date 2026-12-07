@@ -877,3 +877,173 @@ test("watch without an episode falls back from a dead latest episode to the next
     globalThis.fetch = originalFetch;
   }
 });
+
+test("GET /library/donghua serves the cached browse list with nav and series links", async () => {
+  const browse = {
+    providerId: "animxin",
+    providerName: "AnimXin / AnimeXin",
+    kind: "donghua",
+    series: [
+      { providerId: "animxin", title: "Renegade Immortal", url: "https://animexin.dev/renegade-immortal/", thumbnail: "https://animexin.dev/poster.jpg", kind: "series" },
+    ],
+    fetchedAt: new Date().toISOString(),
+    error: null,
+  };
+  const env = { ANIDOA_KV: makeKv({ "browse:animxin": JSON.stringify(browse) }) };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("Network should not be called for fresh browse cache"); };
+  try {
+    const response = await worker.fetch(new Request("https://anidoa.test/library/donghua"), env);
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(html, /مكتبة الدونغهوا/);
+    assert.match(html, /Renegade Immortal/);
+    assert.match(html, /\/series\?provider=animxin/);
+    assert.match(html, /href="\/library\/anime"/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("GET /library/anime reports a failed provider honestly instead of an empty page", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("blocked", { status: 403 });
+  try {
+    const response = await worker.fetch(new Request("https://anidoa.test/library/anime"), env);
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(html, /مكتبة الأنمي/);
+    assert.match(html, /لا توجد مسلسلات بعد/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("GET /series?playlist= renders the series page from the library", async () => {
+  const series = {
+    playlistId: PLAYLIST_ID,
+    providerId: "animxin",
+    sourceType: "provider",
+    sourceUrl: "https://animexin.dev/renegade-immortal/",
+    title: "Renegade Immortal",
+    thumbnail: "https://animexin.dev/poster.jpg",
+    episodes: [
+      { videoId: VIDEO_ID, title: "Renegade Immortal Episode 1", sourceUrl: "https://animexin.dev/renegade-immortal-episode-1/", episodeNumber: 1, position: 0 },
+    ],
+  };
+  const env = { ANIDOA_KV: makeKv({ ["playlist:" + PLAYLIST_ID]: JSON.stringify(series) }) };
+  const response = await worker.fetch(new Request("https://anidoa.test/series?playlist=" + PLAYLIST_ID), env);
+  const html = await response.text();
+  assert.equal(response.status, 200);
+  assert.match(html, /Renegade Immortal/);
+  assert.match(html, /كل الحلقات \(1\)/);
+  assert.match(html, /شاهد أحدث حلقة/);
+  assert.match(html, new RegExp("/watch\\?playlist=" + PLAYLIST_ID));
+});
+
+test("GET /series?provider=&url= renders a series page live from the provider", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(
+      '<title>Renegade Immortal - AnimXin</title><meta property="og:image" content="https://animexin.dev/poster.jpg">' +
+      '<a href="/renegade-immortal-episode-1/">Renegade Immortal Episode 1</a>',
+      { status: 200, headers: { "Content-Type": "text/html" } }
+    );
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/series?provider=animxin&url=" + encodeURIComponent("https://animexin.dev/renegade-immortal/")),
+      env
+    );
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(html, /Renegade Immortal/);
+    assert.match(html, /إضافة إلى المكتبة/);
+    assert.match(html, /كل الحلقات \(1\)/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("GET /series?provider=&episodeUrl= derives the series page from an episode link", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url) === "https://animexin.dev/renegade-immortal/") {
+      return new Response(
+        '<title>Renegade Immortal - AnimXin</title><a href="/renegade-immortal-episode-170/">Renegade Immortal Episode 170</a>',
+        { status: 200 }
+      );
+    }
+    return new Response("gone", { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/series?provider=animxin&episodeUrl=" + encodeURIComponent("https://animexin.dev/renegade-immortal-episode-170-indonesia-english-sub/")),
+      env
+    );
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(html, /Renegade Immortal/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("GET /api/relations?title= works for series not in the library", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({
+      data: {
+        Media: {
+          id: 1,
+          title: { romaji: "Renegade Immortal", english: "Renegade Immortal", native: "" },
+          description: "A mortal cultivates against fate.",
+          format: "TV",
+          status: "RELEASING",
+          episodes: 170,
+          genres: ["Action"],
+          averageScore: 85,
+          coverImage: { large: "https://example.com/cover.jpg" },
+          relations: { edges: [] },
+          recommendations: { nodes: [] },
+        },
+      },
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  try {
+    const response = await worker.fetch(new Request("https://anidoa.test/api/relations?title=Renegade%20Immortal"), env);
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.matched, true);
+    assert.equal(body.synopsis, "A mortal cultivates against fate.");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("GET /api/catalog/browse returns a provider list and caches it", async () => {
+  const kv = makeKv();
+  const env = { ANIDOA_KV: kv };
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return new Response('<a href="/anime/martial-master/">Martial Master</a>', { status: 200 });
+  };
+  try {
+    const first = await worker.fetch(new Request("https://anidoa.test/api/catalog/browse?provider=animxin"), env);
+    const firstBody = await first.json();
+    assert.equal(first.status, 200);
+    assert.equal(firstBody.series.length, 1);
+    assert.equal(firstBody.series[0].title, "Martial Master");
+    const second = await worker.fetch(new Request("https://anidoa.test/api/catalog/browse?provider=animxin"), env);
+    assert.equal(second.status, 200);
+    assert.equal(calls, 2, "browse should fetch list + home pages once, then serve from cache");
+    const bad = await worker.fetch(new Request("https://anidoa.test/api/catalog/browse?provider=nope"), env);
+    assert.equal(bad.status, 400);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

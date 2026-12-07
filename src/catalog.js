@@ -157,14 +157,19 @@ export function parseCatalogLinks(html, pageUrl, providerId, query, maxResults) 
   let match;
   while ((match = anchorPattern.exec(cleanHtml)) && results.length < (Number.isInteger(maxResults) ? Math.min(Math.max(maxResults, 1), 1000) : MAX_RESULTS)) {
     const href = decodeEntities(match[2] || match[3] || match[4] || "").trim();
-    const title = stripTags(match[6]);
+    const innerHtml = match[6] || "";
+    const title = stripTags(innerHtml);
     if (!href || !title || title.length < 2) continue;
     if (looksLikeGarbageTitle(title)) continue;
     // روابط مقطوعة "#" فقط ليست حلقات ولا مسلسلات.
     if (href === "#" || href.startsWith("#")) continue;
     let target;
     try { target = new URL(href, page); } catch { continue; }
-    if (target.protocol !== "https:" || target.hostname !== page.hostname) continue;
+    if (target.protocol !== "https:") continue;
+    // روابط المصدر قد تعبر بين مراياه (مثلاً روابط حلقات Anime4Up على
+    // w1.anime4up.rest داخل صفحة animee4up.com) — يُقبل أي مضيف من مرايا
+    // المصدر نفسه، لا مضيف الصفحة فقط.
+    if (!isAllowedProviderHost(provider, target.hostname)) continue;
     if (target.href === page.href || seen.has(target.href)) continue;
     if (/\/(?:wp-content|wp-includes|category|tag|author|page)\//i.test(target.pathname)) continue;
     if (/^(?:home|login|register|contact|privacy|terms|next|previous|read more|view all)$/i.test(title)) continue;
@@ -174,10 +179,28 @@ export function parseCatalogLinks(html, pageUrl, providerId, query, maxResults) 
       providerId,
       title: title.slice(0, 180),
       url: target.href,
+      thumbnail: extractAnchorThumbnail(innerHtml, page),
       kind: EPISODE_HINT.test(title + " " + target.pathname) ? "episode" : "series",
     });
   }
   return results;
+}
+
+/**
+ * أول صورة داخل رابط البطاقة (بوستر المسلسل/الحلقة) — تُستخدم في بطاقات
+ * المكتبة. تُحلّل الروابط النسبية مقابل صفحة المصدر، وتُقبل صور https فقط.
+ */
+export function extractAnchorThumbnail(innerHtml, page) {
+  const imgMatch = String(innerHtml || "").match(/<img\b[^>]*?\s(?:data-src|src)\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
+  const raw = imgMatch && (imgMatch[1] || imgMatch[2] || "").trim();
+  if (!raw) return "";
+  try {
+    const resolved = new URL(raw, page);
+    if (resolved.protocol !== "https:") return "";
+    return resolved.href;
+  } catch {
+    return "";
+  }
 }
 
 export async function searchProviderCatalog(providerId, query, fetchImpl = fetch) {
@@ -189,8 +212,19 @@ export async function searchProviderCatalog(providerId, query, fetchImpl = fetch
   const errors = [];
   for (const origin of provider.mirrors) {
     try {
-      const searchUrl = new URL("/", origin);
-      searchUrl.searchParams.set("s", normalizedQuery);
+      // كل مصدر له قالب بحثه: AnimXin/Anime4Up ووردبريس (/?s=)،
+      // أما WIT فمدونة Blogger (/search?q=) — قالب ?s= عليها يعيد الصفحة
+      // الرئيسية ويوهم بنتائج صفرية.
+      const template = provider.searchTemplate || "/?s={q}";
+      const [templatePath, templateQuery] = template.split("?");
+      const searchUrl = new URL(templatePath || "/", origin);
+      if (templateQuery) {
+        for (const [key, value] of new URLSearchParams(templateQuery)) {
+          searchUrl.searchParams.set(key, value === "{q}" ? normalizedQuery : value);
+        }
+      } else {
+        searchUrl.searchParams.set("s", normalizedQuery);
+      }
       const response = await fetchImpl(searchUrl.toString(), catalogFetchOptions());
       if (!response.ok) {
         errors.push(origin + " HTTP " + response.status);
@@ -338,6 +372,183 @@ export async function fetchProviderLatest(providerId, fetchImpl = fetch) {
 
 export async function fetchAllProviderLatest(fetchImpl = fetch) {
   return await Promise.all(PROVIDERS.map((provider) => fetchProviderLatest(provider.id, fetchImpl)));
+}
+
+/**
+ * سلَغ المسلسل من رابط صفحة مسلسل.
+ * أمثلة: /anime/martial-master/ ← martial-master، /anime/naruto ← naruto.
+ */
+export function seriesSlugFromUrl(providerId, seriesUrl) {
+  let path = "";
+  try { path = new URL(seriesUrl).pathname; } catch { return ""; }
+  const decoded = (() => { try { return decodeURIComponent(path); } catch { return path; } })();
+  const parts = decoded.split("/").filter(Boolean);
+  if (!parts.length) return "";
+  if (parts[0] === "anime" && parts.length >= 2) return parts[1];
+  if (parts.length === 1) return parts[0];
+  return "";
+}
+
+/**
+ * سلَغ المسلسل الذي تنتمي إليه حلقة، من رابط الحلقة.
+ * أمثلة: /renegade-immortal-episode-170-.../ ← renegade-immortal،
+ * /watch/naruto/220 ← naruto، /episode/انمي-psyren-الحلقة-7-مترجمة/ ← psyren.
+ */
+export function seriesSlugFromEpisodeUrl(providerId, episodeUrl) {
+  let path = "";
+  try { path = new URL(episodeUrl).pathname; } catch { return ""; }
+  const decoded = (() => { try { return decodeURIComponent(path); } catch { return path; } })();
+  if (providerId === "witanime") {
+    const match = decoded.match(/^\/watch\/([^/]+)\/\d+/i);
+    return match ? match[1] : "";
+  }
+  if (providerId === "anime4up") {
+    const match = decoded.match(/^\/episode\/(?:انمي-)?(.+?)-(?:الحلقة|episode)-/i);
+    return match ? match[1] : "";
+  }
+  const match = decoded.match(/^\/([^/]+?)-episode-\d+/i);
+  if (match) return match[1];
+  const animeMatch = decoded.match(/^\/anime\/([^/]+?)-episode-\d+/i);
+  return animeMatch ? animeMatch[1] : "";
+}
+
+/**
+ * روابط صفحات مسلسل مرشحة من رابط حلقة (لبطاقات أحدث الحلقات): تُجرَّب
+ * بالترتيب حتى ينجح أحدها. AnimXin قد يضع المسلسل في /<slug>/ أو
+ * /anime/<slug>/، وWIT في /anime/<slug>، وAnime4Up في /anime/<slug>/.
+ */
+export function deriveSeriesUrlCandidates(providerId, episodeUrl) {
+  let origin = "";
+  try { origin = new URL(episodeUrl).origin; } catch { return []; }
+  const slug = seriesSlugFromEpisodeUrl(providerId, episodeUrl);
+  if (!slug) return [];
+  const encoded = encodeURIComponent(slug);
+  if (providerId === "witanime") return [origin + "/anime/" + encoded];
+  if (providerId === "anime4up") return [origin + "/anime/" + encoded + "/"];
+  return [origin + "/" + encoded + "/", origin + "/anime/" + encoded + "/"];
+}
+
+/**
+ * جرّب روابط مسلسل مرشحة حتى يعيد أحدها حلقات. تُستخدم عندما لا نملك
+ * إلا رابط حلقة (بطاقات أحدث الحلقات).
+ */
+export async function fetchProviderSeriesFromCandidates(providerId, urls, fetchImpl = fetch) {
+  const candidates = Array.isArray(urls) ? urls.filter(Boolean) : [];
+  if (!candidates.length) throw new Error("لا يوجد رابط مسلسل مرشح.");
+  const failures = [];
+  for (const url of candidates) {
+    try {
+      const series = await fetchProviderSeries(providerId, url, fetchImpl);
+      if (series.episodes.length) return series;
+      failures.push(url + " بلا حلقات");
+    } catch (error) {
+      failures.push(url + " " + (error && error.message ? error.message : "فشل"));
+    }
+  }
+  throw new Error("تعذر فتح صفحة المسلسل من الروابط المرشحة. " + failures.join("; "));
+}
+
+const BROWSE_DENY_SLUGS = new Set([
+  "anime", "genres", "genre", "blog", "release-date", "bookmark", "bookmark-2",
+  "how-to-download", "help-information", "privacy-policy", "az-lists", "az-lists-2",
+  "forum", "anime-type", "anime-show-dates", "register", "login", "contact",
+  "search", "browse", "page",
+]);
+
+/**
+ * هل يبدو الرابط صفحة مسلسل صالحة لقوائم التصفح (مكتبة الدونغهوا/الأنمي)؟
+ * يستبعد روابط التصنيفات والمدونة والصفحات الثابتة وروابط الحلقات.
+ */
+export function isBrowseSeriesLink(providerId, link) {
+  if (!link || link.kind !== "series") return false;
+  let parsed;
+  try { parsed = new URL(link.url); } catch { return false; }
+  if (parsed.search) return false;
+  const parts = parsed.pathname.split("/").filter(Boolean);
+  if (providerId === "anime4up") {
+    return parts.length === 2 && parts[0] === "anime" && !BROWSE_DENY_SLUGS.has(parts[1]);
+  }
+  if (providerId === "witanime") {
+    return parts.length === 2 && parts[0] === "anime" && !BROWSE_DENY_SLUGS.has(parts[1]);
+  }
+  if (parts.length === 2 && parts[0] === "anime") {
+    return !BROWSE_DENY_SLUGS.has(parts[1]);
+  }
+  if (parts.length === 1) {
+    return !BROWSE_DENY_SLUGS.has(parts[0]) && !/episode/i.test(parts[0]);
+  }
+  return false;
+}
+
+/**
+ * تصفح كتالوج مصدر: يجلب صفحات قوائمه (قائمة الدونغهوا / قائمة الأنمي /
+ * الرئيسية) ويعيد مسلسلات حقيقية ببوستراتها حيث تتوفر. البوسترات تُؤخذ
+ * من بطاقات الحلقات في الصفحة نفسها (نفس صورة بوستر المسلسل) وتُطابَق
+ * بالسلَغ. لا يُخترع أي مسلسل: الفشل يعيد قائمة فارغة مع سبب واضح.
+ */
+export async function fetchProviderBrowse(providerId, fetchImpl = fetch) {
+  const provider = safeProvider(providerId);
+  if (!provider) throw new Error("مصدر التصفح غير معروف.");
+  const errors = [];
+  const seriesByUrl = new Map();
+  const thumbBySlug = new Map();
+  for (const browsePath of provider.browseUrls || ["/"]) {
+    for (const origin of provider.mirrors) {
+      let pageUrl = "";
+      try {
+        pageUrl = new URL(browsePath, origin).toString();
+        const response = await fetchImpl(pageUrl, catalogFetchOptions());
+        if (!response.ok) {
+          errors.push(origin + browsePath + " HTTP " + response.status);
+          continue;
+        }
+        const finalUrl = response.url || pageUrl;
+        const finalHost = new URL(finalUrl).hostname;
+        if (!isAllowedProviderHost(provider, finalHost)) {
+          errors.push(origin + browsePath + " redirected outside configured mirrors");
+          continue;
+        }
+        const html = await response.text();
+        const links = parseCatalogLinks(html, finalUrl, providerId, "", 200);
+        for (const link of links) {
+          if (link.kind === "episode" && link.thumbnail) {
+            const slug = seriesSlugFromEpisodeUrl(providerId, link.url);
+            if (slug && !thumbBySlug.has(slug)) thumbBySlug.set(slug, link.thumbnail);
+          }
+        }
+        for (const link of links) {
+          if (!isBrowseSeriesLink(providerId, link)) continue;
+          if (!seriesByUrl.has(link.url)) {
+            seriesByUrl.set(link.url, {
+              providerId,
+              title: link.title,
+              url: link.url,
+              thumbnail: link.thumbnail || "",
+              kind: "series",
+            });
+          }
+        }
+        break;
+      } catch (error) {
+        errors.push(origin + browsePath + " " + (error && error.name === "TimeoutError" ? "timeout" : "unreachable"));
+      }
+    }
+  }
+  const series = [...seriesByUrl.values()].map((item) => {
+    if (!item.thumbnail) {
+      const slug = seriesSlugFromUrl(providerId, item.url);
+      if (slug && thumbBySlug.has(slug)) item.thumbnail = thumbBySlug.get(slug);
+    }
+    return item;
+  }).slice(0, 60);
+  return {
+    providerId,
+    providerName: provider.name,
+    kind: provider.kind || null,
+    series,
+    fetchedAt: new Date().toISOString(),
+    error: series.length ? null : (errors.join("; ") || "لا توجد مسلسلات في قوائم المصدر."),
+  };
 }
 
 /**

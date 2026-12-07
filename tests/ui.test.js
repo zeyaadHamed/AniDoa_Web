@@ -229,3 +229,93 @@ describe("renderExternalWatchPage", () => {
     assert.ok(html.includes("getCurrentTime()"));
   });
 });
+
+describe("navigation and library pages", () => {
+  it("home has links to both libraries and no source-status widget", () => {
+    const html = renderHome([SAMPLE_SERIES]);
+    assert.ok(html.includes('href="/library/donghua"'), "donghua library nav missing");
+    assert.ok(html.includes('href="/library/anime"'), "anime library nav missing");
+    assert.ok(html.includes('href="/#latest-panel"'), "latest episodes nav missing");
+    assert.ok(html.includes('class="header-search"'), "header search missing");
+    assert.ok(!html.includes("source-strip"), "unreliable source-status widget must be gone");
+    assert.ok(!html.includes("حالة نطاقات المصادر"), "status widget label must be gone");
+    assert.ok(!html.includes("api/providers"), "providers status fetch must be gone");
+    assert.ok(html.includes('id="trendingGrid"'), "trending strip missing");
+    assert.ok(html.includes("/series?playlist=" + SAMPLE_SERIES.playlistId), "library card must link to the series page");
+  });
+});
+
+describe("renderLibraryPage", () => {
+  it("renders real series cards linking to series pages, with a filter", async () => {
+    const { renderLibraryPage } = await import("../src/ui.js");
+    const html = renderLibraryPage("donghua", [
+      {
+        providerId: "animxin",
+        providerName: "AnimXin / AnimeXin",
+        series: [
+          { providerId: "animxin", title: "Renegade Immortal", url: "https://animexin.dev/renegade-immortal/", thumbnail: "https://animexin.dev/poster.jpg", kind: "series" },
+          { providerId: "animxin", title: "Martial Master", url: "https://animexin.dev/anime/martial-master/", thumbnail: "", kind: "series" },
+        ],
+        fetchedAt: new Date().toISOString(),
+        error: null,
+      },
+    ]);
+    assert.ok(html.includes("مكتبة الدونغهوا"), "library title missing");
+    assert.ok(html.includes("Renegade Immortal"), "series title missing");
+    assert.ok(html.includes("/series?provider=animxin&amp;url=https%3A%2F%2Fanimexin.dev%2Frenegade-immortal%2F") || html.includes("/series?provider=animxin&url=https%3A%2F%2Fanimexin.dev%2Frenegade-immortal%2F"), "series page link missing");
+    assert.ok(html.includes("https://animexin.dev/poster.jpg"), "poster missing");
+    assert.ok(html.includes('id="libraryFilter"'), "library filter missing");
+    assert.ok(html.includes('href="/library/anime"'), "anime library nav missing");
+  });
+
+  it("shows provider errors honestly when a list is empty", async () => {
+    const { renderLibraryPage } = await import("../src/ui.js");
+    const html = renderLibraryPage("anime", [
+      { providerId: "witanime", providerName: "WIT", series: [], fetchedAt: new Date().toISOString(), error: "witanime.site HTTP 403" },
+    ]);
+    assert.ok(html.includes("مكتبة الأنمي"), "anime library title missing");
+    assert.ok(html.includes("WIT"), "provider error must name the provider");
+    assert.ok(html.includes("لا توجد مسلسلات بعد"), "empty state missing");
+  });
+});
+
+describe("renderSeriesPage", () => {
+  it("renders hero, episode grid and add-to-library for a series not in the library", async () => {
+    const { renderSeriesPage } = await import("../src/ui.js");
+    const series = {
+      playlistId: SAMPLE_SERIES.playlistId,
+      providerId: "animxin",
+      sourceType: "provider",
+      sourceUrl: "https://animexin.dev/renegade-immortal/",
+      title: "Renegade Immortal",
+      thumbnail: "https://animexin.dev/poster.jpg",
+      truncated: false,
+    };
+    const episodes = SAMPLE_EPISODES.map((ep, i) => ({ ...ep, episodeNumber: i + 1, sourceUrl: "https://animexin.dev/ep-" + (i + 1) + "/" }));
+    const html = renderSeriesPage(series, episodes, { inLibrary: false });
+    assert.ok(html.includes("Renegade Immortal"), "series title missing");
+    assert.ok(html.includes("https://animexin.dev/poster.jpg"), "poster missing");
+    assert.ok(html.includes("كل الحلقات (2)"), "episode grid heading missing");
+    assert.ok(html.includes("/watch?playlist=" + SAMPLE_SERIES.playlistId), "episode watch link missing");
+    assert.ok(html.includes('id="addToLibraryBtn"'), "add-to-library button missing for non-library series");
+    assert.ok(html.includes("api/relations?title="), "relations must load by title for non-library series");
+    assert.ok(html.includes("اقتراحات مشابهة"), "recommendations section missing");
+  });
+
+  it("renders a watch button instead of add-to-library for a series in the library", async () => {
+    const { renderSeriesPage } = await import("../src/ui.js");
+    const series = {
+      playlistId: SAMPLE_SERIES.playlistId,
+      providerId: "animxin",
+      sourceType: "provider",
+      sourceUrl: "https://animexin.dev/renegade-immortal/",
+      title: "Renegade Immortal",
+      thumbnail: "",
+      truncated: false,
+    };
+    const html = renderSeriesPage(series, SAMPLE_EPISODES, { inLibrary: true });
+    assert.ok(!html.includes('id="addToLibraryBtn"'), "add button must not appear for library series");
+    assert.ok(html.includes("شاهد أحدث حلقة"), "watch-latest button missing");
+    assert.ok(html.includes("api/relations?playlist="), "relations must load by playlist for library series");
+  });
+});

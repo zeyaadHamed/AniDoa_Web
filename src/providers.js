@@ -4,29 +4,52 @@
  * Health checks only test reachability; they do not imply an authorized API,
  * playable embed, or permission to extract media.
  *
- * Mirror list verified live 2026-12-07:
- * - anime4up.rest / w1.anime4up.rest redirect to animee4up.com (note the
- *   double "e"); anime4up.com redirects to anime4up.bond.
- * - witanime.rest / witanime.xyz are dead (empty reply); witanime.net is
- *   alive but redirects to www.witanime.net.
- * - animexin.xyz is a parked domain (no content); animexin.vip redirects
- *   to animexin.dev.
+ * Mirror list verified live 2026-12-07 (raw HTML fetch + text crawl):
+ * - Anime4Up: animee4up.com is the ONLY mirror returning a full catalog in a
+ *   plain fetch (?s= search works, /anime/<slug>/ series pages carry real
+ *   episode links /episode/...). anime4up.bond loads but returns only a
+ *   search-prompt landing (JS/SPA, no catalog in HTML). w1.anime4up.rest
+ *   still serves some episode links, so it stays as a failover host.
+ *   Episode pages are JS-driven (li[data-watch] hashes, no static iframe),
+ *   so Anime4Up playback is not extractable by static parsing.
+ * - WIT: witanime.site is the real catalog (Blogger-style search
+ *   /search?q=, series /anime/<slug>, episodes /watch/<slug>/<n>).
+ *   witanime.net / www.witanime.net are now marketing landing pages with
+ *   no catalog at all; the Blogger feed has 0 entries. witanime.site is
+ *   Cloudflare-protected and may 403 server-side fetches — search/latest
+ *   fail gracefully and say so instead of pretending success.
+ * - AnimXin: animexin.dev / animxin.asia are WordPress (?s= search,
+ *   /anime/ Donghua list, /az-lists-2/ A–Z list). animexin.xyz is parked.
+ *
+ * searchTemplate: {q} is replaced with the URL-encoded query.
+ * browseUrls: listing pages used by the library pages, in priority order.
+ * kind: "donghua" (AnimXin) or "anime" (WIT / Anime4Up) — drives the two
+ * library pages.
  */
 export const PROVIDERS = [
   {
     id: "anime4up",
     name: "Anime4Up",
-    mirrors: ["https://anime4up.moe", "https://animee4up.com", "https://anime4up.bond", "https://anime4up.rest", "https://w1.anime4up.rest", "https://anime4up.com"],
+    kind: "anime",
+    mirrors: ["https://animee4up.com", "https://w1.anime4up.rest", "https://anime4up.bond", "https://anime4up.moe", "https://anime4up.rest", "https://anime4up.com"],
+    searchTemplate: "/?s={q}",
+    browseUrls: ["/%D9%82%D8%A7%D8%A6%D9%85%D8%A9-%D8%A7%D9%84%D8%A3%D9%86%D9%85%D9%8A/", "/"],
   },
   {
     id: "witanime",
     name: "WIT",
-    mirrors: ["https://witanime.net", "https://www.witanime.net", "https://witanime.site"],
+    kind: "anime",
+    mirrors: ["https://witanime.site", "https://www.witanime.net", "https://witanime.net"],
+    searchTemplate: "/search?q={q}",
+    browseUrls: ["/"],
   },
   {
     id: "animxin",
     name: "AnimXin / AnimeXin",
+    kind: "donghua",
     mirrors: ["https://animxin.asia", "https://animexin.dev", "https://animexin.vip"],
+    searchTemplate: "/?s={q}",
+    browseUrls: ["/anime/", "/"],
   },
 ];
 

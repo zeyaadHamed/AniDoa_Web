@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes } from "../src/catalog.js";
+import { parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -77,8 +77,9 @@ describe("provider catalog parsing", () => {
         return new Response("not found", { status: 404 });
       }
     );
-    assert.equal(calls.length, 2);
-    assert.equal(calls[1], "https://www.witanime.net/anime/example/");
+    // Mirror order: witanime.site is tried before www.witanime.net now.
+    assert.equal(calls.length, 3);
+    assert.equal(calls[2], "https://www.witanime.net/anime/example/");
     assert.equal(series.sourceUrl, "https://www.witanime.net/anime/example/");
     assert.equal(series.episodeCount, 1);
   });
@@ -157,10 +158,10 @@ describe("provider catalog parsing", () => {
         return new Response("not found", { status: 404 });
       }
     );
-    assert.equal(calls.length, 3);
+    // Mirror order: witanime.site is tried before www.witanime.net now.
+    assert.equal(calls.length, 2);
     assert.equal(calls[0], "https://witanime.net/anime/episode-1/");
-    assert.equal(calls[1], "https://www.witanime.net/anime/episode-1/");
-    assert.equal(calls[2], "https://witanime.site/anime/episode-1/");
+    assert.equal(calls[1], "https://witanime.site/anime/episode-1/");
     assert.equal(player.playerType, "videa");
     assert.equal(player.episodeUrl, "https://witanime.site/anime/episode-1/");
     assert.equal(player.players.length, 1);
@@ -270,5 +271,122 @@ describe("parser cleanup: template/CSS garbage and fragment links", () => {
     assert.equal(cleaned[0].episodeNumber, 1);
     assert.equal(cleaned[1].episodeNumber, 192);
     assert.equal(cleaned[0].position, 0);
+  });
+});
+
+describe("library browse and series derivation", () => {
+  it("captures the poster image inside a card anchor", () => {
+    const html =
+      '<a href="/renegade-immortal-episode-170-indonesia-english-sub/"><img src="https://animexin.dev/poster-ri.jpg">Renegade Immortal Episode 170</a>' +
+      '<a href="/anime/martial-master/">Martial Master</a>';
+    const results = parseCatalogLinks(html, "https://animxin.asia/", "animxin", "");
+    assert.equal(results.length, 2);
+    assert.equal(results[0].thumbnail, "https://animexin.dev/poster-ri.jpg");
+    assert.equal(results[1].thumbnail, "");
+  });
+
+  it("accepts episode links on another mirror of the same provider", () => {
+    const html =
+      '<a href="https://w1.anime4up.rest/episode/%D8%A7%D9%86%D9%85%D9%8A-one-piece-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-1180-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/">One Piece الحلقة 1180</a>' +
+      '<a href="https://evil.example/episode/1/">Evil Episode 1</a>';
+    const results = parseCatalogLinks(html, "https://animee4up.com/", "anime4up", "");
+    assert.equal(results.length, 1);
+    assert.equal(results[0].kind, "episode");
+    assert.equal(results[0].url, "https://w1.anime4up.rest/episode/%D8%A7%D9%86%D9%85%D9%8A-one-piece-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-1180-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/");
+  });
+
+  it("searches WIT with /search?q= instead of the WordPress ?s= template", async () => {
+    const calls = [];
+    const result = await searchProviderCatalog("witanime", "Naruto", async (url) => {
+      calls.push(url);
+      if (!url.includes("witanime.site/search?q=Naruto")) return new Response("blocked", { status: 403 });
+      return new Response('<a href="/anime/naruto">Naruto</a>', { status: 200 });
+    });
+    assert.equal(calls[0], "https://witanime.site/search?q=Naruto");
+    assert.equal(result.results.length, 1);
+    assert.equal(result.results[0].url, "https://witanime.site/anime/naruto");
+  });
+
+  it("browses a provider list page and attaches episode-card posters by slug", async () => {
+    const browse = await fetchProviderBrowse("animxin", async (url) => {
+      if (url.includes("/anime/")) {
+        return new Response(
+          '<a href="/anime/martial-master/">Martial Master</a>' +
+          '<a href="/renegade-immortal/">Renegade Immortal</a>' +
+          '<a href="/genres/action/">Action</a>',
+          { status: 200 }
+        );
+      }
+      return new Response(
+        '<a href="https://animexin.dev/renegade-immortal-episode-170-indonesia-english-sub/"><img src="https://animexin.dev/poster-ri.jpg">Renegade Immortal Episode 170</a>',
+        { status: 200 }
+      );
+    });
+    assert.equal(browse.providerId, "animxin");
+    assert.equal(browse.series.length, 2);
+    const renegade = browse.series.find((item) => item.title === "Renegade Immortal");
+    assert.ok(renegade);
+    assert.equal(renegade.thumbnail, "https://animexin.dev/poster-ri.jpg");
+    const martial = browse.series.find((item) => item.title === "Martial Master");
+    assert.ok(martial);
+    assert.equal(martial.thumbnail, "");
+    assert.equal(browse.error, null);
+  });
+
+  it("derives series URLs from episode URLs per provider", () => {
+    assert.deepEqual(
+      deriveSeriesUrlCandidates("animxin", "https://animexin.dev/renegade-immortal-episode-170-indonesia-english-sub/"),
+      ["https://animexin.dev/renegade-immortal/", "https://animexin.dev/anime/renegade-immortal/"]
+    );
+    assert.deepEqual(
+      deriveSeriesUrlCandidates("witanime", "https://witanime.site/watch/naruto/220"),
+      ["https://witanime.site/anime/naruto"]
+    );
+    assert.deepEqual(
+      deriveSeriesUrlCandidates("anime4up", "https://animee4up.com/episode/%D8%A7%D9%86%D9%85%D9%8A-psyren-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-7-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/"),
+      ["https://animee4up.com/anime/psyren/"]
+    );
+    assert.deepEqual(deriveSeriesUrlCandidates("animxin", "https://animexin.dev/anime/"), []);
+  });
+
+  it("tries derived series URLs in order until one yields episodes", async () => {
+    const series = await fetchProviderSeriesFromCandidates(
+      "animxin",
+      ["https://animexin.dev/martial-master/", "https://animexin.dev/anime/martial-master/"],
+      async (url) => {
+        if (url.includes("/anime/martial-master/")) {
+          return new Response('<title>Martial Master</title><a href="/martial-master-episode-715/">Martial Master Episode 715</a>', { status: 200 });
+        }
+        return new Response("gone", { status: 404 });
+      }
+    );
+    assert.equal(series.sourceUrl, "https://animexin.dev/anime/martial-master/");
+    assert.equal(series.episodeCount, 1);
+    await assert.rejects(
+      () => fetchProviderSeriesFromCandidates("animxin", [], async () => new Response("", { status: 200 })),
+      /لا يوجد رابط/
+    );
+  });
+
+  it("keeps only real series links in browse listings", () => {
+    const series = { providerId: "animxin", title: "Renegade Immortal", url: "https://animexin.dev/renegade-immortal/", kind: "series" };
+    assert.equal(isBrowseSeriesLink("animxin", series), true);
+    assert.equal(isBrowseSeriesLink("animxin", { ...series, url: "https://animexin.dev/anime/martial-master/" }), true);
+    assert.equal(isBrowseSeriesLink("animxin", { ...series, url: "https://animexin.dev/genres/action/" }), false);
+    assert.equal(isBrowseSeriesLink("animxin", { ...series, url: "https://animexin.dev/anime/?status=&type=Movie" }), false);
+    assert.equal(isBrowseSeriesLink("animxin", { ...series, url: "https://animexin.dev/blog/" }), false);
+    assert.equal(isBrowseSeriesLink("anime4up", { ...series, url: "https://animee4up.com/anime/psyren/" }), true);
+    assert.equal(isBrowseSeriesLink("anime4up", { ...series, url: "https://animee4up.com/anime-type/tv2/" }), false);
+    assert.equal(isBrowseSeriesLink("witanime", { ...series, url: "https://witanime.site/anime/naruto" }), true);
+    assert.equal(isBrowseSeriesLink("animxin", { ...series, kind: "episode", url: "https://animexin.dev/renegade-immortal-episode-170/" }), false);
+  });
+
+  it("extracts series slugs from series and episode URLs", () => {
+    assert.equal(seriesSlugFromUrl("animxin", "https://animexin.dev/anime/martial-master/"), "martial-master");
+    assert.equal(seriesSlugFromUrl("animxin", "https://animexin.dev/renegade-immortal/"), "renegade-immortal");
+    assert.equal(seriesSlugFromUrl("witanime", "https://witanime.site/anime/naruto"), "naruto");
+    assert.equal(seriesSlugFromEpisodeUrl("animxin", "https://animexin.dev/renegade-immortal-episode-170-indonesia-english-sub/"), "renegade-immortal");
+    assert.equal(seriesSlugFromEpisodeUrl("witanime", "https://witanime.site/watch/naruto/220"), "naruto");
+    assert.equal(seriesSlugFromEpisodeUrl("anime4up", "https://animee4up.com/episode/%D8%A7%D9%86%D9%85%D9%8A-psyren-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-7-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/"), "psyren");
   });
 });
