@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -584,6 +584,53 @@ describe("homepage rebuild + urgent fixes (2026-12-08)", () => {
     assert.equal(browse.series.length, 1);
     assert.equal(browse.series[0].title, "Against the Sky Supreme");
     assert.ok(browse.series[0].thumbnail.includes("against-the-sky-supreme"));
+  });
+
+  it("fetchProviderBrowse dedupes identical titles under different slugs and prefers the poster", async () => {
+    const browse = await fetchProviderBrowse("animxin", async (url) => {
+      if (String(url).includes("/anime/")) {
+        return new Response(
+          '<a href="/anime/battle-through-the-heavens-battle-of-the-two-emperors/">Battle Through the Heavens: Battle of the Two Emperors</a>' +
+          '<a href="/anime/battle-through-the-heavens-battle-of-the-two-emperors-indonesia-english-sub/">Battle Through the Heavens: Battle of the Two Emperors</a>' +
+          '<a href="/anime/a-record-of-mortals-journey-to-immortality-season-3/">A Record Of Mortal’s Journey To Immortality</a>' +
+          '<a href="/anime/martial-cultivation-biography/">A Record Of Mortal’s Journey To Immortality</a>',
+          { status: 200 }
+        );
+      }
+      return new Response("", { status: 200 });
+    });
+    assert.equal(browse.series.length, 2);
+    assert.deepEqual(
+      browse.series.map((s) => s.title).sort(),
+      ["A Record Of Mortal’s Journey To Immortality", "Battle Through the Heavens: Battle of the Two Emperors"]
+    );
+  });
+
+  it("fetchSeriesPoster reads og:image from the series page", async () => {
+    const poster = await fetchSeriesPoster(
+      "animxin",
+      "https://animexin.dev/shrouding-the-heavens/",
+      async () =>
+        new Response('<html><head><meta property="og:image" content="https://animexin.dev/wp-content/uploads/2023/05/Shrouding-the-Heavens-Arc.jpg"></head></html>', { status: 200 })
+    );
+    assert.equal(poster, "https://animexin.dev/wp-content/uploads/2023/05/Shrouding-the-Heavens-Arc.jpg");
+    const missing = await fetchSeriesPoster("animxin", "https://animexin.dev/no-such-series/", async () => new Response("<html></html>", { status: 200 }));
+    assert.equal(missing, "");
+    assert.equal(normalizeSeriesName("Battle Through the Heavens: Battle of the Two Emperors!"), "battle through the heavens battle of the two emperors");
+  });
+
+  it("fetchProviderBrowse backfills missing posters from series pages", async () => {
+    const browse = await fetchProviderBrowse("animxin", async (url) => {
+      if (String(url).includes("/anime/shrouding-the-heavens/")) {
+        return new Response('<html><head><meta property="og:image" content="https://animexin.dev/shrouding-poster.jpg"></head></html>', { status: 200 });
+      }
+      if (String(url).includes("/anime/")) {
+        return new Response('<a href="/anime/shrouding-the-heavens/">Shrouding the Heavens</a>', { status: 200 });
+      }
+      return new Response("", { status: 200 });
+    });
+    assert.equal(browse.series.length, 1);
+    assert.equal(browse.series[0].thumbnail, "https://animexin.dev/shrouding-poster.jpg");
   });
 
   it("parseAnime4UpSeriesCards reads posters from homepage series cards", () => {

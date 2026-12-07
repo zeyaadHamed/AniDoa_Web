@@ -354,7 +354,7 @@ export function renderHome(seriesList) {
     "var SERIES_INDEX = " + safeJsonForHtml(list) + ";\n" +
     "function catalogEscape(value) {\n  return String(value || \"\").replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\").replace(/\"/g, \"&quot;\").replace(/'/g, \"&#39;\");\n}\n" +
     "function normTitle(s){return String(s||'').toLowerCase().replace(/\\s+/g,' ').trim();}\n" +
-    "function alreadyAdded(item){\n  if(!item)return null;\n  var url=item.url||'';\n  for(var i=0;i<SERIES_INDEX.length;i++){\n    var e=SERIES_INDEX[i];\n    if(e.sourceUrl && url && e.sourceUrl===url)return e;\n    if(!e.sourceUrl && e.title && item.title && normTitle(e.title)===normTitle(item.title))return e;\n  }\n  return null;\n}\n" +
+    "function alreadyAdded(item){\n  if(!item)return null;\n  var url=item.url||'';\n  for(var i=0;i<SERIES_INDEX.length;i++){\n    var e=SERIES_INDEX[i];\n    if(e.sourceUrl && url && e.sourceUrl===url)return e;\n    if(e.title && item.title && normTitle(e.title)===normTitle(item.title))return e;\n  }\n  return null;\n}\n" +
     "function swiperCardHtml(card){\n" +
     "  var thumb=card.thumbnail?'<img class=\"poster\" src=\"'+catalogEscape(card.thumbnail)+'\" alt=\"\" loading=\"lazy\">':'<div class=\"poster-fallback\">🎬</div>';\n" +
     "  var badges='';\n" +

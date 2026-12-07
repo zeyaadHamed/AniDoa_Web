@@ -19,14 +19,29 @@
 
 // مفتاح Innertube العام المضمّن في تطبيقات يوتيوب (ليس مفتاحاً سرياً خاصاً بالمستخدم)
 const INNERTUBE_API_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
-const INNERTUBE_PLAYER_URL = "https://www.youtube.com/youtubei/v1/player?key=" + INNERTUBE_API_KEY;
-const INNERTUBE_SEARCH_URL = "https://www.youtube.com/youtubei/v1/search?key=" + INNERTUBE_API_KEY;
-
+// يوتيوب قد يحجب طلبات Innertube من عناوين Cloudflare (مثبت بالتجربة
+// الحية 2026-12-08: نفس الطلب ينجح من سيرفر عادي ويفشل من الـ Worker) —
+// تُجرَّب مضيفات Innertube بالترتيب، ويُسجَّل أيها نجح في debug.
+const INNERTUBE_HOSTS = ["https://www.youtube.com", "https://youtubei.googleapis.com"];
 const INVIDIOUS_SERVERS = [
   "https://inv.nadeko.net",
   "https://invidious.privacyredirect.com",
   "https://iv.datura.network",
 ];
+
+/**
+ * حاوية تشخيص لمسار الترجمة: أي خطوة فشلت وأين — تُعرض في استجابة
+ * /api/subtitles عند طلبها صراحة (?debug=1) فقط، ولا تظهر في واجهة الزائر.
+ * الشكل: { search: [{query, source, status, count, error, host}], captions: [{level, status, error, host}] }
+ */
+export function createSubtitleDebug() {
+  return { search: [], captions: [] };
+}
+
+function debugRecord(debug, section, entry) {
+  if (!debug || !Array.isArray(debug[section])) return;
+  debug[section].push(entry);
+}
 
 export class NoSubtitlesError extends Error {
   constructor(message) {
@@ -314,9 +329,10 @@ async function fetchCaptionTrack(baseUrl) {
 }
 
 /**
- * المستوى 1: Innertube — محاولة بعميل واحد (android أو ios).
+ * المستوى 1: Innertube — محاولة بعميل واحد (android أو ios)، مع تجربة
+ * مضيفي Innertube بالترتيب (www.youtube.com ثم youtubei.googleapis.com).
  */
-async function tryInnertubeClient(videoId, clientName) {
+async function tryInnertubeClient(videoId, clientName, debug) {
   const isAndroid = clientName === "ANDROID";
   // نسخ العميل المُثبتة بالتجربة الحية (2026-12-08): الإصدارات القديمة
   // 19.09.37 / 19.09.3 تردّ HTTP 400 "Precondition check failed" من يوتيوب.
@@ -343,77 +359,117 @@ async function tryInnertubeClient(videoId, clientName) {
     : "com.google.ios.youtube/20.09.3 (iPhone14,3; U; CPU iOS 17_4_1 like Mac OS X)";
   const clientHeaderName = isAndroid ? "3" : "5";
   const clientHeaderVersion = isAndroid ? "20.10.38" : "20.09.3";
+  const level = "innertube-" + clientName.toLowerCase();
 
-  const response = await fetchWithTimeout(
-    INNERTUBE_PLAYER_URL,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "User-Agent": userAgent,
-        "X-YouTube-Client-Name": clientHeaderName,
-        "X-YouTube-Client-Version": clientHeaderVersion,
-        Accept: "application/json",
-      },
-      body: JSON.stringify({
-        context: { client },
-        videoId,
-        playbackContext: { contentPlaybackContext: { vis: 0, splay: false, lact: 0, signatureTimestamp: 0 } },
-        racyCheckOk: true,
-        contentCheckOk: true,
-      }),
-    },
-    10000
-  );
-  if (!response.ok) {
-    throw new Error("Innertube " + clientName + " HTTP " + response.status);
+  let lastError = null;
+  for (const host of INNERTUBE_HOSTS) {
+    try {
+      const response = await fetchWithTimeout(
+        host + "/youtubei/v1/player?key=" + INNERTUBE_API_KEY,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "User-Agent": userAgent,
+            "X-YouTube-Client-Name": clientHeaderName,
+            "X-YouTube-Client-Version": clientHeaderVersion,
+            Accept: "application/json",
+          },
+          body: JSON.stringify({
+            context: { client },
+            videoId,
+            playbackContext: { contentPlaybackContext: { vis: 0, splay: false, lact: 0, signatureTimestamp: 0 } },
+            racyCheckOk: true,
+            contentCheckOk: true,
+          }),
+        },
+        10000
+      );
+      if (!response.ok) {
+        throw new Error("Innertube " + clientName + " HTTP " + response.status);
+      }
+      const data = await response.json();
+      const renderer = data && data.captions && data.captions.playerCaptionsTracklistRenderer;
+      if (!renderer || !Array.isArray(renderer.captionTracks) || renderer.captionTracks.length === 0) {
+        throw new Error("Innertube " + clientName + ": لا توجد مسارات ترجمة");
+      }
+      const track = pickEnglishTrack(renderer.captionTracks);
+      if (!track || !track.baseUrl) {
+        throw new Error("Innertube " + clientName + ": لا يوجد مسار إنجليزي");
+      }
+      const cues = await fetchCaptionTrack(track.baseUrl);
+      if (cues.length === 0) {
+        throw new Error("Innertube " + clientName + ": مسار الترجمة فارغ");
+      }
+      debugRecord(debug, "captions", { level, host, status: "ok", cues: cues.length });
+      return cues;
+    } catch (e) {
+      lastError = e;
+      debugRecord(debug, "captions", { level, host, status: "error", error: (e && e.message) || String(e) });
+    }
   }
-  const data = await response.json();
-  const renderer = data && data.captions && data.captions.playerCaptionsTracklistRenderer;
-  if (!renderer || !Array.isArray(renderer.captionTracks) || renderer.captionTracks.length === 0) {
-    throw new Error("Innertube " + clientName + ": لا توجد مسارات ترجمة");
-  }
-  const track = pickEnglishTrack(renderer.captionTracks);
-  if (!track || !track.baseUrl) {
-    throw new Error("Innertube " + clientName + ": لا يوجد مسار إنجليزي");
-  }
-  const cues = await fetchCaptionTrack(track.baseUrl);
-  if (cues.length === 0) {
-    throw new Error("Innertube " + clientName + ": مسار الترجمة فارغ");
-  }
-  return cues;
+  throw lastError || new Error("Innertube " + clientName + " failed on all hosts");
 }
 
 /**
  * المستوى 1: Innertube — Android ثم iOS.
  */
-async function fetchViaInnertube(videoId) {
+async function fetchViaInnertube(videoId, debug) {
   try {
-    const cues = await tryInnertubeClient(videoId, "ANDROID");
+    const cues = await tryInnertubeClient(videoId, "ANDROID", debug);
     return { cues, source: "innertube" };
   } catch (androidError) {
     console.error("[AniDoa] Innertube Android failed:", androidError && androidError.message);
   }
-  const cues = await tryInnertubeClient(videoId, "IOS");
+  const cues = await tryInnertubeClient(videoId, "IOS", debug);
   return { cues, source: "innertube" };
+}
+
+/**
+ * المستوى 1.5: TimedText المباشر — لا يحتاج Innertube ولا مفتاحاً، فقط
+ * معرّف الفيديو. يُجرَّب المسار اليدوي ثم التلقائي (kind=asr). قد يردّ
+ * فارغاً (200 مع 0 بايت) إن لم تتوفر ترجمة إنجليزية لهذا الفيديو.
+ */
+async function fetchViaTimedText(videoId, debug) {
+  const variants = [
+    "https://www.youtube.com/api/timedtext?v=" + encodeURIComponent(videoId) + "&lang=en",
+    "https://www.youtube.com/api/timedtext?v=" + encodeURIComponent(videoId) + "&lang=en&kind=asr",
+  ];
+  let lastError = null;
+  for (const baseUrl of variants) {
+    try {
+      const cues = await fetchCaptionTrack(baseUrl);
+      if (!cues || cues.length === 0) {
+        throw new Error("TimedText: مسار الترجمة فارغ");
+      }
+      debugRecord(debug, "captions", { level: "timedtext", status: "ok", cues: cues.length, variant: baseUrl.includes("kind=asr") ? "asr" : "manual" });
+      return { cues, source: "timedtext" };
+    } catch (e) {
+      lastError = e;
+      debugRecord(debug, "captions", { level: "timedtext", status: "error", error: (e && e.message) || String(e), variant: baseUrl.includes("kind=asr") ? "asr" : "manual" });
+    }
+  }
+  throw lastError || new Error("TimedText failed");
 }
 
 /**
  * المستوى 2: Invidious — تدوير بين 3 سيرفرات.
  */
-async function fetchViaInvidious(videoId) {
+async function fetchViaInvidious(videoId, debug) {
   let lastError = null;
   for (const server of INVIDIOUS_SERVERS) {
     try {
       const response = await fetchWithTimeout(server + "/api/v1/videos/" + encodeURIComponent(videoId), {}, 8000);
       if (!response.ok) {
         lastError = new Error("Invidious " + server + " HTTP " + response.status);
+        debugRecord(debug, "captions", { level: "invidious", host: server, status: "error", error: lastError.message });
         continue;
       }
       const data = await response.json();
       const captions = data && data.captions;
       if (!Array.isArray(captions) || captions.length === 0) {
         lastError = new Error("Invidious " + server + ": لا توجد ترجمات");
+        debugRecord(debug, "captions", { level: "invidious", host: server, status: "error", error: lastError.message });
         continue;
       }
       const enCap =
@@ -421,12 +477,14 @@ async function fetchViaInvidious(videoId) {
         captions.find((c) => c && typeof c.languageCode === "string" && c.languageCode.startsWith("en"));
       if (!enCap || !enCap.url) {
         lastError = new Error("Invidious " + server + ": لا توجد ترجمة إنجليزية");
+        debugRecord(debug, "captions", { level: "invidious", host: server, status: "error", error: lastError.message });
         continue;
       }
       const captionUrl = enCap.url.startsWith("http") ? enCap.url : server + enCap.url;
       const subResponse = await fetchWithTimeout(captionUrl, {}, 8000);
       if (!subResponse.ok) {
         lastError = new Error("Invidious subtitle fetch HTTP " + subResponse.status);
+        debugRecord(debug, "captions", { level: "invidious", host: server, status: "error", error: lastError.message });
         continue;
       }
       const subText = await subResponse.text();
@@ -446,11 +504,14 @@ async function fetchViaInvidious(videoId) {
       }
       if (cues.length === 0) {
         lastError = new Error("Invidious " + server + ": ملف الترجمة فارغ");
+        debugRecord(debug, "captions", { level: "invidious", host: server, status: "error", error: lastError.message });
         continue;
       }
+      debugRecord(debug, "captions", { level: "invidious", host: server, status: "ok", cues: cues.length });
       return { cues, source: "invidious" };
     } catch (e) {
       lastError = e;
+      debugRecord(debug, "captions", { level: "invidious", host: server, status: "error", error: (e && e.message) || String(e) });
       console.error("[AniDoa] Invidious " + server + " failed:", e && e.message);
     }
   }
@@ -460,9 +521,10 @@ async function fetchViaInvidious(videoId) {
 /**
  * المستوى 3: Supadata API (يتطلب SUPADATA_API_KEY).
  */
-async function fetchViaSupadata(videoId, env) {
+async function fetchViaSupadata(videoId, env, debug) {
   const apiKey = env && env.SUPADATA_API_KEY;
   if (!apiKey) {
+    debugRecord(debug, "captions", { level: "supadata", status: "error", error: "Supadata غير مفعّل — لا يوجد SUPADATA_API_KEY" });
     throw new Error("Supadata غير مفعّل — لا يوجد SUPADATA_API_KEY");
   }
   const url =
@@ -473,6 +535,7 @@ async function fetchViaSupadata(videoId, env) {
     15000
   );
   if (!response.ok) {
+    debugRecord(debug, "captions", { level: "supadata", status: "error", error: "Supadata HTTP " + response.status });
     throw new Error("Supadata HTTP " + response.status);
   }
   const data = await response.json();
@@ -502,24 +565,61 @@ async function fetchViaSupadata(videoId, env) {
   }
   const cleaned = dedupeAndSortCues(cues);
   if (cleaned.length === 0) {
+    debugRecord(debug, "captions", { level: "supadata", status: "error", error: "Supadata: النص المفرّغ فارغ بعد التنظيف" });
     throw new Error("Supadata: النص المفرّغ فارغ بعد التنظيف");
   }
+  debugRecord(debug, "captions", { level: "supadata", status: "ok", cues: cleaned.length });
   return { cues: cleaned, source: "supadata" };
 }
 
 /**
+ * بحث Invidious عن فيديو حلقة — احتياطي لمطابقة الفيديو عندما يفشل بحث
+ * Innertube (مثلاً حجب يوتيوب لعناوين الـ Worker): سيرفرات Invidious
+ * تجلب من يوتيوب من جانبها، فتبقى المطابقة ممكنة حتى لو حُجب Innertube.
+ */
+export async function searchInvidiousForEpisode(query, debug) {
+  let lastError = null;
+  for (const server of INVIDIOUS_SERVERS) {
+    try {
+      const response = await fetchWithTimeout(
+        server + "/api/v1/search?q=" + encodeURIComponent(query) + "&type=video",
+        {},
+        8000
+      );
+      if (!response.ok) {
+        lastError = new Error("Invidious search " + server + " HTTP " + response.status);
+        debugRecord(debug, "search", { query, source: "invidious", host: server, status: "error", error: lastError.message });
+        continue;
+      }
+      const data = await response.json();
+      const items = (Array.isArray(data) ? data : [])
+        .filter((item) => item && typeof item.videoId === "string" && /^[A-Za-z0-9_-]{11}$/.test(item.videoId))
+        .map((item) => ({ videoId: item.videoId, title: item.title || "", url: "/watch?v=" + item.videoId }));
+      debugRecord(debug, "search", { query, source: "invidious", host: server, status: "ok", count: items.length });
+      if (items.length) return items;
+      lastError = new Error("Invidious search " + server + ": لا نتائج");
+    } catch (e) {
+      lastError = e;
+      debugRecord(debug, "search", { query, source: "invidious", host: server, status: "error", error: (e && e.message) || String(e) });
+    }
+  }
+  throw lastError || new Error("فشل بحث Invidious");
+}
+
+/**
  * الدالة الرئيسية: سحب الترجمة الإنجليزية لفيديو يوتيوب مع Fallback متدرج.
+ * الترتيب: Innertube → TimedText المباشر → Invidious → Supadata.
  * تُستخدم كمصدر ترجمة فقط لحلقات AnimeXin (بعد مطابقتها مع فيديو يوتيوب) —
  * لا تُستخدم كمصدر فيديو ولا مشغل. لا تتوقف أبداً بخطأ شبكة عابر —
  * تجرّب كل المستويات ثم ترمي NoSubtitlesError.
  */
-export async function getEnglishSubtitles(videoId, env) {
+export async function getEnglishSubtitles(videoId, env, debug) {
   if (!videoId || typeof videoId !== "string") {
     throw new NoSubtitlesError("معرّف الفيديو غير صالح");
   }
 
   try {
-    const result = await fetchViaInnertube(videoId);
+    const result = await fetchViaInnertube(videoId, debug);
     console.log("[AniDoa] Subtitles via innertube, cues=" + result.cues.length);
     return result;
   } catch (e) {
@@ -527,7 +627,15 @@ export async function getEnglishSubtitles(videoId, env) {
   }
 
   try {
-    const result = await fetchViaInvidious(videoId);
+    const result = await fetchViaTimedText(videoId, debug);
+    console.log("[AniDoa] Subtitles via timedtext, cues=" + result.cues.length);
+    return result;
+  } catch (e) {
+    console.error("[AniDoa] Level 1.5 TimedText failed:", e && e.message);
+  }
+
+  try {
+    const result = await fetchViaInvidious(videoId, debug);
     console.log("[AniDoa] Subtitles via invidious, cues=" + result.cues.length);
     return result;
   } catch (e) {
@@ -535,7 +643,7 @@ export async function getEnglishSubtitles(videoId, env) {
   }
 
   try {
-    const result = await fetchViaSupadata(videoId, env);
+    const result = await fetchViaSupadata(videoId, env, debug);
     console.log("[AniDoa] Subtitles via supadata, cues=" + result.cues.length);
     return result;
   } catch (e) {
@@ -636,34 +744,46 @@ export function extractSearchVideos(root) {
  * بحث Innertube بعميل WEB: عميلا ANDROID/iOS يردّان نتائج بحث بصيغة
  * compactVideoRenderer لا يلتقطها مستخرج النتائج، بينما WEB يردّ
  * videoRenderer (المدعوم). مُثبت بالتجربة الحية 2026-12-08.
+ * تُجرَّب مضيفات Innertube بالترتيب عند الحجب.
  */
-async function searchInnertubeForEpisode(query) {
-  const response = await fetchWithTimeout(
-    INNERTUBE_SEARCH_URL,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        "X-YouTube-Client-Name": "1",
-        "X-YouTube-Client-Version": "2.20240111.09.00",
-        Accept: "application/json",
-      },
-      body: JSON.stringify({
-        context: {
-          client: { clientName: "WEB", clientVersion: "2.20240111.09.00", hl: "en", gl: "US" },
-          user: { lockedSafetyMode: false },
-          request: { useSsl: true },
+async function searchInnertubeForEpisode(query, debug) {
+  let lastError = null;
+  for (const host of INNERTUBE_HOSTS) {
+    try {
+      const response = await fetchWithTimeout(
+        host + "/youtubei/v1/search?key=" + INNERTUBE_API_KEY,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "X-YouTube-Client-Name": "1",
+            "X-YouTube-Client-Version": "2.20240111.09.00",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({
+            context: {
+              client: { clientName: "WEB", clientVersion: "2.20240111.09.00", hl: "en", gl: "US" },
+              user: { lockedSafetyMode: false },
+              request: { useSsl: true },
+            },
+            query,
+          }),
         },
-        query,
-      }),
-    },
-    10000
-  );
-  if (!response.ok) {
-    throw new Error("Innertube search HTTP " + response.status);
+        10000
+      );
+      if (!response.ok) {
+        throw new Error("Innertube search HTTP " + response.status);
+      }
+      const items = extractSearchVideos(await response.json());
+      debugRecord(debug, "search", { query, source: "innertube", host, status: "ok", count: items.length });
+      return items;
+    } catch (e) {
+      lastError = e;
+      debugRecord(debug, "search", { query, source: "innertube", host, status: "error", error: (e && e.message) || String(e) });
+    }
   }
-  return extractSearchVideos(await response.json());
+  throw lastError || new Error("Innertube search failed on all hosts");
 }
 
 /**
@@ -683,7 +803,7 @@ export function stripProviderSuffix(title) {
     .trim();
 }
 
-export async function findYouTubeVideoForEpisode(seriesTitle, episodeTitle, episodeIndex) {
+export async function findYouTubeVideoForEpisode(seriesTitle, episodeTitle, episodeIndex, debug) {
   const episodeNumber = (Number.isInteger(episodeIndex) ? episodeIndex : 0) + 1;
   const queries = [];
   const base = stripProviderSuffix(seriesTitle);
@@ -692,14 +812,23 @@ export async function findYouTubeVideoForEpisode(seriesTitle, episodeTitle, epis
     const query = base + " " + form;
     if (!queries.includes(query)) queries.push(query);
   }
-  // Piped متوقف (سيرفراته لا ترد) فلا نعتمد عليه أبداً — بحث Innertube مباشرة.
+  // Piped متوقف (سيرفراته لا ترد) فلا نعتمد عليه أبداً — بحث Innertube
+  // مباشرة، وعند فشله يُجرَّب بحث Invidious (سيرفراته تجلب من يوتيوب).
   for (const query of queries) {
     let items = [];
     try {
-      items = await searchInnertubeForEpisode(query);
+      items = await searchInnertubeForEpisode(query, debug);
     } catch (e) {
       console.error("[AniDoa] Innertube search failed:", e && e.message);
       items = [];
+    }
+    if (!items.length) {
+      try {
+        items = await searchInvidiousForEpisode(query, debug);
+      } catch (e) {
+        console.error("[AniDoa] Invidious search failed:", e && e.message);
+        items = [];
+      }
     }
     const scored = items
       .map((item) => {

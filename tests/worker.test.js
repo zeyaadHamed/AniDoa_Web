@@ -1076,7 +1076,7 @@ test("GET /api/catalog/browse returns a provider list and caches it", async () =
     assert.equal(firstBody.series[0].title, "Martial Master");
     const second = await worker.fetch(new Request("https://anidoa.test/api/catalog/browse?provider=animxin"), env);
     assert.equal(second.status, 200);
-    assert.equal(calls, 2, "browse should fetch list + home pages once, then serve from cache");
+    assert.equal(calls, 3, "browse should fetch the two list pages once, plus one poster backfill for the poster-less entry, then serve from cache");
     const bad = await worker.fetch(new Request("https://anidoa.test/api/catalog/browse?provider=nope"), env);
     assert.equal(bad.status, 400);
   } finally {
@@ -1114,4 +1114,194 @@ test("GET /favicon.svg serves the AniDoa logo as SVG", async () => {
   const text = await response.text();
   assert.ok(text.includes("<svg"));
   assert.ok(text.includes("qiGrad"));
+});
+
+test("mirror-independent playlistId: series page from another mirror finds the library entry and migrates it", async () => {
+  const { createHash } = await import("node:crypto");
+  const shaId = (prefix, value) => prefix + createHash("sha256").update(value).digest("hex").slice(0, 24);
+  const legacyId = shaId("SRC_", "animxin:https://animxin.asia/anime/shrounding-the-heavens/");
+  const canonicalId = shaId("SRC_", "animxin:slug:shrounding-the-heavens");
+  assert.notEqual(legacyId, canonicalId, "legacy and canonical ids must differ for this test to mean anything");
+  const legacyVideoId = shaId("DM_", "animxin:https://animxin.asia/shrouding-the-heavens-episode-192-indonesia-english-sub/");
+  const kv = makeKv({
+    ["playlist:" + legacyId]: JSON.stringify({
+      playlistId: legacyId,
+      providerId: "animxin",
+      sourceType: "provider",
+      sourceUrl: "https://animxin.asia/anime/shrounding-the-heavens/",
+      title: "Shrouding the Heavens",
+      thumbnail: "",
+      episodes: [
+        {
+          videoId: legacyVideoId,
+          title: "Episode 192",
+          position: 0,
+          episodeNumber: 192,
+          sourceUrl: "https://animxin.asia/shrouding-the-heavens-episode-192-indonesia-english-sub/",
+          providerId: "animxin",
+          sourceType: "provider",
+        },
+      ],
+      fetchedAt: "2026-12-07T00:00:00.000Z",
+    }),
+    "series:index": JSON.stringify([
+      {
+        playlistId: legacyId,
+        providerId: "animxin",
+        sourceType: "provider",
+        sourceUrl: "https://animxin.asia/anime/shrounding-the-heavens/",
+        title: "Shrouding the Heavens",
+        thumbnail: "",
+        episodeCount: 1,
+        truncated: false,
+        fetchedAt: "2026-12-07T00:00:00.000Z",
+        addedAt: "2026-12-07T00:00:00.000Z",
+      },
+    ]),
+  });
+  const env = { ANIDOA_KV: kv };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(
+      '<title>Shrouding the Heavens</title><a href="/shrounding-the-heavens-episode-192-indonesia-english-sub/">Shrouding the Heavens Episode 192</a>',
+      { status: 200 }
+    );
+  try {
+    // Opened from the OTHER mirror (animexin.dev) than the one it was stored under (animxin.asia).
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/series?provider=animxin&url=" + encodeURIComponent("https://animexin.dev/anime/shrounding-the-heavens/")),
+      env
+    );
+    const body = await response.text();
+    assert.equal(response.status, 200);
+    assert.ok(body.includes("شاهد أحدث حلقة"), "series page must render the in-library view");
+    assert.ok(body.includes("/watch?playlist=" + canonicalId), "watch links must use the canonical playlist id");
+    assert.ok(!body.includes("/watch?playlist=" + legacyId), "watch links must not use the legacy id");
+    assert.equal(await kv.get("playlist:" + legacyId), null, "legacy playlist key must be removed");
+    const migrated = JSON.parse(await kv.get("playlist:" + canonicalId));
+    assert.equal(migrated.title, "Shrouding the Heavens");
+    const index = JSON.parse(await kv.get("series:index"));
+    assert.equal(index.length, 1);
+    assert.equal(index[0].playlistId, canonicalId);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("import from another mirror does not duplicate a series stored under a legacy id", async () => {
+  const { createHash } = await import("node:crypto");
+  const shaId = (prefix, value) => prefix + createHash("sha256").update(value).digest("hex").slice(0, 24);
+  const legacyId = shaId("SRC_", "animxin:https://animxin.asia/anime/shrounding-the-heavens/");
+  const canonicalId = shaId("SRC_", "animxin:slug:shrounding-the-heavens");
+  const kv = makeKv({
+    ["playlist:" + legacyId]: JSON.stringify({
+      playlistId: legacyId,
+      providerId: "animxin",
+      sourceType: "provider",
+      sourceUrl: "https://animxin.asia/anime/shrounding-the-heavens/",
+      title: "Shrouding the Heavens",
+      thumbnail: "",
+      episodes: [
+        {
+          videoId: shaId("DM_", "animxin:https://animxin.asia/shrouding-the-heavens-episode-192-indonesia-english-sub/"),
+          title: "Episode 192",
+          position: 0,
+          episodeNumber: 192,
+          sourceUrl: "https://animxin.asia/shrouding-the-heavens-episode-192-indonesia-english-sub/",
+          providerId: "animxin",
+          sourceType: "provider",
+        },
+      ],
+      fetchedAt: "2026-12-07T00:00:00.000Z",
+    }),
+    "series:index": JSON.stringify([
+      {
+        playlistId: legacyId,
+        providerId: "animxin",
+        sourceType: "provider",
+        sourceUrl: "https://animxin.asia/anime/shrounding-the-heavens/",
+        title: "Shrouding the Heavens",
+        thumbnail: "",
+        episodeCount: 1,
+        truncated: false,
+        fetchedAt: "2026-12-07T00:00:00.000Z",
+        addedAt: "2026-12-07T00:00:00.000Z",
+      },
+    ]),
+  });
+  const env = { ANIDOA_KV: kv };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(
+      '<title>Shrouding the Heavens</title><a href="/shrounding-the-heavens-episode-192-indonesia-english-sub/">Shrouding the Heavens Episode 192</a>',
+      { status: 200 }
+    );
+  try {
+    const response = await worker.fetch(
+      jsonRequest("https://anidoa.test/api/catalog/import", "POST", {
+        providerId: "animxin",
+        url: "https://animexin.dev/anime/shrounding-the-heavens/",
+      }),
+      env
+    );
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.series.playlistId, canonicalId);
+    const index = JSON.parse(await kv.get("series:index"));
+    assert.equal(index.length, 1, "import must not duplicate the series in the index");
+    assert.equal(index[0].playlistId, canonicalId);
+    assert.equal(await kv.get("playlist:" + legacyId), null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("GET /api/subtitles returns step-by-step debug only with ?debug=1", async () => {
+  const kv = makeKv({
+    ["playlist:" + PLAYLIST_ID]: JSON.stringify({
+      playlistId: PLAYLIST_ID,
+      providerId: "animxin",
+      sourceType: "provider",
+      sourceUrl: "https://animxin.asia/test-donghua/",
+      title: "Test Donghua",
+      thumbnail: "",
+      episodes: [
+        {
+          videoId: VIDEO_ID,
+          title: "Episode 1",
+          position: 0,
+          episodeNumber: 1,
+          sourceUrl: "https://animxin.asia/test-donghua-episode-1/",
+          providerId: "animxin",
+          sourceType: "provider",
+        },
+      ],
+    }),
+    "series:index": JSON.stringify([]),
+  });
+  const env = { ANIDOA_KV: kv };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("Forbidden", { status: 403 });
+  try {
+    const plain = await worker.fetch(
+      new Request("https://anidoa.test/api/subtitles?playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID),
+      env
+    );
+    const plainBody = await plain.json();
+    assert.equal(plain.status, 404);
+    assert.equal(plainBody.code, "NO_SUBTITLES");
+    assert.equal("debug" in plainBody, false, "debug must stay out of the normal visitor response");
+    const debugged = await worker.fetch(
+      new Request("https://anidoa.test/api/subtitles?playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID + "&debug=1"),
+      env
+    );
+    const debugBody = await debugged.json();
+    assert.equal(debugged.status, 404);
+    assert.equal(debugBody.code, "NO_SUBTITLES");
+    assert.ok(Array.isArray(debugBody.debug.search) && debugBody.debug.search.length > 0, "debug must record search attempts");
+    assert.ok(debugBody.debug.search.some((s) => s.source === "innertube" && s.status === "error" && String(s.error).includes("403")));
+    assert.ok(debugBody.debug.search.some((s) => s.source === "invidious"), "debug must record the Invidious fallback attempts");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

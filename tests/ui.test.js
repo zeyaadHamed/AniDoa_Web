@@ -69,6 +69,17 @@ describe("renderHome", () => {
     // Fix 8: already-added state for search results.
     assert.ok(html.includes("alreadyAdded"), "already-added check missing");
     assert.ok(html.includes("في المكتبة ✓"), "already-added button state missing");
+    // The title fallback must apply even when the stored entry has a
+    // sourceUrl on another mirror — otherwise a series found via a
+    // different mirror never shows as already added.
+    assert.ok(
+      html.includes("if(e.title && item.title && normTitle(e.title)===normTitle(item.title))return e;"),
+      "alreadyAdded must fall back to the normalized title for any stored entry"
+    );
+    assert.ok(
+      !html.includes("if(!e.sourceUrl && e.title"),
+      "alreadyAdded must not gate the title fallback on a missing sourceUrl"
+    );
   });
 
   it("shows the truncated badge when a series is capped at 2000 episodes", () => {

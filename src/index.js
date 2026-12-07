@@ -37,9 +37,9 @@
  *   ANIDOA_RATE_LIMITER (DurableObjectNamespace)
  */
 
-import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT } from "./subtitles.js";
+import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT, createSubtitleDebug } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
-import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl } from "./catalog.js";
+import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
 import { translateSubtitles, getActiveModel } from "./translator.js";
 import { renderHome, renderExternalWatchPage, renderErrorPage, renderLibraryPage, renderSeriesPage, logoSVG } from "./ui.js";
@@ -288,12 +288,17 @@ async function handleGetSubtitles(request, env, url) {
     return errorResponse("لا توجد ترجمة عربية محفوظة لهذه الحلقة بعد. ارفع ملف SRT أو VTT لترجمته.", 404, { code: "NO_SUBTITLES", manual: true });
   }
   let english = null;
+  // تشخيص خطوة بخطوة لمسار الترجمة (بحث الفيديو + سحب الترجمة):
+  // يُعرض في الاستجابة عند طلب ?debug=1 فقط، ولا يظهر في واجهة الزائر.
+  const subtitleDebug = createSubtitleDebug();
+  const wantDebug = url.searchParams.get("debug") === "1";
   try {
     const match = await findYouTubeVideoForEpisode(
       series.title || "",
       episode.title || "",
       // رقم الحلقة الحقيقي (وليس موضعها في القائمة) لمطابقة يوتيوب.
-      (typeof episode.episodeNumber === "number" ? episode.episodeNumber : (typeof episode.position === "number" ? episode.position + 1 : 1)) - 1
+      (typeof episode.episodeNumber === "number" ? episode.episodeNumber : (typeof episode.position === "number" ? episode.position + 1 : 1)) - 1,
+      subtitleDebug
     );
     if (!match || !Array.isArray(match.candidates) || match.candidates.length === 0) {
       throw new NoSubtitlesError("لم نجد حلقة مطابقة لسحب ترجمتها.");
@@ -301,7 +306,7 @@ async function handleGetSubtitles(request, env, url) {
     let lastError = null;
     for (const candidate of match.candidates.slice(0, 3)) {
       try {
-        english = await getEnglishSubtitles(candidate.videoId, env);
+        english = await getEnglishSubtitles(candidate.videoId, env, subtitleDebug);
         break;
       } catch (e) {
         lastError = e;
@@ -313,7 +318,9 @@ async function handleGetSubtitles(request, env, url) {
     return errorResponse(
       "تعذّر العثور على ترجمة إنجليزية لهذه الحلقة. يمكنك رفع ملف .srt أو لصق نص الترجمة ليترجمها السيرفر فوراً.",
       404,
-      { code: "NO_SUBTITLES", manual: true }
+      wantDebug
+        ? { code: "NO_SUBTITLES", manual: true, debug: subtitleDebug }
+        : { code: "NO_SUBTITLES", manual: true }
     );
   }
   const limit = await checkRateLimit(env, request, videoId);
@@ -437,6 +444,87 @@ async function stableSourceId(prefix, value) {
   return prefix + hex.slice(0, 24);
 }
 
+/**
+ * معرّفات مستقلة عن المرآة: نفس المسلسل يُفتح من رابط مصدر على مرآة
+ * مختلفة عن المرآة التي خُزّن تحتها، فكان يحسب playlistId مختلفاً
+ * وتقود أزرار المشاهدة إلى 404. المعرّف الآن من سلَغ المسلسل (أو مسار
+ * الحلقة) لا من النطاق الكامل. عند غياب السلَغ يُستخدم الرابط الكامل
+ * كما كان (احتياطي آمن بلا تصادم).
+ */
+function canonicalPathname(url) {
+  try {
+    const parsed = new URL(url);
+    let path = parsed.pathname || "";
+    try { path = decodeURIComponent(path); } catch { /* keep raw */ }
+    if (path.length > 1 && path.endsWith("/")) path = path.slice(0, -1);
+    return path;
+  } catch {
+    return "";
+  }
+}
+
+async function canonicalSeriesId(providerId, url) {
+  const slug = seriesSlugFromUrl(providerId, url);
+  if (slug) return stableSourceId("SRC_", providerId + ":slug:" + slug.toLowerCase());
+  return stableSourceId("SRC_", providerId + ":" + String(url || ""));
+}
+
+async function canonicalVideoId(providerId, url) {
+  const path = canonicalPathname(url);
+  if (path) return stableSourceId("DM_", providerId + ":ep:" + path);
+  return stableSourceId("DM_", providerId + ":" + String(url || ""));
+}
+
+/**
+ * معرّفات الإرث لمسلسل: الإصدارات القديمة حسبت الـ id من الرابط الكامل
+ * (النطاق + المسار)، فالمسلسل المخزّن قد يكون تحت أي مرآة وبأي من
+ * صيغتي المسار (/<slug>/ أو /anime/<slug>/، بشرطة أخيرة أو بدونها).
+ * تُفحص عند غياب المعرف القانوني لترحيل الإدخال القديم بدل تكراره.
+ */
+async function legacySeriesIds(providerId, url) {
+  const provider = getProvider(providerId);
+  if (!provider) return [];
+  const slug = seriesSlugFromUrl(providerId, url);
+  if (!slug) return [];
+  const paths = ["/" + slug + "/", "/anime/" + slug + "/", "/" + slug, "/anime/" + slug];
+  const ids = [];
+  for (const mirror of provider.mirrors || []) {
+    let origin = "";
+    try { origin = new URL(mirror).origin; } catch { continue; }
+    for (const path of paths) {
+      ids.push(await stableSourceId("SRC_", providerId + ":" + origin + path));
+    }
+  }
+  return [...new Set(ids)];
+}
+
+async function findSeriesByCanonicalOrLegacy(env, providerId, sourceUrl) {
+  const canonicalId = await canonicalSeriesId(providerId, sourceUrl);
+  let series = await kvGetJson(env, "playlist:" + canonicalId);
+  if (series) return { series, playlistId: canonicalId, migrated: false };
+  for (const legacyId of await legacySeriesIds(providerId, sourceUrl)) {
+    if (legacyId === canonicalId) continue;
+    series = await kvGetJson(env, "playlist:" + legacyId);
+    if (series) {
+      return { series, playlistId: legacyId, legacyPlaylistId: legacyId, canonicalPlaylistId: canonicalId, migrated: false };
+    }
+  }
+  return { series: null, playlistId: canonicalId };
+}
+
+async function migrateSeriesPlaylistId(env, series, legacyPlaylistId, canonicalPlaylistId) {
+  const migrated = { ...series, playlistId: canonicalPlaylistId };
+  await kvPutJson(env, "playlist:" + canonicalPlaylistId, migrated);
+  await kvDelete(env, "playlist:" + legacyPlaylistId);
+  const index = await listSeriesIndex(env);
+  const at = index.findIndex((item) => item.playlistId === legacyPlaylistId);
+  if (at >= 0) {
+    index[at] = { ...index[at], playlistId: canonicalPlaylistId };
+    await saveSeriesIndex(env, index);
+  }
+  return migrated;
+}
+
 async function handleImportProviderSeries(request, env) {
   const parsed = await readJsonBody(request, MAX_JSON_REQUEST_BYTES);
   if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
@@ -446,9 +534,22 @@ async function handleImportProviderSeries(request, env) {
   try {
     const found = await fetchProviderSeries(providerId, sourceUrl);
     if (!found.episodes.length) return errorResponse("لم أجد حلقات قابلة للاستيراد في صفحة المسلسل.", 422);
-    const playlistId = await stableSourceId("SRC_", providerId + ":" + found.sourceUrl);
+    const playlistId = await canonicalSeriesId(providerId, found.sourceUrl);
+    // ترحيل إدخال إرث: نفس المسلسل مخزّن تحت معرّف مرآة قديم — يُحذف
+    // المفتاح القديم من الفهرس حتى لا يتكرر المسلسل، ثم يُستورد من جديد
+    // تحت المعرف القانوني المستقل عن المرآة.
+    const legacy = await findSeriesByCanonicalOrLegacy(env, providerId, found.sourceUrl);
+    if (legacy.series && legacy.legacyPlaylistId) {
+      await kvDelete(env, "playlist:" + legacy.legacyPlaylistId);
+      const staleIndex = await listSeriesIndex(env);
+      const staleAt = staleIndex.findIndex((item) => item.playlistId === legacy.legacyPlaylistId);
+      if (staleAt >= 0) {
+        staleIndex.splice(staleAt, 1);
+        await saveSeriesIndex(env, staleIndex);
+      }
+    }
     const episodes = await Promise.all(found.episodes.map(async (episode) => ({
-      videoId: await stableSourceId("DM_", providerId + ":" + episode.url),
+      videoId: await canonicalVideoId(providerId, episode.url),
       title: episode.title,
       thumbnail: "",
       position: episode.position,
@@ -599,7 +700,7 @@ async function refreshImportedProviderSeries(env) {
         const old = oldByUrl.get(episode.url);
         return {
           ...(old || {}),
-          videoId: old ? old.videoId : await stableSourceId("DM_", existing.providerId + ":" + episode.url),
+          videoId: old ? old.videoId : await canonicalVideoId(existing.providerId, episode.url),
           title: episode.title,
           thumbnail: old && old.thumbnail || "",
           position: episode.position,
@@ -808,14 +909,18 @@ async function handleSeries(env, url) {
     if (!found.episodes.length) {
       return htmlResponse(renderErrorPage("تعذر قراءة حلقات المسلسل", "لم نجد حلقات قابلة للعرض في صفحة المصدر."), 502);
     }
-    const computedPlaylistId = await stableSourceId("SRC_", providerId + ":" + found.sourceUrl);
-    const existing = await kvGetJson(env, "playlist:" + computedPlaylistId);
-    if (existing) {
-      const episodes = sanitizeStoredEpisodes(existing.episodes);
-      if (episodes.length) return htmlResponse(renderSeriesPage(existing, episodes, { inLibrary: true }));
+    const computedPlaylistId = await canonicalSeriesId(providerId, found.sourceUrl);
+    const foundEntry = await findSeriesByCanonicalOrLegacy(env, providerId, found.sourceUrl);
+    if (foundEntry.series) {
+      let storedSeries = foundEntry.series;
+      if (foundEntry.legacyPlaylistId) {
+        storedSeries = await migrateSeriesPlaylistId(env, storedSeries, foundEntry.legacyPlaylistId, computedPlaylistId);
+      }
+      const storedEpisodes = sanitizeStoredEpisodes(storedSeries.episodes);
+      if (storedEpisodes.length) return htmlResponse(renderSeriesPage(storedSeries, storedEpisodes, { inLibrary: true }));
     }
     const episodes = await Promise.all(found.episodes.map(async (episode) => ({
-      videoId: await stableSourceId("DM_", providerId + ":" + episode.url),
+      videoId: await canonicalVideoId(providerId, episode.url),
       title: episode.title,
       thumbnail: "",
       position: episode.position,

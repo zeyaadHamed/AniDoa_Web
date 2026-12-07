@@ -887,6 +887,63 @@ export function isBrowseSeriesLink(providerId, link) {
  * من بطاقات الحلقات في الصفحة نفسها (نفس صورة بوستر المسلسل) وتُطابَق
  * بالسلَغ. لا يُخترع أي مسلسل: الفشل يعيد قائمة فارغة مع سبب واضح.
  */
+/**
+ * تطبيع اسم مسلسل للمقارنة: أحرف صغيرة، فواصل موحّدة، بلا أقواس أو
+ * علامات — يكشف أن صفحتين بسلَغين مختلفين هما العمل نفسه
+ * (مثلاً صفحة بديلة أو لاحقة "-indonesia-english-sub").
+ */
+export function normalizeSeriesName(title) {
+  return String(title || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0600-\u06ff]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * بوستر مسلسل من صفحته نفسها (og:image): صفحة القائمة (/anime/) نصية
+ * بلا صور، فتُجلب الصورة من صفحة المسلسل للإدخالات بلا بوستر فقط.
+ * تُرجع "" عند أي فشل — البوستر تحسين، لا يُفشل التصفح.
+ */
+export async function fetchSeriesPoster(providerId, seriesUrl, fetchImpl = fetch) {
+  const provider = safeProvider(providerId);
+  if (!provider) return "";
+  let requested;
+  try { requested = new URL(seriesUrl); } catch { return ""; }
+  if (requested.protocol !== "https:" || !provider.mirrors.some((mirror) => new URL(mirror).hostname === requested.hostname)) {
+    return "";
+  }
+  const orderedMirrors = [
+    requested.origin,
+    ...provider.mirrors.filter((mirror) => new URL(mirror).hostname !== requested.hostname),
+  ];
+  for (const origin of orderedMirrors) {
+    const candidate = new URL(requested.pathname + requested.search + requested.hash, origin);
+    try {
+      const response = await fetchImpl(candidate.toString(), catalogFetchOptions());
+      if (!response.ok) continue;
+      const finalUrl = response.url || candidate.toString();
+      if (!isAllowedProviderHost(provider, new URL(finalUrl).hostname)) continue;
+      const html = await response.text();
+      const imageMatch =
+        html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i) ||
+        html.match(/<meta[^>]+property=["']twitter:image["'][^>]+content=["']([^"']+)/i);
+      const raw = decodeEntities(imageMatch && imageMatch[1] || "").trim();
+      if (!raw) return "";
+      try {
+        const resolved = new URL(raw, finalUrl);
+        if (resolved.protocol === "https:") return resolved.href;
+      } catch { return ""; }
+      // الصفحة وصلت (200) لكن بلا og:image — المرايا تخدم نفس الصفحة،
+      // فلا داعي لتجربة مرآة أخرى لنفس الغرض.
+      return "";
+    } catch {
+      continue;
+    }
+  }
+  return "";
+}
+
 export async function fetchProviderBrowse(providerId, fetchImpl = fetch) {
   const provider = safeProvider(providerId);
   if (!provider) throw new Error("مصدر التصفح غير معروف.");
@@ -976,14 +1033,49 @@ export async function fetchProviderBrowse(providerId, fetchImpl = fetch) {
       if (slug && thumbBySlug.has(slug)) item.thumbnail = thumbBySlug.get(slug);
     }
     return item;
-  }).slice(0, 60);
+  });
+  // إزالة التكرار بالاسم المطبَّع: المسلسل نفسه قد يظهر بسلَغين مختلفين
+  // (صفحة بديلة، أو لاحقة "-indonesia-english-sub") فيتكرر عنوانه.
+  // يُبقي الإدخال الذي يحمل بوستراً، ثم الأطول عنواناً.
+  const byName = new Map();
+  for (const item of series) {
+    const key = normalizeSeriesName(item.title);
+    if (!key) continue;
+    const existing = byName.get(key);
+    if (!existing) {
+      byName.set(key, item);
+      continue;
+    }
+    if (!existing.thumbnail && item.thumbnail) byName.set(key, item);
+    else if (!existing.thumbnail && !item.thumbnail && item.title.length > existing.title.length) {
+      existing.title = item.title;
+    }
+  }
+  let deduped = [...byName.values()];
+  // البوسترات المفقودة: صفحة القائمة (/anime/) نصية بلا صور — يُجلب
+  // og:image من صفحة المسلسل نفسه للإدخالات بلا بوستر (متوازٍ، ومخزَّن
+  // ساعة عبر كاش التصفح فلا يتكرر مع كل فتح).
+  const missingPosters = deduped.filter((item) => !item.thumbnail);
+  if (missingPosters.length) {
+    const filled = await Promise.all(
+      missingPosters.map(async (item) => ({
+        url: item.url,
+        thumbnail: await fetchSeriesPoster(providerId, item.url, fetchImpl),
+      }))
+    );
+    const posterByUrl = new Map(filled.filter((f) => f.thumbnail).map((f) => [f.url, f.thumbnail]));
+    deduped = deduped.map((item) =>
+      posterByUrl.has(item.url) ? { ...item, thumbnail: posterByUrl.get(item.url) } : item
+    );
+  }
+  const finalSeries = deduped.slice(0, 60);
   return {
     providerId,
     providerName: provider.name,
     kind: provider.kind || null,
-    series,
+    series: finalSeries,
     fetchedAt: new Date().toISOString(),
-    error: series.length ? null : (errors.join("; ") || "لا توجد مسلسلات في قوائم المصدر."),
+    error: finalSeries.length ? null : (errors.join("; ") || "لا توجد مسلسلات في قوائم المصدر."),
   };
 }
 

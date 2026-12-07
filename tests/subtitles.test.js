@@ -21,6 +21,8 @@ import {
   extractVideoIdFromUrl,
   extractSearchVideos,
   scoreSearchCandidate,
+  createSubtitleDebug,
+  searchInvidiousForEpisode,
 } from "../src/subtitles.js";
 
 const SAMPLE_SRT = `1
@@ -385,6 +387,149 @@ describe("findYouTubeVideoForEpisode", () => {
       const match = await findYouTubeVideoForEpisode("", "Episode one", 0);
       assert.equal(match, null);
       assert.equal(networkCalls, 0);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
+
+describe("subtitle diagnostics + alternate caption paths", () => {
+  const PLAYER_OK = () =>
+    new Response(
+      JSON.stringify({
+        captions: {
+          playerCaptionsTracklistRenderer: {
+            captionTracks: [{ languageCode: "en", baseUrl: "https://example.com/timedtext?lang=en" }],
+          },
+        },
+      }),
+      { headers: { "Content-Type": "application/json" } }
+    );
+  const TIMEDTEXT_XML = () =>
+    new Response(
+      '<?xml version="1.0" encoding="utf-8" ?><transcript><text start="1.0" dur="2.0">Hello world</text></transcript>',
+      { headers: { "Content-Type": "application/xml" } }
+    );
+
+  it("createSubtitleDebug returns empty search/captions buckets", () => {
+    assert.deepEqual(createSubtitleDebug(), { search: [], captions: [] });
+  });
+
+  it("Innertube falls back to youtubei.googleapis.com when www.youtube.com 403s, and records both hosts in debug", async () => {
+    const originalFetch = globalThis.fetch;
+    const debug = createSubtitleDebug();
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      if (url.startsWith("https://www.youtube.com/youtubei/v1/player")) {
+        return new Response("Forbidden", { status: 403 });
+      }
+      if (url.startsWith("https://youtubei.googleapis.com/youtubei/v1/player")) return PLAYER_OK();
+      if (url.includes("timedtext")) return TIMEDTEXT_XML();
+      throw new Error("Unexpected network URL: " + url);
+    };
+    try {
+      const result = await getEnglishSubtitles("dQw4w9WgXcQ", {}, debug);
+      assert.equal(result.source, "innertube");
+      assert.equal(result.cues.length, 1);
+      const attempts = debug.captions.filter((c) => c.level === "innertube-android");
+      assert.ok(attempts.some((c) => c.host === "https://www.youtube.com" && c.status === "error"));
+      assert.ok(attempts.some((c) => c.host === "https://youtubei.googleapis.com" && c.status === "ok"));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("TimedText direct level works when Innertube fails on all hosts", async () => {
+    const originalFetch = globalThis.fetch;
+    const debug = createSubtitleDebug();
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("youtubei/v1/player")) return new Response("Forbidden", { status: 403 });
+      if (url.includes("/api/timedtext")) {
+        return new Response(JSON.stringify({ events: [{ tStartMs: 1000, dDurationMs: 2000, segs: [{ utf8: "TimedText cue" }] }] }), {
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      throw new Error("Unexpected network URL: " + url);
+    };
+    try {
+      const result = await getEnglishSubtitles("dQw4w9WgXcQ", {}, debug);
+      assert.equal(result.source, "timedtext");
+      assert.equal(result.cues[0].text, "TimedText cue");
+      assert.ok(debug.captions.some((c) => c.level === "timedtext" && c.status === "ok"));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("video matching falls back to Invidious search when Innertube search 403s on all hosts", async () => {
+    const originalFetch = globalThis.fetch;
+    const debug = createSubtitleDebug();
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("youtubei/v1/search")) return new Response("Forbidden", { status: 403 });
+      if (url.includes("/api/v1/search")) {
+        return new Response(
+          JSON.stringify([{ videoId: "dQw4w9WgXcQ", title: "Test Donghua Episode 1 English Sub" }]),
+          { headers: { "Content-Type": "application/json" } }
+        );
+      }
+      throw new Error("Unexpected network URL: " + url);
+    };
+    try {
+      const match = await findYouTubeVideoForEpisode("Test Donghua", "Episode one", 0, debug);
+      assert.ok(match);
+      assert.equal(match.candidates[0].videoId, "dQw4w9WgXcQ");
+      assert.ok(debug.search.some((s) => s.source === "innertube" && s.status === "error"));
+      assert.ok(debug.search.some((s) => s.source === "invidious" && s.status === "ok"));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("records every failed level in debug when all caption sources fail", async () => {
+    const originalFetch = globalThis.fetch;
+    const debug = createSubtitleDebug();
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("youtubei/v1/player") || url.includes("/api/timedtext") || url.includes("/api/v1/videos")) {
+        return new Response("Forbidden", { status: 403 });
+      }
+      throw new Error("Unexpected network URL: " + url);
+    };
+    try {
+      await assert.rejects(() => getEnglishSubtitles("dQw4w9WgXcQ", {}, debug), (e) => e.code === "NO_SUBTITLES");
+      const levels = debug.captions.map((c) => c.level);
+      assert.ok(levels.includes("innertube-android"));
+      assert.ok(levels.includes("innertube-ios"));
+      assert.ok(levels.includes("timedtext"));
+      assert.ok(levels.includes("invidious"));
+      assert.ok(levels.includes("supadata"));
+      assert.ok(debug.captions.every((c) => c.status === "error"));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("searchInvidiousForEpisode maps search results to videoIds", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("/api/v1/search")) {
+        return new Response(
+          JSON.stringify([
+            { videoId: "dQw4w9WgXcQ", title: "Test Donghua Episode 1" },
+            { videoId: "bad", title: "No id" },
+          ]),
+          { headers: { "Content-Type": "application/json" } }
+        );
+      }
+      throw new Error("Unexpected network URL: " + url);
+    };
+    try {
+      const items = await searchInvidiousForEpisode("Test Donghua episode 1", createSubtitleDebug());
+      assert.equal(items.length, 1);
+      assert.equal(items[0].videoId, "dQw4w9WgXcQ");
     } finally {
       globalThis.fetch = originalFetch;
     }
