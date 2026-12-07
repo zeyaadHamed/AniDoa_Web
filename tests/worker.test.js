@@ -796,7 +796,7 @@ test("AnimeXin episodes fetch a matched English subtitle file and translate it t
   }
 });
 
-test("watch without an episode opens the first real episode, skipping stored template garbage", async () => {
+test("watch without an episode opens the latest real episode, skipping stored template garbage", async () => {
   const series = {
     playlistId: PLAYLIST_ID,
     title: "Shrouding the Heavens - AnimXin",
@@ -828,8 +828,8 @@ test("watch without an episode opens the first real episode, skipping stored tem
     );
     const html = await response.text();
     assert.equal(response.status, 200);
-    // First real episode is episode 1 (chronological), not the garbage entry.
-    assert.match(html, /الحلقة 1 من 2/);
+    // Latest real episode is episode 192 (newest first); old stored slugs may 404.
+    assert.match(html, /الحلقة 192 من 2/);
     assert.ok(html.includes("k3bfVnc1ZofnF7Nb81E"), "expected the Dailymotion embed video id");
     assert.ok(!html.includes("{{series_name}}"), "template garbage must not leak into the page");
     // Episode grid labels carry the real numbers: 1 and 192, not 1 and 2.
@@ -839,7 +839,7 @@ test("watch without an episode opens the first real episode, skipping stored tem
   }
 });
 
-test("watch without an episode skips a stored episode whose page 404s and plays the next real one", async () => {
+test("watch without an episode falls back from a dead latest episode to the next playable one", async () => {
   const series = {
     playlistId: PLAYLIST_ID,
     title: "Shrouding the Heavens - AnimXin",
@@ -858,9 +858,9 @@ test("watch without an episode skips a stored episode whose page 404s and plays 
   globalThis.fetch = async (input) => {
     const url = String(input);
     if (url.includes("dailymotion.com/services/oembed")) return new Response("{}", { status: 200 });
-    if (url.includes("episode-1/")) return new Response("gone", { status: 404 });
+    if (url.includes("episode-192/")) return new Response("gone", { status: 404 });
     return new Response(
-      '<iframe src="https://geo.dailymotion.com/player/xhojl.html?video=k3jreOVJV3xNNJNgw38"></iframe>',
+      '<iframe src="https://geo.dailymotion.com/player/xhojl.html?video=k3bfVnc1ZofnF7Nb81E"></iframe>',
       { status: 200 }
     );
   };
@@ -871,8 +871,8 @@ test("watch without an episode skips a stored episode whose page 404s and plays 
     );
     const html = await response.text();
     assert.equal(response.status, 200);
-    assert.match(html, /الحلقة 192 من 2/);
-    assert.ok(html.includes("k3jreOVJV3xNNJNgw38"), "expected ep 192's Dailymotion video id");
+    assert.match(html, /الحلقة 1 من 2/);
+    assert.ok(html.includes("k3bfVnc1ZofnF7Nb81E"), "expected ep 1's Dailymotion video id");
   } finally {
     globalThis.fetch = originalFetch;
   }

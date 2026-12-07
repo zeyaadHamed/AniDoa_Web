@@ -259,6 +259,7 @@ describe("parser cleanup: template/CSS garbage and fragment links", () => {
   it("sanitizes stored episode lists: drops old garbage, keeps minimal entries, sorts by real number", () => {
     const stored = [
       { videoId: "DM_garbage", title: '{{series_name}} {{episode_label}} {{episode_number}} {{time}} img:is([sizes=auto i]', sourceUrl: 'https://animxin.asia/"#/"', position: 0 },
+      { videoId: "DM_firstep", title: "First Episode Episode 1", sourceUrl: "https://animxin.asia/anime/shrounding-the-heavens/#", position: 1 },
       { videoId: "DM_ep192", title: "New Episode Episode 192", sourceUrl: "https://animxin.asia/series-episode-192/", position: 1 },
       { videoId: "DM_ep1", title: "First Episode Episode 1", sourceUrl: "https://animxin.asia/series-episode-1/", position: 2 },
       { videoId: "DM_minimal", title: "Episode one" },

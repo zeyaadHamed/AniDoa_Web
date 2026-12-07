@@ -716,11 +716,11 @@ async function handleWatch(env, url) {
     episode = episodes[0];
   }
   if (series.sourceType === "provider" || episode.sourceType === "provider") {
-    // بلا حلقة محددة: جرّب أول الحلقات الحقيقية بالترتيب حتى تعمل واحدة —
-    // روابط مخزّنة قديمة قد تكون 404 أو صفحة غير حلقة (مثلاً سلَغ الحلقة 1
-    // بصيغتها الملحقة)، فلا يجوز أن تفشل الصفحة بسبب أول إدخال فقط.
+    // بلا حلقة محددة: جرّب أحدث الحلقات الحقيقية أولاً — روابط الحلقات
+    // القديمة المخزّنة قد تكون 404 (سلَغ قديمة ميتة) بينما الأحدث حيّ،
+    // فلا يجوز أن تفشل الصفحة بسبب أول إدخال فقط.
     // بحلقة محددة: جرّب تلك الحلقة فقط.
-    const candidates = videoId ? [episode] : episodes.slice(0, 3);
+    const candidates = videoId ? [episode] : episodes.slice(-3).reverse();
     const attempted = [];
     let lastError = null;
     for (const candidate of candidates) {

@@ -102,8 +102,11 @@ export function sanitizeStoredEpisodes(episodes) {
       let parsed = null;
       try { parsed = new URL(sourceUrl); } catch { parsed = null; }
       // رابط مقطوع "#" أو رابط يعيد إلى صفحة المسلسل نفسها ليس حلقة.
-      if (!parsed || !parsed.pathname || parsed.pathname === "/" || (parsed.hash && parsed.pathname === "/")) continue;
-      if (parsed.hash && !parsed.pathname.replace(/\//g, "")) continue;
+      if (!parsed || !parsed.pathname || parsed.pathname === "/") continue;
+      // روابط الحلقات لا تحمل أجزاء "#" أبداً — "#..." رابط صفحة مسلسل.
+      if (parsed.hash) continue;
+      // رابط بلا أي رقم وبلا كلمة episode هو صفحة مسلسل/تصنيف، لا حلقة.
+      if (!/episode/i.test(parsed.pathname) && !/\d/.test(parsed.pathname)) continue;
     }
     seen.add(videoId);
     const episodeNumber =
