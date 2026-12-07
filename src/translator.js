@@ -57,11 +57,15 @@ export const DONGHUA_GLOSSARY = {
  * إعدادات التوليد لنماذج Gemini 3.5.
  * تحتوي على maxOutputTokens و responseMimeType فقط — معاملات العيّنة
  * (temperature / topP / topK) مهملة في نماذج Gemini 3.5 ولا تُرسل أبداً.
+ * responseSchema يفرض مصفوفة نصوص فقط: النموذج الصغير كان يرجع JSON
+ * مشوّهاً (نصوص عربية بلا علامات تنصيص) عند مطالبته بنسخ start/end —
+ * فصار المخرج المطلوب نصوصاً فقط والتوقيتات تُعاد إرفاقها من الأصل.
  */
 export function getGenerationConfig() {
   return {
     maxOutputTokens: 8192,
     responseMimeType: "application/json",
+    responseSchema: { type: "ARRAY", items: { type: "STRING" } },
   };
 }
 
@@ -108,7 +112,16 @@ export function chunkCues(cues, size, overlap) {
 }
 
 /**
- * استخراج JSON نظيف من رد Gemini (إزالة ```json fences والبحث عن أول [ وآخر ]).
+ * استخراج النصوص المترجمة من رد Gemini.
+ * يُرجع مصفوفة نصوص عربية (سلسلة لكل سطر) — التوقيتات تُعاد إرفاقها
+ * من الدفعة الأصلية في normalizeTranslatedChunk، فلا حاجة لمطالبة
+ * النموذج بنسخها (نسخها كان مصدر معظم أعطال JSON).
+ *
+ * يقبل:
+ * - مصفوفة نصوص ["...", "..."] (الصيغة الحالية).
+ * - مصفوفة كائنات [{start,end,text}] (صيغة قديمة — تُستخرج text فقط).
+ * - إصلاح متساهل لقيم text غير المنصّصة (مثل "text":يعلمون أنه) التي
+ * رُصدت حياً من النموذج: تُجمع قيم text بالترتيب.
  */
 export function cleanGeminiJson(raw) {
   if (!raw || typeof raw !== "string") {
@@ -131,12 +144,46 @@ export function cleanGeminiJson(raw) {
     const repaired = jsonSlice
       .replace(/,\s*]/g, "]")
       .replace(/,\s*}/g, "}");
-    parsed = JSON.parse(repaired);
+    try {
+      parsed = JSON.parse(repaired);
+    } catch (e2) {
+      // آخر محاولة: استخراج قيم "text" مباشرة — منصّصة أو غير منصّصة.
+      const extracted = extractTextValues(jsonSlice);
+      if (extracted.length > 0) return extracted;
+      throw e2;
+    }
   }
   if (!Array.isArray(parsed)) {
     throw new Error("مخرجات Gemini ليست مصفوفة JSON");
   }
-  return parsed;
+  return parsed.map((item) => {
+    if (typeof item === "string") return item;
+    if (item && typeof item.text === "string") return item.text;
+    throw new Error("عنصر ترجمة بلا نص في مخرجات Gemini");
+  });
+}
+
+/**
+ * استخراج قيم "text" من نص JSON مشوّه بالترتيب: قيمة منصّصة تُفكّ
+ * ترميزها، وقيمة غير منصّصة (نص عربي بلا علامتي تنصيص) تُؤخذ كما هي
+ * حتى أول فاصلة أو قوس إغلاق أو سطر جديد.
+ */
+function extractTextValues(jsonSlice) {
+  const values = [];
+  const pattern = /"text"\s*:\s*(?:"((?:[^"\\]|\\.)*)"|([^",}\]\n][^,}\]\n]*))/g;
+  let m;
+  while ((m = pattern.exec(jsonSlice)) !== null) {
+    if (m[1] !== undefined) {
+      try {
+        values.push(JSON.parse('"' + m[1] + '"'));
+      } catch {
+        values.push(m[1]);
+      }
+    } else if (m[2] !== undefined) {
+      values.push(m[2].trim());
+    }
+  }
+  return values;
 }
 
 /**
@@ -177,11 +224,13 @@ export function buildPrompt(chunk, contextCues) {
     "5) استخدم العربية الفصحى السلسة الطبيعية المناسبة للمشاهدة، وتجنب الترجمة الحرفية الجافة.\n" +
     "   حافظ على نبرة الحوار (رسمي/ودي/غاضب) كما في الأصل.\n" +
     "\n" +
-    "6) صيغة المخرجات: أرجع مصفوفة JSON نظيفة فقط، بدون أي نص خارجها وبدون شرح، بهذا الشكل:\n" +
-    '   [{"start": 12.5, "end": 15.2, "text": "..."}]\n' +
-    "   - يجب أن يكون عدد العناصر مساوياً تماماً لعدد أسطر الدفعة (بدون أسطر السياق).\n" +
-    "   - يجب أن تكون قيم start و end مطابقة تماماً للأرقام الأصلية بدون أي تغيير.\n" +
-    "   - حقل text يحتوي الترجمة العربية فقط.\n" +
+    "6) صيغة المخرجات: أرجع مصفوفة JSON من النصوص العربية فقط، بدون أي نص خارجها وبدون شرح، بهذا الشكل:\n" +
+    '   ["الترجمة الأولى", "الترجمة الثانية", ...]\n' +
+    "   - يجب أن يكون عدد العناصر مساوياً تماماً لعدد أسطر الدفعة (" +
+    chunk.length +
+    " سطراً)، وبنفس ترتيبها تماماً.\n" +
+    "   - لا تضع أرقام التوقيتات (start/end) في المخرجات أبداً — نحن نعيد إرفاقها تلقائياً.\n" +
+    "   - كل عنصر هو الترجمة العربية الكاملة للسطر المقابل فقط.\n" +
     "\n" +
     "=== سياق فقط — لا تترجمه ولا تضعه في المخرجات ===\n" +
     contextLines +
@@ -298,16 +347,20 @@ async function callGemini(prompt, apiKey, model) {
 }
 
 /**
- * التحقق من مخرجات الترجمة: نفس العدد ونفس التوقيتات.
+ * التحقق من مخرجات الترجمة: نفس العدد، ونص غير فارغ لكل سطر.
+ * تقبل نصوصاً مباشرة أو كائنات {text} (صيغة قديمة).
  */
+function translatedText(item) {
+  if (typeof item === "string") return item;
+  if (item && typeof item.text === "string") return item.text;
+  return "";
+}
+
 function validateTranslatedChunk(translated, originalChunk) {
   if (!Array.isArray(translated)) return false;
   if (translated.length !== originalChunk.length) return false;
   for (let i = 0; i < translated.length; i++) {
-    const item = translated[i];
-    const orig = originalChunk[i];
-    if (!item || typeof item.text !== "string" || !item.text.trim()) return false;
-    if (Number(item.start) !== Number(orig.start) || Number(item.end) !== Number(orig.end)) return false;
+    if (!translatedText(translated[i]).trim()) return false;
   }
   return true;
 }
@@ -317,11 +370,11 @@ function validateTranslatedChunk(translated, originalChunk) {
  */
 function normalizeTranslatedChunk(translated, originalChunk) {
   return originalChunk.map((orig, i) => {
-    const item = translated[i] || {};
+    const item = translated[i];
     return {
       start: Number(orig.start),
       end: Number(orig.end),
-      text: String(item.text || orig.text || "").trim(),
+      text: String(translatedText(item) || orig.text || "").trim(),
     };
   });
 }
@@ -342,7 +395,7 @@ async function translateOneChunk(chunk, contextCues, apiKey, model) {
   const repairPrompt =
     "الترجمة السابقة كان عدد أسطرها غير صحيح. أعد الترجمة الآن والتزم تماماً: عدد العناصر يجب أن يساوي " +
     chunk.length +
-    " عنصراً بالضبط، وبنفس قيم start و end الأصلية، وأرجع مصفوفة JSON فقط بدون أي نص آخر.\n\n" +
+    " عنصراً بالضبط، وبنفس ترتيب أسطر الدفعة، وكل عنصر نص عربي فقط بدون أي توقيتات، وأرجع مصفوفة JSON فقط بدون أي نص آخر.\n\n" +
     prompt;
   const repairRaw = await callGemini(repairPrompt, apiKey, model);
   parsed = cleanGeminiJson(repairRaw);
@@ -360,11 +413,22 @@ async function translateOneChunk(chunk, contextCues, apiKey, model) {
 
 /**
  * ترجمة دفعة صغيرة (10 أسطر) كخطة احتياطية عند فشل الدفعة الكبيرة.
+ * محاولة إصلاح واحدة عند عدم تطابق العدد قبل الاستسلام.
  */
 async function translateSmallBatch(chunk, apiKey, model) {
   const prompt = buildPrompt(chunk, []);
   const raw = await callGemini(prompt, apiKey, model);
-  const parsed = cleanGeminiJson(raw);
+  let parsed = cleanGeminiJson(raw);
+  if (validateTranslatedChunk(parsed, chunk)) {
+    return normalizeTranslatedChunk(parsed, chunk);
+  }
+  const repairPrompt =
+    "الترجمة السابقة كان عدد أسطرها غير صحيح. أعد الترجمة الآن والتزم تماماً: عدد العناصر يجب أن يساوي " +
+    chunk.length +
+    " عنصراً بالضبط، وبنفس ترتيب أسطر الدفعة، وكل عنصر نص عربي فقط بدون أي توقيتات، وأرجع مصفوفة JSON فقط بدون أي نص آخر.\n\n" +
+    prompt;
+  const repairRaw = await callGemini(repairPrompt, apiKey, model);
+  parsed = cleanGeminiJson(repairRaw);
   if (!validateTranslatedChunk(parsed, chunk)) {
     throw new Error("فشلت ترجمة الدفعة الصغيرة أيضاً.");
   }

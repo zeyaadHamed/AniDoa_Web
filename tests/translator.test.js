@@ -17,24 +17,32 @@ import {
 } from "../src/translator.js";
 
 describe("cleanGeminiJson", () => {
-  it("parses raw JSON", () => {
-    const parsed = cleanGeminiJson('[{"start":1,"end":2,"text":"مرحبا"}]');
-    assert.equal(parsed.length, 1);
-    assert.equal(parsed[0].text, "مرحبا");
+  it("parses a plain JSON array of strings", () => {
+    const parsed = cleanGeminiJson('["مرحبا", "أهلاً"]');
+    assert.deepEqual(parsed, ["مرحبا", "أهلاً"]);
   });
 
   it("strips ```json fences", () => {
-    const raw = "```json\n[{\"start\":1,\"end\":2,\"text\":\"مرحبا\"}]\n```";
+    const raw = '```json\n["مرحبا"]\n```';
     const parsed = cleanGeminiJson(raw);
-    assert.equal(parsed.length, 1);
-    assert.equal(parsed[0].start, 1);
+    assert.deepEqual(parsed, ["مرحبا"]);
   });
 
-  it("extracts JSON from surrounding prose", () => {
-    const raw = 'Here is the translation:\n[{"start":1,"end":2,"text":"x"}]\nHope this helps.';
+  it("extracts the array from surrounding prose", () => {
+    const raw = 'Here is the translation:\n["x"]\nHope this helps.';
     const parsed = cleanGeminiJson(raw);
-    assert.equal(parsed.length, 1);
-    assert.equal(parsed[0].text, "x");
+    assert.deepEqual(parsed, ["x"]);
+  });
+
+  it("extracts text from legacy object arrays", () => {
+    const parsed = cleanGeminiJson('[{"start":1,"end":2,"text":"مرحبا"}]');
+    assert.deepEqual(parsed, ["مرحبا"]);
+  });
+
+  it("repairs unquoted Arabic text values (the malformed JSON seen live)", () => {
+    const raw = '[{"start":1,"end":2,"text":يعلمون أنه},{"start":3,"end":4,"text":لا يعلمون}]';
+    const parsed = cleanGeminiJson(raw);
+    assert.deepEqual(parsed, ["يعلمون أنه", "لا يعلمون"]);
   });
 
   it("throws when no JSON array is present", () => {
@@ -85,7 +93,7 @@ describe("chunkCues", () => {
 });
 
 describe("buildPrompt", () => {
-  it("contains the Donghua glossary and the JSON format instruction", () => {
+  it("contains the Donghua glossary and the string-array format instruction", () => {
     const prompt = buildPrompt(
       [{ start: 1, end: 2, text: "Qi flows through the sect." }],
       []
@@ -95,9 +103,8 @@ describe("buildPrompt", () => {
     assert.ok(prompt.includes("طائفة"));
     assert.ok(prompt.includes("تكوين النواة"));
     assert.ok(prompt.includes("الروح الوليدة"));
-    assert.ok(prompt.includes('"start"'));
-    assert.ok(prompt.includes('"end"'));
-    assert.ok(prompt.includes('"text"'));
+    assert.ok(prompt.includes('["الترجمة الأولى"'));
+    assert.ok(prompt.includes("لا تضع أرقام التوقيتات"));
   });
 
   it("marks context as context-only", () => {
@@ -153,10 +160,12 @@ describe("getGenerationConfig", () => {
     assert.ok(!("topK" in config), "topK must not be sent to Gemini 3.5 models");
   });
 
-  it("keeps maxOutputTokens and JSON response mode", () => {
+  it("keeps maxOutputTokens and JSON response mode with a string-array schema", () => {
     const config = getGenerationConfig();
     assert.equal(config.maxOutputTokens, 8192);
     assert.equal(config.responseMimeType, "application/json");
+    assert.equal(config.responseSchema.type, "ARRAY");
+    assert.equal(config.responseSchema.items.type, "STRING");
   });
 });
 
