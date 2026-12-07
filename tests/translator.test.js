@@ -13,6 +13,7 @@ import {
   computeRetryDelay,
   getGenerationConfig,
   getActiveModel,
+  translateSubtitles,
   DEFAULT_GEMINI_MODEL,
 } from "../src/translator.js";
 
@@ -166,6 +167,37 @@ describe("getGenerationConfig", () => {
     assert.equal(config.responseMimeType, "application/json");
     assert.equal(config.responseSchema.type, "ARRAY");
     assert.equal(config.responseSchema.items.type, "STRING");
+  });
+});
+
+describe("translateSubtitles fallback", () => {
+  it("never fails the whole episode: stubborn batches fall back to single lines", async () => {
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = async (url, options) => {
+        const body = JSON.parse(String(options.body || "{}"));
+        const prompt = String((body.contents && body.contents[0] && body.contents[0].parts && body.contents[0].parts[0] && body.contents[0].parts[0].text) || "");
+        const sizeMatch = prompt.match(/(\d+) سطراً/);
+        const size = sizeMatch ? Number(sizeMatch[1]) : 0;
+        // الدفعات الكبيرة والصغيرة ترجع عدداً ناقصاً دائماً؛ السطر الواحد ينجح.
+        const count = size === 1 ? 1 : Math.max(0, size - 1);
+        const items = Array.from({ length: count }, () => "ترجمة");
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(items) }] } }] }),
+        };
+      };
+      const cues = Array.from({ length: 12 }, (_, i) => ({ start: i, end: i + 1, text: "line " + i }));
+      const translated = await translateSubtitles(cues, { GEMINI_API_KEY: "test-key" });
+      assert.equal(translated.length, 12);
+      assert.ok(translated.every((c) => c.text === "ترجمة"));
+      assert.equal(translated[0].start, 0);
+      assert.equal(translated[11].end, 12);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });
 

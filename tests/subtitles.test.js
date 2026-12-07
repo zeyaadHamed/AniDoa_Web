@@ -423,7 +423,7 @@ describe("subtitle diagnostics + alternate caption paths", () => {
     );
 
   it("createSubtitleDebug returns empty search/captions/candidates buckets", () => {
-    assert.deepEqual(createSubtitleDebug(), { search: [], captions: [], candidates: [] });
+    assert.deepEqual(createSubtitleDebug(), { search: [], captions: [], candidates: [], translation: null });
   });
 
   it("Innertube falls back to youtubei.googleapis.com when www.youtube.com 403s, and records both hosts in debug", async () => {

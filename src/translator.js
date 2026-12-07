@@ -430,9 +430,34 @@ async function translateSmallBatch(chunk, apiKey, model) {
   const repairRaw = await callGemini(repairPrompt, apiKey, model);
   parsed = cleanGeminiJson(repairRaw);
   if (!validateTranslatedChunk(parsed, chunk)) {
-    throw new Error("فشلت ترجمة الدفعة الصغيرة أيضاً.");
+    throw new Error(
+      "فشلت ترجمة الدفعة الصغيرة أيضاً (متوقع " + chunk.length + "، وصل " + parsed.length + ")."
+    );
   }
   return normalizeTranslatedChunk(parsed, chunk);
+}
+
+/**
+ * ترجمة سطر واحد كملاذ أخير: عدد العناصر لا يمكن أن يخطئ فيه
+ * النموذج (عنصر واحد فقط). محاولة إصلاح واحدة، وإن فشلت يُبقى
+ * السطر الإنجليزي الأصلي بدل فشل الحلقة كلها.
+ */
+async function translateSingleLine(cue, apiKey, model) {
+  const prompt = buildPrompt([cue], []);
+  const raw = await callGemini(prompt, apiKey, model);
+  let parsed = cleanGeminiJson(raw);
+  if (validateTranslatedChunk(parsed, [cue])) {
+    return normalizeTranslatedChunk(parsed, [cue])[0];
+  }
+  const repairPrompt =
+    "أعد ترجمة هذا السطر الواحد فقط: أرجع مصفوفة JSON فيها عنصر نص عربي واحد فقط، بدون أي توقيتات وبدون أي نص آخر.\n\n" +
+    prompt;
+  const repairRaw = await callGemini(repairPrompt, apiKey, model);
+  parsed = cleanGeminiJson(repairRaw);
+  if (validateTranslatedChunk(parsed, [cue])) {
+    return normalizeTranslatedChunk(parsed, [cue])[0];
+  }
+  return { start: Number(cue.start), end: Number(cue.end), text: String(cue.text || "").trim() };
 }
 
 /**
@@ -460,8 +485,19 @@ export async function translateSubtitles(cues, env) {
       console.error("[AniDoa] Chunk failed, falling back to batches of 10:", chunkError && chunkError.message);
       for (let smallOffset = 0; smallOffset < chunk.length; smallOffset += 10) {
         const smallBatch = chunk.slice(smallOffset, smallOffset + 10);
-        const smallTranslated = await translateSmallBatch(smallBatch, apiKey, model);
-        allTranslated.push(...smallTranslated);
+        try {
+          const smallTranslated = await translateSmallBatch(smallBatch, apiKey, model);
+          allTranslated.push(...smallTranslated);
+        } catch (smallError) {
+          // ملاذ أخير سطراً بسطر: لا تفشل الحلقة كلها بسبب دفعة عنيدة.
+          console.error(
+            "[AniDoa] Small batch failed, falling back to single lines:",
+            smallError && smallError.message
+          );
+          for (const cue of smallBatch) {
+            allTranslated.push(await translateSingleLine(cue, apiKey, model));
+          }
+        }
       }
     }
   }

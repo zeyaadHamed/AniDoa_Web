@@ -35,7 +35,7 @@ const INVIDIOUS_SERVERS = [
  * الشكل: { search: [{query, source, status, count, error, host}], captions: [{level, status, error, host}] }
  */
 export function createSubtitleDebug() {
-  return { search: [], captions: [], candidates: [] };
+  return { search: [], captions: [], candidates: [], translation: null };
 }
 
 function debugRecord(debug, section, entry) {

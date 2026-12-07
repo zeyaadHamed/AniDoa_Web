@@ -352,7 +352,12 @@ async function handleGetSubtitles(request, env, url) {
     });
   } catch (e) {
     console.error("[AniDoa] Translation failed:", e && e.message);
-    return errorResponse(e.message || "فشلت ترجمة الحلقة. حاول مرة أخرى.", 502);
+    subtitleDebug.translation = { status: "error", error: e.message || "فشلت ترجمة الحلقة." };
+    return errorResponse(
+      e.message || "فشلت ترجمة الحلقة. حاول مرة أخرى.",
+      502,
+      wantDebug ? { debug: subtitleDebug } : {}
+    );
   } finally {
     // Keep the reservation until the translated subtitles are persisted.
     await releaseRateLimit(env, videoId);
