@@ -75,8 +75,10 @@ export function parseEpisodeNumber(title, url) {
   const text = String(title || "");
   const titleMatch = text.match(/(?:episode|ep|الحلقة|حلقة)\s*[-#:–—]?\s*(\d{1,4})/i);
   if (titleMatch) return Number.parseInt(titleMatch[1], 10);
-  const path = String(url || "");
-  const urlMatch = path.match(/(?:episode|ep)[-_]?(\d{1,4})(?:[^\d]|$)/i);
+  // الروابط العربية مشفّرة بالمئة (%d8%a7... = الحلقة): تُفكّ قبل المطابقة.
+  let path = String(url || "");
+  try { path = decodeURIComponent(path); } catch { /* يُستخدم المشفّر */ }
+  const urlMatch = path.match(/(?:episode|ep|الحلقة|حلقة)[-_ ]?(\d{1,4})(?:[^\d]|$)/i);
   if (urlMatch) return Number.parseInt(urlMatch[1], 10);
   return null;
 }
@@ -204,6 +206,12 @@ export function cleanCatalogTitle(title) {
   // عبارة مكررة حرفياً في البداية: "X X ..." ← "X ...".
   const repeated = text.match(/^(.+?)\s+\1(\s+.*)?$/);
   if (repeated) text = (repeated[1] + (repeated[2] || "")).trim();
+  // "[Martial Universe] Wu Dong Qian Kun Season 2" — قوس أوله اسم العمل
+  // نفسه: يُفكّ القوس ويُبقى محتواه (لا يُحذف الاسم ولا يُترك قوساً خاماً).
+  const bracketLead = text.match(/^\[([^\[\]]+)\]\s+(.+)$/);
+  if (bracketLead && !/^\d+$/.test(bracketLead[1].trim())) {
+    text = (bracketLead[1].trim() + " " + bracketLead[2].trim()).trim();
+  }
   // "[Series] ... [Series] Episode N" — اسم المسلسل مكرر قبل رقم الحلقة
   // (مع نص بين التكرارين، مثل "[One Slash to the Heavens]" أو تكرار صريح).
   const epSplit = text.match(/^(.*?)\s+(?:episode|ep)\s*(\d{1,4})\b(.*)$/i);
@@ -261,7 +269,7 @@ export function parseCatalogLinks(html, pageUrl, providerId, query, maxResults) 
       providerId,
       title: title.slice(0, 180),
       url: target.href,
-      thumbnail: extractAnchorThumbnail(innerHtml, page),
+      thumbnail: extractAnchorThumbnail(innerHtml, page, (match[1] || "") + " " + (match[5] || "")),
       kind: EPISODE_HINT.test(title + " " + target.pathname) ? "episode" : "series",
     });
   }
@@ -271,10 +279,16 @@ export function parseCatalogLinks(html, pageUrl, providerId, query, maxResults) 
 /**
  * أول صورة داخل رابط البطاقة (بوستر المسلسل/الحلقة) — تُستخدم في بطاقات
  * المكتبة. تُحلّل الروابط النسبية مقابل صفحة المصدر، وتُقبل صور https فقط.
+ * بعض بطاقات Anime4Up (السلايدر) تحمل البوستر كخلفية CSS على الرابط نفسه
+ * (background-image) لا كـ <img> — تُقرأ من خصائص الرابط عند غياب <img>.
  */
-export function extractAnchorThumbnail(innerHtml, page) {
+export function extractAnchorThumbnail(innerHtml, page, attrs) {
   const imgMatch = String(innerHtml || "").match(/<img\b[^>]*?\s(?:data-src|src)\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
-  const raw = imgMatch && (imgMatch[1] || imgMatch[2] || "").trim();
+  let raw = imgMatch && (imgMatch[1] || imgMatch[2] || "").trim();
+  if (!raw) {
+    const bgMatch = String(attrs || "").match(/background-image\s*:\s*url\(\s*['"]?(https?:[^'")]+)['"]?\s*\)/i);
+    raw = bgMatch ? bgMatch[1].trim() : "";
+  }
   if (!raw) return "";
   try {
     const resolved = new URL(raw, page);
@@ -418,8 +432,18 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
   const imageMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i);
   const episodes = parseCatalogLinks(html, finalUrl, providerId, "", 2000)
     .filter((item) => item.kind === "episode")
+    // روابط فرز/ترقيم ("?ep_order=asc") ليست حلقات — تُستبعد قبل العد.
+    .filter((item) => { try { return !new URL(item.url).search; } catch { return false; } })
     .slice(0, 2000)
-    .map((item) => ({ ...item, episodeNumber: parseEpisodeNumber(item.title, item.url) }));
+    .map((item) => ({ ...item, episodeNumber: parseEpisodeNumber(item.title, item.url) }))
+    // عنوان بلا رقم ("مشاهدة وتحميل الآن" في Anime4Up) يُستبدل برقم
+    // الحلقة المستخرج من الرابط حتى لا تظهر بطاقة بلا اسم.
+    .map((item) => {
+      if ((providerId === "anime4up" || providerId === "witanime") && typeof item.episodeNumber === "number" && !/\d/.test(item.title)) {
+        return { ...item, title: "الحلقة " + item.episodeNumber };
+      }
+      return item;
+    });
   // ترتيب زمني (الأقدم أولاً) حتى يطابق رقم البطاقة رقم الحلقة الحقيقي.
   episodes.sort((a, b) => {
     const an = typeof a.episodeNumber === "number" ? a.episodeNumber : Infinity;
@@ -464,10 +488,32 @@ export async function fetchProviderLatest(providerId, fetchImpl = fetch) {
         continue;
       }
       const html = await response.text();
-      const episodes = parseCatalogLinks(html, finalUrl, providerId, "", 1000)
+      let episodes = parseCatalogLinks(html, finalUrl, providerId, "", 1000)
         .filter((item) => item.kind === "episode")
         .slice(0, 30)
         .map((item, index) => ({ ...item, position: index }));
+      if (providerId === "anime4up") {
+        // بطاقات Anime4Up تحمل اسم المسلسل والبوستر خارج رابط الحلقة:
+        // نُغني الحلقات المستخرجة بالبطاقات المطابقة لنفس الروابط، ونضيف
+        // أي بطاقة لم يلتقطها التحليل العام — بلا اختراع عناوين.
+        // المطابقة بالمسار لا بالرابط الكامل: الصفحة الرئيسية تخلط مرايا
+        // المصدر (animee4up.com و w1.anime4up.rest) لنفس الحلقة.
+        const cards = parseAnime4UpCards(html, finalUrl);
+        const pathOf = (href) => { try { return new URL(href).pathname; } catch { return href; } };
+        const byPath = new Map(cards.map((card) => [pathOf(card.url), card]));
+        episodes = episodes.map((item) => {
+          const card = byPath.get(pathOf(item.url));
+          const episodeNumber = parseEpisodeNumber(item.title, item.url);
+          if (!card) return { ...item, episodeNumber: typeof episodeNumber === "number" ? episodeNumber : null };
+          return { ...item, title: card.title, thumbnail: card.thumbnail || item.thumbnail || "", seriesTitle: card.seriesTitle, seriesUrl: card.seriesUrl, episodeNumber: typeof card.episodeNumber === "number" ? card.episodeNumber : episodeNumber };
+        });
+        const known = new Set(episodes.map((item) => pathOf(item.url)));
+        for (const card of cards) {
+          if (episodes.length >= 30 || known.has(pathOf(card.url))) continue;
+          episodes.push({ ...card, position: episodes.length });
+          known.add(pathOf(card.url));
+        }
+      }
       if (episodes.length) {
         return {
           providerId,
@@ -497,6 +543,184 @@ export async function fetchProviderLatest(providerId, fetchImpl = fetch) {
 
 export async function fetchAllProviderLatest(fetchImpl = fetch) {
   return await Promise.all(PROVIDERS.map((provider) => fetchProviderLatest(provider.id, fetchImpl)));
+}
+
+/**
+ * بطاقات حلقات Anime4Up في الصفحة الرئيسية: رابط الحلقة في .ep_num يحمل
+ * "الحلقة 7" فقط بلا اسم مسلسل وبلا بوستر، بينما البوستر واسم المسلسل
+ * ورابطه في عناصر شقيقة داخل البطاقة نفسها (.hover img و .anime-card-title).
+ * هذا المحلل يقرأ البطاقة كاملة فيعيد حلقة بعنوانها الكامل وبوسترها.
+ * مثال: "Psyren — الحلقة 7" مع بوستر Psyren ورابط /anime/psyren/.
+ */
+export function parseAnime4UpCards(html, pageUrl) {
+  if (typeof html !== "string" || !html) return [];
+  let page;
+  try { page = new URL(pageUrl); } catch { return []; }
+  const cardPattern = /<div class="ep_num">\s*<a\s+href="([^"]+)">([^<]*)<\/a>[\s\S]*?<div class="anime-card-title"[^>]*>[\s\S]*?<a\s+href="([^"]+)">\s*([^<]+?)\s*<\/a>/gi;
+  const cards = [];
+  const seen = new Set();
+  let match;
+  while ((match = cardPattern.exec(html)) && cards.length < 60) {
+    const episodeHref = decodeEntities(match[1] || "").trim();
+    const epText = stripTags(match[2] || "").trim();
+    const seriesHref = decodeEntities(match[3] || "").trim();
+    const seriesTitle = cleanCatalogTitle(stripTags(match[4] || ""));
+    let episodeUrl = "";
+    let seriesUrl = "";
+    try { episodeUrl = new URL(episodeHref, page).href; } catch { continue; }
+    try { seriesUrl = new URL(seriesHref, page).href; } catch { seriesUrl = ""; }
+    if (!episodeUrl || seen.has(episodeUrl)) continue;
+    if (!seriesTitle || looksLikeGarbageTitle(seriesTitle)) continue;
+    // البوستر داخل البطاقة نفسها بين رابط الحلقة وعنوان المسلسل.
+    const span = match[0] || "";
+    const imgMatch = span.match(/<img\b[^>]*\ssrc="([^"]+)"[^>]*>/i);
+    let thumbnail = "";
+    if (imgMatch) {
+      try {
+        const resolved = new URL(decodeEntities(imgMatch[1]).trim(), page);
+        if (resolved.protocol === "https:") thumbnail = resolved.href;
+      } catch { thumbnail = ""; }
+    }
+    const episodeNumber = parseEpisodeNumber(epText, episodeUrl);
+    seen.add(episodeUrl);
+    cards.push({
+      providerId: "anime4up",
+      title: episodeNumber === null ? seriesTitle : seriesTitle + " الحلقة " + episodeNumber,
+      seriesTitle,
+      seriesUrl,
+      url: episodeUrl,
+      thumbnail,
+      episodeNumber,
+      kind: "episode",
+    });
+  }
+  return cards;
+}
+
+/**
+ * بطاقات مسلسلات Anime4Up في الصفحة الرئيسية (قسم "أحدث الأنميات"):
+ * البوستر ورابط المسلسل وعنوانه داخل البطاقة نفسها، بلا .ep_num —
+ * المحلل العام لا يلتقط البوستر لأن الصورة ليست داخل رابط العنوان.
+ * تُرجع [{ seriesUrl, seriesTitle, thumbnail }] بلا تكرار.
+ */
+export function parseAnime4UpSeriesCards(html, pageUrl) {
+  if (typeof html !== "string" || !html) return [];
+  let page;
+  try { page = new URL(pageUrl); } catch { return []; }
+  const cards = [];
+  const seen = new Set();
+  const blockPattern = /<div class="anime-card-poster">([\s\S]*?)<div class="anime-card-title"[^>]*>([\s\S]*?)<\/div>/gi;
+  let block;
+  while ((block = blockPattern.exec(html)) && cards.length < 100) {
+    const posterPart = block[1] || "";
+    const titlePart = block[2] || "";
+    const imgMatch = posterPart.match(/<img\b[^>]*\ssrc="([^"]+)"[^>]*>/i);
+    const seriesHrefMatch =
+      titlePart.match(/<a\s+href="([^"]+)"[^>]*>\s*([^<]+?)\s*<\/a>/i) ||
+      posterPart.match(/<a\s+href="([^"]+)"[^>]*class="overlay"/i);
+    if (!imgMatch || !seriesHrefMatch) continue;
+    let seriesUrl = "";
+    try { seriesUrl = new URL(decodeEntities(seriesHrefMatch[1]).trim(), page).href; } catch { continue; }
+    if (!seriesUrl || seen.has(seriesUrl)) continue;
+    let thumbnail = "";
+    try {
+      const resolved = new URL(decodeEntities(imgMatch[1]).trim(), page);
+      if (resolved.protocol === "https:") thumbnail = resolved.href;
+    } catch { thumbnail = ""; }
+    const seriesTitle = cleanCatalogTitle(stripTags(seriesHrefMatch[2] || ""));
+    if (!thumbnail || !seriesTitle || looksLikeGarbageTitle(seriesTitle)) continue;
+    seen.add(seriesUrl);
+    cards.push({ providerId: "anime4up", seriesUrl, seriesTitle, thumbnail });
+  }
+  return cards;
+}
+
+/**
+ * قائمة "Popular Donghua" في الشريط الجانبي للصفحة الرئيسية لـ AnimXin:
+ * ترتيب حقيقي من المصدر نفسه (Weekly / Monthly / All time) مع بوستر
+ * وتقييم رقمي حقيقي لكل عمل (مثال: 9 من <div class="numscore">).
+ * نستخدم قائمة All time لأنها مستقرة، ونشتق "الأعلى تقييماً" بترتيب
+ * نفس القائمة حسب التقييم — لا نخترع أي تقييم أو ترتيب.
+ */
+export function parsePopularWidget(html) {
+  if (typeof html !== "string" || !html) return [];
+  const blockMatch = String(html).match(/class=['"]serieslist pop wpop wpop-alltime['"]>([\s\S]*?)<\/ul>/i);
+  if (!blockMatch) return [];
+  const items = [];
+  const seen = new Set();
+  const liParts = blockMatch[1].split(/<li>/i).slice(1);
+  for (const part of liParts) {
+    const rankMatch = part.match(/<div class="ctr">(\d+)<\/div>/i);
+    const linkMatch = part.match(/<a class="series" href="([^"]+)"/i);
+    const titleMatch = part.match(/<h4>\s*<a[^>]*>([^<]+)<\/a>/i) || part.match(/<img[^>]*\salt="([^"]+)"/i);
+    const imgMatch = part.match(/<img\b[^>]*\ssrc="([^"]+)"/i);
+    const pctMatch = part.match(/<span style="width:([\d.]+)%">/i);
+    const scoreMatch = part.match(/<div class="numscore">([\d.]+)<\/div>/i);
+    if (!linkMatch || !titleMatch) continue;
+    const url = decodeEntities(linkMatch[1]).trim();
+    if (!url || seen.has(url)) continue;
+    const title = cleanCatalogTitle(stripTags(titleMatch[1]));
+    if (!title || looksLikeGarbageTitle(title)) continue;
+    const score = scoreMatch ? Number.parseFloat(scoreMatch[1]) : (pctMatch ? Math.round(Number.parseFloat(pctMatch[1]) / 10 * 10) / 10 : null);
+    seen.add(url);
+    items.push({
+      rank: rankMatch ? Number.parseInt(rankMatch[1], 10) : items.length + 1,
+      title,
+      url,
+      thumbnail: imgMatch ? decodeEntities(imgMatch[1]).trim() : "",
+      rating: Number.isFinite(score) && score > 0 ? score : null,
+    });
+  }
+  items.sort((a, b) => a.rank - b.rank);
+  return items;
+}
+
+/**
+ * رواج مصدر: يجلب الصفحة الرئيسية عبر المرايا ويحلل قائمة الرواج.
+ * مصدر بلا قائمة رواج في صفحته (مثل Anime4Up و WIT) يعيد قائمة فارغة
+ * مع سبب واضح بدل اختراع ترتيب.
+ */
+export async function fetchProviderPopular(providerId, fetchImpl = fetch) {
+  const provider = safeProvider(providerId);
+  if (!provider) throw new Error("مصدر الرواج غير معروف.");
+  const errors = [];
+  for (const origin of provider.mirrors) {
+    try {
+      const response = await fetchImpl(origin, catalogFetchOptions());
+      if (!response.ok) {
+        errors.push(origin + " HTTP " + response.status);
+        continue;
+      }
+      const finalUrl = response.url || origin;
+      const finalHost = new URL(finalUrl).hostname;
+      if (!isAllowedProviderHost(provider, finalHost)) {
+        errors.push(origin + " redirected outside configured mirrors");
+        continue;
+      }
+      const html = await response.text();
+      const entries = parsePopularWidget(html);
+      if (entries.length) {
+        return {
+          providerId,
+          providerName: provider.name,
+          source: origin,
+          entries,
+          fetchedAt: new Date().toISOString(),
+          error: null,
+        };
+      }
+      errors.push(origin + " no popular list on homepage");
+    } catch (error) {
+      errors.push(origin + " " + (error && error.name === "TimeoutError" ? "timeout" : "unreachable"));
+    }
+  }
+  return {
+    providerId,
+    providerName: provider.name,
+    entries: [],
+    fetchedAt: new Date().toISOString(),
+    error: errors.join("; ") || "لا توجد قائمة رواج في هذا المصدر.",
+  };
 }
 
 /**
@@ -573,6 +797,58 @@ export async function fetchProviderSeriesFromCandidates(providerId, urls, fetchI
   throw new Error("تعذر فتح صفحة المسلسل من الروابط المرشحة. " + failures.join("; "));
 }
 
+/**
+ * حل رابط المسلسل من صفحة الحلقة نفسها: بعض المسلسلات لا يُشتق رابطها
+ * من سلَغ الحلقة (مثلاً One Piece: رابط الحلقة يحمل "ون-بيس-one-piece"
+ * بينما صفحة المسلسل الحقيقية /anime/one-piece-gfjgfh/). صفحة الحلقة
+ * تحوي رابط "جميع حلقات <الاسم>" إلى صفحة المسلسل الصحيحة.
+ * تُرجع رابط المسلسل أو null إن لم يوجد.
+ */
+export async function resolveSeriesUrlFromEpisodePage(providerId, episodeUrl, fetchImpl = fetch) {
+  const provider = safeProvider(providerId);
+  if (!provider) return null;
+  let requested;
+  try { requested = new URL(episodeUrl); } catch { return null; }
+  const orderedMirrors = [
+    requested.origin,
+    ...provider.mirrors.filter((mirror) => new URL(mirror).hostname !== requested.hostname),
+  ];
+  for (const origin of orderedMirrors) {
+    const candidate = new URL(requested.pathname + requested.search + requested.hash, origin);
+    try {
+      const response = await fetchImpl(candidate.toString(), catalogFetchOptions());
+      if (!response.ok) continue;
+      const finalUrl = response.url || candidate.toString();
+      if (!isAllowedProviderHost(provider, new URL(finalUrl).hostname)) continue;
+      const html = await response.text();
+      // أولاً: رابط "جميع حلقات <الاسم>" مباشرة — صفحة الحلقة ضخمة
+      // (آلاف الروابط) فالاستخراج العام قد يتوقف قبل بلوغه.
+      const allEpisodesMatch = html.match(
+        /<a\b[^>]*href\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*>\s*جميع حلقات[^<]*<\/a>/i
+      );
+      const allEpisodesHref = allEpisodesMatch && (allEpisodesMatch[1] || allEpisodesMatch[2] || "").trim();
+      if (allEpisodesHref) {
+        try {
+          const resolved = new URL(allEpisodesHref, finalUrl);
+          if (resolved.protocol === "https:" && isAllowedProviderHost(provider, resolved.hostname)) {
+            return resolved.href;
+          }
+        } catch { /* نكمل إلى الاستخراج العام */ }
+      }
+      const links = parseCatalogLinks(html, finalUrl, providerId, "", 200);
+      const allEpisodesLink = links.find(
+        (link) => link.kind === "series" && isBrowseSeriesLink(providerId, link) && /جميع حلقات/.test(link.title)
+      );
+      if (allEpisodesLink) return allEpisodesLink.url;
+      const firstSeries = links.find((link) => link.kind === "series" && isBrowseSeriesLink(providerId, link));
+      if (firstSeries) return firstSeries.url;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
 const BROWSE_DENY_SLUGS = new Set([
   "anime", "genres", "genre", "blog", "release-date", "bookmark", "bookmark-2",
   "how-to-download", "help-information", "privacy-policy", "az-lists", "az-lists-2",
@@ -615,7 +891,10 @@ export async function fetchProviderBrowse(providerId, fetchImpl = fetch) {
   const provider = safeProvider(providerId);
   if (!provider) throw new Error("مصدر التصفح غير معروف.");
   const errors = [];
-  const seriesByUrl = new Map();
+  // إزالة التكرار بالسلَغ لا بالرابط الكامل: المسلسل نفسه يظهر بصيغ
+  // مختلفة (/slug/ و /anime/slug/ وعلى مرايا مختلفة) فتتكرر بطاقته.
+  // عند الدمج يُفضَّل الإدخال الذي يحمل بوستراً، ثم الأطول عنواناً.
+  const seriesBySlug = new Map();
   const thumbBySlug = new Map();
   for (const browsePath of provider.browseUrls || ["/"]) {
     for (const origin of provider.mirrors) {
@@ -645,14 +924,26 @@ export async function fetchProviderBrowse(providerId, fetchImpl = fetch) {
         for (const link of links) {
           if (!isBrowseSeriesLink(providerId, link)) continue;
           foundOnPage++;
-          if (!seriesByUrl.has(link.url)) {
-            seriesByUrl.set(link.url, {
+          const slug = seriesSlugFromUrl(providerId, link.url) || link.url;
+          const existing = seriesBySlug.get(slug);
+          if (!existing) {
+            seriesBySlug.set(slug, {
               providerId,
               title: link.title,
               url: link.url,
               thumbnail: link.thumbnail || "",
               kind: "series",
             });
+          } else if (!existing.thumbnail && link.thumbnail) {
+            seriesBySlug.set(slug, {
+              providerId,
+              title: link.title,
+              url: link.url,
+              thumbnail: link.thumbnail,
+              kind: "series",
+            });
+          } else if (!existing.thumbnail && !link.thumbnail && link.title.length > existing.title.length) {
+            existing.title = link.title;
           }
         }
         if (foundOnPage > 0) break;
@@ -661,7 +952,25 @@ export async function fetchProviderBrowse(providerId, fetchImpl = fetch) {
       }
     }
   }
-  const series = [...seriesByUrl.values()].map((item) => {
+  // Anime4Up: بوسترات بطاقات "أحدث الأنميات" في الرئيسية ليست داخل
+  // رابط العنوان، فتُبنى خريطة سلَغ ← بوستر من بطاقات المسلسلات وتُطبَّق
+  // على أي مسلسل بلا بوستر (جلب إضافي واحد لكل تحديث تصفح، مخزَّن ساعة).
+  if (providerId === "anime4up") {
+    try {
+      const homeUrl = new URL("/", provider.mirrors[0]).toString();
+      const homeResponse = await fetchImpl(homeUrl, catalogFetchOptions());
+      if (homeResponse.ok) {
+        const homeHtml = await homeResponse.text();
+        for (const card of parseAnime4UpSeriesCards(homeHtml, homeUrl)) {
+          const slug = seriesSlugFromUrl(providerId, card.seriesUrl);
+          if (slug && !thumbBySlug.has(slug)) thumbBySlug.set(slug, card.thumbnail);
+        }
+      }
+    } catch {
+      // البوسترات تحسين فقط — فشل جلب الرئيسية لا يُفشل التصفح.
+    }
+  }
+  const series = [...seriesBySlug.values()].map((item) => {
     if (!item.thumbnail) {
       const slug = seriesSlugFromUrl(providerId, item.url);
       if (slug && thumbBySlug.has(slug)) item.thumbnail = thumbBySlug.get(slug);
@@ -708,6 +1017,117 @@ export async function validatePlayers(players, fetchImpl = fetch) {
   const kept = checked.filter(Boolean);
   kept.sort((a, b) => (b.verified === true ? 1 : 0) - (a.verified === true ? 1 : 0));
   return kept;
+}
+
+/**
+ * فك قيمة خيار مرآة (mirror <select>): قد تكون مقطع HTML مشفّر base64
+ * يحوي <iframe>، أو رابطاً مباشراً، أو مقطع HTML خاماً. تُرجع روابط
+ * الـ src المستخرجة (أو الرابط نفسه) أو [].
+ */
+function decodeMirrorOptionValue(rawValue) {
+  const value = String(rawValue || "").trim();
+  if (!value) return [];
+  const srcsFromHtml = (html) => {
+    const out = [];
+    const pattern = /<iframe\b[^>]*?src\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>/gi;
+    let m;
+    while ((m = pattern.exec(html))) {
+      const src = decodeEntities(m[1] || m[2] || m[3] || "").trim();
+      if (src) out.push(src);
+    }
+    return out;
+  };
+  if (/<iframe/i.test(value)) return srcsFromHtml(value);
+  if (/^https?:\/\//i.test(value)) return [value];
+  // base64 لقطعة HTML (كما في صفحات AnimXin القديمة) أو لرابط.
+  try {
+    const decoded = atob(value.replace(/\s+/g, ""));
+    if (/<iframe/i.test(decoded)) return srcsFromHtml(decoded);
+    if (/^https?:\/\//i.test(decoded.trim())) return [decoded.trim()];
+  } catch {
+    // ليست base64 صالحة — تُتجاهل.
+  }
+  return [];
+}
+
+/**
+ * بناء مشغّل Dailymotion/Videa من رابط، أو null إن لم يكن مدعوماً.
+ * روابط dailymotion.com/embed/video/<id> تُحوَّل إلى رابط مشغّل geo
+ * بمعرّف المشغّل المستخرج من الصفحة (أو "xhojl" افتراضياً).
+ */
+function playerFromEmbedUrl(src, finalUrl, playerIdFallback) {
+  let embed;
+  try { embed = new URL(src, finalUrl); } catch { return null; }
+  if (embed.protocol !== "https:" || embed.username || embed.password) return null;
+  if (embed.hostname === "videa.hu" && embed.pathname === "/player") {
+    const videaVideoId = embed.searchParams.get("v");
+    if (/^[A-Za-z0-9_-]{16}$/.test(videaVideoId || "")) {
+      return { playerType: "videa", videaVideoId, embedUrl: embed.toString(), label: "Videa" };
+    }
+    return null;
+  }
+  if (embed.hostname === "geo.dailymotion.com") {
+    const playerMatch = embed.pathname.match(/^\/player\/([A-Za-z0-9_-]+)\.html$/);
+    const dailymotionVideoId = embed.searchParams.get("video");
+    if (playerMatch && dailymotionVideoId && /^[A-Za-z0-9_-]{5,40}$/.test(dailymotionVideoId)) {
+      return {
+        playerType: "dailymotion",
+        playerId: playerMatch[1],
+        dailymotionVideoId,
+        embedUrl: embed.toString(),
+        label: "Dailymotion",
+      };
+    }
+    return null;
+  }
+  const embedMatch = embed.hostname.endsWith("dailymotion.com")
+    ? embed.pathname.match(/^\/embed\/video\/([A-Za-z0-9_-]{5,40})$/)
+    : null;
+  if (embedMatch) {
+    const dailymotionVideoId = embedMatch[1];
+    return {
+      playerType: "dailymotion",
+      playerId: playerIdFallback,
+      dailymotionVideoId,
+      embedUrl: "https://geo.dailymotion.com/player/" + playerIdFallback + ".html?video=" + dailymotionVideoId,
+      label: "Dailymotion",
+    };
+  }
+  return null;
+}
+
+/**
+ * استخراج مشغّلات من قائمة المرايا <select name="mirror"> في صفحة حلقة.
+ * صفحات AnimXin القديمة لا تحوي <iframe> مباشراً (الافتراضي يوتيوب —
+ * نتجاهله) لكن خيارات المرايا تحوي مشغّلات Dailymotion مشفّرة base64.
+ * تُفضَّل خيارات "All Sub" لأنها تحوي كل الترجمات. تُرجع المشغّلات
+ * مرتبة بالأفضلية، دون تكرار، وبحد أقصى maxPlayers.
+ */
+export function extractMirrorSelectPlayers(html, finalUrl, maxPlayers = 8) {
+  const playerIdMatch = String(html || "").match(/geo\.dailymotion\.com\/player\/([A-Za-z0-9_-]+)\.html/);
+  const playerIdFallback = playerIdMatch ? playerIdMatch[1] : "xhojl";
+  const players = [];
+  const seen = new Set();
+  const selectPattern = /<select\b[^>]*\bname\s*=\s*(?:"mirror"|'mirror'|mirror)[^>]*>([\s\S]*?)<\/select>/gi;
+  let selectMatch;
+  while ((selectMatch = selectPattern.exec(html))) {
+    const optionPattern = /<option\b[^>]*\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([^<]*)<\/option>/gi;
+    let optionMatch;
+    while ((optionMatch = optionPattern.exec(selectMatch[1]))) {
+      const label = decodeEntities(optionMatch[3] || "").trim();
+      const srcs = decodeMirrorOptionValue(optionMatch[1] || optionMatch[2] || "");
+      for (const src of srcs) {
+        const player = playerFromEmbedUrl(src, finalUrl, playerIdFallback);
+        if (!player) continue;
+        const videoKey = player.playerType + ":" + (player.dailymotionVideoId || player.videaVideoId || "");
+        if (seen.has(videoKey)) continue;
+        seen.add(videoKey);
+        players.push({ ...player, mirrorLabel: label, allSub: /all\s*sub/i.test(label) });
+      }
+    }
+  }
+  players.sort((a, b) => (b.allSub === true ? 1 : 0) - (a.allSub === true ? 1 : 0));
+  return players.slice(0, maxPlayers);
 }
 
 export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = fetch) {
@@ -777,6 +1197,17 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
           if (seen.has(videoKey)) continue;
           seen.add(videoKey);
           players.push(player);
+        }
+      }
+      // صفحات AnimXin القديمة: لا <iframe> مباشراً (الافتراضي يوتيوب —
+      // نتجاهله) لكن قائمة المرايا <select name="mirror"> تحوي مشغّلات
+      // Dailymotion مشفّرة base64. تُلحق بعد مشغّلات الـ iframe المباشرة.
+      if (players.length < 8) {
+        for (const mirrorPlayer of extractMirrorSelectPlayers(html, finalUrl, 8 - players.length)) {
+          const videoKey = mirrorPlayer.playerType + ":" + (mirrorPlayer.dailymotionVideoId || mirrorPlayer.videaVideoId || "");
+          if (seen.has(videoKey)) continue;
+          seen.add(videoKey);
+          players.push(mirrorPlayer);
         }
       }
       if (players.length) {

@@ -265,11 +265,16 @@ function pickEnglishTrack(captionTracks) {
 
 /**
  * جلب محتوى مسار ترجمة من baseUrl: جرّب json3 أولاً ثم XML.
+ * يُرسل User-Agent أندرويد يوتيوب لأن روابط timedtext الموقّعة قد
+ * تردّ فارغة بدونه (مُثبت بالتجربة الحية 2026-12-08).
  */
 async function fetchCaptionTrack(baseUrl) {
   const separator = baseUrl.includes("?") ? "&" : "?";
+  const captionHeaders = {
+    "User-Agent": "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip",
+  };
   try {
-    const json3Response = await fetchWithTimeout(baseUrl + separator + "fmt=json3", {}, 8000);
+    const json3Response = await fetchWithTimeout(baseUrl + separator + "fmt=json3", { headers: captionHeaders }, 8000);
     if (json3Response.ok) {
       const json3Text = await json3Response.text();
       try {
@@ -283,7 +288,7 @@ async function fetchCaptionTrack(baseUrl) {
   } catch (e) {
     console.error("[AniDoa] fetch json3 failed:", e && e.message);
   }
-  const xmlResponse = await fetchWithTimeout(baseUrl, {}, 8000);
+  const xmlResponse = await fetchWithTimeout(baseUrl, { headers: captionHeaders }, 8000);
   if (!xmlResponse.ok) {
     throw new Error("فشل جلب مسار الترجمة: HTTP " + xmlResponse.status);
   }
@@ -313,17 +318,19 @@ async function fetchCaptionTrack(baseUrl) {
  */
 async function tryInnertubeClient(videoId, clientName) {
   const isAndroid = clientName === "ANDROID";
+  // نسخ العميل المُثبتة بالتجربة الحية (2026-12-08): الإصدارات القديمة
+  // 19.09.37 / 19.09.3 تردّ HTTP 400 "Precondition check failed" من يوتيوب.
   const client = isAndroid
     ? {
         clientName: "ANDROID",
-        clientVersion: "19.09.37",
+        clientVersion: "20.10.38",
         androidSdkVersion: 30,
         hl: "en",
         gl: "US",
       }
     : {
         clientName: "IOS",
-        clientVersion: "19.09.3",
+        clientVersion: "20.09.3",
         deviceMake: "Apple",
         deviceModel: "iPhone14,3",
         hl: "en",
@@ -332,8 +339,10 @@ async function tryInnertubeClient(videoId, clientName) {
         osVersion: "17.4.1",
       };
   const userAgent = isAndroid
-    ? "com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip"
-    : "com.google.ios.youtube/19.09.3 (iPhone14,3; U; CPU iOS 17_4_1 like Mac OS X)";
+    ? "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip"
+    : "com.google.ios.youtube/20.09.3 (iPhone14,3; U; CPU iOS 17_4_1 like Mac OS X)";
+  const clientHeaderName = isAndroid ? "3" : "5";
+  const clientHeaderVersion = isAndroid ? "20.10.38" : "20.09.3";
 
   const response = await fetchWithTimeout(
     INNERTUBE_PLAYER_URL,
@@ -342,6 +351,8 @@ async function tryInnertubeClient(videoId, clientName) {
       headers: {
         "Content-Type": "application/json",
         "User-Agent": userAgent,
+        "X-YouTube-Client-Name": clientHeaderName,
+        "X-YouTube-Client-Version": clientHeaderVersion,
         Accept: "application/json",
       },
       body: JSON.stringify({
@@ -621,6 +632,11 @@ export function extractSearchVideos(root) {
   return items;
 }
 
+/**
+ * بحث Innertube بعميل WEB: عميلا ANDROID/iOS يردّان نتائج بحث بصيغة
+ * compactVideoRenderer لا يلتقطها مستخرج النتائج، بينما WEB يردّ
+ * videoRenderer (المدعوم). مُثبت بالتجربة الحية 2026-12-08.
+ */
 async function searchInnertubeForEpisode(query) {
   const response = await fetchWithTimeout(
     INNERTUBE_SEARCH_URL,
@@ -628,12 +644,16 @@ async function searchInnertubeForEpisode(query) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "User-Agent": "com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "X-YouTube-Client-Name": "1",
+        "X-YouTube-Client-Version": "2.20240111.09.00",
         Accept: "application/json",
       },
       body: JSON.stringify({
         context: {
-          client: { clientName: "ANDROID", clientVersion: "19.09.37", androidSdkVersion: 30, hl: "en", gl: "US" },
+          client: { clientName: "WEB", clientVersion: "2.20240111.09.00", hl: "en", gl: "US" },
+          user: { lockedSafetyMode: false },
+          request: { useSsl: true },
         },
         query,
       }),

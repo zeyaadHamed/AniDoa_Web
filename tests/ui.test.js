@@ -52,6 +52,23 @@ describe("renderHome", () => {
     assert.ok(html.includes('id="syncStatus"'), "sync status element missing");
     assert.ok(!html.includes("catalogAdminSecret"), "admin password field must be gone");
     assert.ok(!html.includes('type="password"'), "no password inputs anywhere on home");
+    // Homepage rebuild: 4 swipers, no old panels, no raw provider errors.
+    assert.ok(html.includes('id="swiperAnime"'), "anime latest swiper missing");
+    assert.ok(html.includes('id="swiperDonghua"'), "donghua latest swiper missing");
+    assert.ok(html.includes('id="swiperPopular"'), "popular swiper missing");
+    assert.ok(html.includes('id="swiperTopRated"'), "top-rated swiper missing");
+    assert.ok(html.includes("أحدث حلقات الأنمي"), "anime swiper title missing");
+    assert.ok(html.includes("أحدث حلقات الدونغهوا"), "donghua swiper title missing");
+    assert.ok(html.includes("الأكثر شهرة"), "popular swiper title missing");
+    assert.ok(html.includes("الأعلى تقييمًا"), "top-rated swiper title missing");
+    assert.ok(html.includes("/api/catalog/popular?provider=animxin"), "popular data source missing");
+    assert.ok(!html.includes('id="trending-panel"'), "old trending panel must be gone");
+    assert.ok(!html.includes('id="latest-panel"'), "old latest list panel must be gone");
+    assert.ok(!html.includes("أخطاء: "), "raw provider errors must not be printed on the homepage");
+    assert.ok(!html.includes("HTTP 403"), "raw HTTP errors must not be printed on the homepage");
+    // Fix 8: already-added state for search results.
+    assert.ok(html.includes("alreadyAdded"), "already-added check missing");
+    assert.ok(html.includes("في المكتبة ✓"), "already-added button state missing");
   });
 
   it("shows the truncated badge when a series is capped at 2000 episodes", () => {
@@ -235,12 +252,13 @@ describe("navigation and library pages", () => {
     const html = renderHome([SAMPLE_SERIES]);
     assert.ok(html.includes('href="/library/donghua"'), "donghua library nav missing");
     assert.ok(html.includes('href="/library/anime"'), "anime library nav missing");
-    assert.ok(html.includes('href="/#latest-panel"'), "latest episodes nav missing");
+    assert.ok(html.includes('href="/#latest-swipers"'), "latest episodes nav missing");
     assert.ok(html.includes('class="header-search"'), "header search missing");
     assert.ok(!html.includes("source-strip"), "unreliable source-status widget must be gone");
     assert.ok(!html.includes("حالة نطاقات المصادر"), "status widget label must be gone");
     assert.ok(!html.includes("api/providers"), "providers status fetch must be gone");
-    assert.ok(html.includes('id="trendingGrid"'), "trending strip missing");
+    assert.ok(html.includes('id="swiperPopular"'), "popular swiper replaces the old trending strip");
+    assert.ok(html.includes('id="swiperTopRated"'), "top-rated swiper replaces the old trending strip");
     assert.ok(html.includes("/series?playlist=" + SAMPLE_SERIES.playlistId), "library card must link to the series page");
   });
 });
@@ -275,6 +293,8 @@ describe("renderLibraryPage", () => {
     ]);
     assert.ok(html.includes("مكتبة الأنمي"), "anime library title missing");
     assert.ok(html.includes("WIT"), "provider error must name the provider");
+    assert.ok(html.includes("WIT غير متاح حالياً"), "clean per-source notice missing");
+    assert.ok(!html.includes("HTTP 403"), "raw HTTP error must not be printed to visitors");
     assert.ok(html.includes("لا توجد مسلسلات بعد"), "empty state missing");
   });
 });

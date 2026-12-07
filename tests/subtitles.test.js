@@ -396,3 +396,86 @@ describe("subtitle fetchers (AnimeXin subtitle source only)", () => {
     assert.equal(typeof getEnglishSubtitles, "function");
   });
 });
+
+describe("Innertube client versions (2026-12-08)", () => {
+  it("searches Innertube with the WEB client (videoRenderer results)", async () => {
+    const originalFetch = globalThis.fetch;
+    const seen = [];
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      seen.push({ url, body: init && init.body ? String(init.body) : "", headers: (init && init.headers) || {} });
+      if (url.includes("youtubei/v1/search")) {
+        return new Response(
+          JSON.stringify({
+            contents: {
+              sectionListRenderer: {
+                contents: [
+                  {
+                    itemSectionRenderer: {
+                      contents: [
+                        { videoRenderer: { videoId: "dQw4w9WgXcQ", title: { runs: [{ text: "Test Donghua Episode 1 English Sub" }] } } },
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
+          }),
+          { headers: { "Content-Type": "application/json" } }
+        );
+      }
+      throw new Error("Unexpected network URL: " + url);
+    };
+    try {
+      const match = await findYouTubeVideoForEpisode("Test Donghua", "Episode one", 0);
+      assert.ok(match);
+      const searchCall = seen.find((c) => c.url.includes("youtubei/v1/search"));
+      assert.ok(searchCall, "search call missing");
+      assert.ok(searchCall.body.includes('"clientName":"WEB"'), "search must use the WEB client: " + searchCall.body);
+      assert.ok(searchCall.body.includes("2.20240111.09.00"), "search must use the working WEB version");
+      assert.equal(searchCall.headers["X-YouTube-Client-Name"], "1");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("fetches captions with ANDROID 20.10.38 (old 19.09.x is rejected with HTTP 400)", async () => {
+    const originalFetch = globalThis.fetch;
+    const seen = [];
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      seen.push({ url, body: init && init.body ? String(init.body) : "", headers: (init && init.headers) || {} });
+      if (url.includes("youtubei/v1/player")) {
+        return new Response(
+          JSON.stringify({
+            captions: {
+              playerCaptionsTracklistRenderer: {
+                captionTracks: [{ languageCode: "en", baseUrl: "https://example.com/timedtext?lang=en" }],
+              },
+            },
+          }),
+          { headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("timedtext")) {
+        return new Response(
+          '<?xml version="1.0" encoding="utf-8" ?><transcript><text start="1.0" dur="2.0">Hello world</text></transcript>',
+          { headers: { "Content-Type": "application/xml" } }
+        );
+      }
+      throw new Error("Unexpected network URL: " + url);
+    };
+    try {
+      const result = await getEnglishSubtitles("dQw4w9WgXcQ");
+      assert.ok(result && Array.isArray(result.cues) && result.cues.length > 0, "expected parsed cues");
+      const playerCall = seen.find((c) => c.url.includes("youtubei/v1/player"));
+      assert.ok(playerCall, "player call missing");
+      assert.ok(playerCall.body.includes('"clientName":"ANDROID"'), "player must use ANDROID: " + playerCall.body);
+      assert.ok(playerCall.body.includes("20.10.38"), "player must use ANDROID 20.10.38");
+      assert.ok(!playerCall.body.includes("19.09"), "old client version must be gone");
+      assert.equal(playerCall.headers["X-YouTube-Client-Name"], "3");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});

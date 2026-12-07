@@ -3,7 +3,7 @@
  * Cloudflare Worker الرئيسي: التوجيه، كتالوج المصادر، التخزين في KV، الترجمة.
  *
  * البنية:
- *   KV: series:index            → فهرس المسلسلات [{playlistId,title,thumbnail,episodeCount,addedAt,truncated}]
+ *   KV: series:index            → فهرس المسلسلات [{playlistId,providerId,sourceUrl,title,thumbnail,episodeCount,addedAt,truncated}]
  *   KV: playlist:{playlistId}   → تفاصيل المسلسل {playlistId,title,episodes:[...],fetchedAt,truncated,totalFetched}
  *   KV: sub:{videoId}           → الترجمة العربية الجاهزة {videoId,source,translatedAt,subtitles}
  *   Durable Object SQLite → عدّادات حدود الترجمة (15/ساعة لكل IP، 500/يوم إجمالاً)
@@ -23,8 +23,8 @@
  * - WIT وAnime4Up: ترجمة عربية أصلية مدمجة في مشغل المصدر — تُفعَّل مباشرة
  *   ولا تحتاج أي ترجمة ذكاء اصطناعي.
  * - AnimeXin وحدها: تُطابَق الحلقة مع فيديو يوتيوب لسحب ترجمته الإنجليزية
- *   (Innertube/Piped — مصدر ترجمة فقط، ليس مصدر فيديو ولا مشغلاً)، ثم
- *   تترجمها Gemini إلى عربية وتُعرض فوق مشغل المصدر داخل AniDoa.
+ *   (Innertube ← Invidious ← Supadata — مصدر ترجمة فقط، ليس مصدر فيديو
+ *   ولا مشغلاً)، ثم تترجمها Gemini إلى عربية وتُعرض فوق مشغل المصدر داخل AniDoa.
  * - أي حلقة: الترجمة المحفوظة في KV، أو رفع ملف SRT/VTT يدوياً لترجمته
  *   عبر Gemini (POST /api/translate-manual).
  *
@@ -39,7 +39,7 @@
 
 import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
-import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider } from "./catalog.js";
+import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
 import { translateSubtitles, getActiveModel } from "./translator.js";
 import { renderHome, renderExternalWatchPage, renderErrorPage, renderLibraryPage, renderSeriesPage, logoSVG } from "./ui.js";
@@ -478,6 +478,7 @@ async function handleImportProviderSeries(request, env) {
       playlistId,
       providerId,
       sourceType: "provider",
+      sourceUrl: found.sourceUrl,
       title: series.title,
       thumbnail: series.thumbnail,
       episodeCount: episodes.length,
@@ -660,10 +661,14 @@ async function getSeriesRelations(env, playlistId) {
     providerId: series.providerId || "",
     sourceUrl: series.sourceUrl || "",
   });
-  try {
-    await kvPutJson(env, cacheKey, { fetchedAt: new Date().toISOString(), data });
-  } catch (e) {
-    console.error("[AniDoa] Relations cache save failed:", e && e.message);
+  // لا تُخزَّن نتيجة سلبية 7 أيام: فشل عابر للمصدر كان يسمّم الصفحة
+  // لأسبوع كامل (كما حدث مع Renegade Immortal) — تُعاد المحاولة لاحقاً.
+  if (data && data.matched) {
+    try {
+      await kvPutJson(env, cacheKey, { fetchedAt: new Date().toISOString(), data });
+    } catch (e) {
+      console.error("[AniDoa] Relations cache save failed:", e && e.message);
+    }
   }
   return data;
 }
@@ -674,6 +679,32 @@ async function handleHome(env) {
 }
 
 const BROWSE_TTL_MS = 60 * 60 * 1000;
+const POPULAR_TTL_MS = 60 * 60 * 1000;
+
+/**
+ * قوائم الرواج (الأكثر شهرة / الأعلى تقييماً): تُحفظ في KV ساعة كاملة،
+ * وتُحدَّث من المصدر عند انتهاء الصلاحية أو بطلب صريح — نفس نمط التصفح.
+ */
+async function getPopularData(env, providerId, forceRefresh) {
+  const key = "popular:" + providerId;
+  const cached = await kvGetJson(env, key);
+  if (!forceRefresh && cached && cached.fetchedAt && Array.isArray(cached.entries)) {
+    const age = Date.now() - Date.parse(cached.fetchedAt);
+    if (Number.isFinite(age) && age < POPULAR_TTL_MS) return cached;
+  }
+  try {
+    const fresh = await fetchProviderPopular(providerId);
+    try {
+      await kvPutJson(env, key, fresh);
+    } catch (e) {
+      console.error("[AniDoa] Popular cache save failed:", e && e.message);
+    }
+    return fresh;
+  } catch (error) {
+    if (cached && Array.isArray(cached.entries)) return { ...cached, error: (error && error.message) || "فشل التحديث" };
+    throw error;
+  }
+}
 
 /**
  * قوائم تصفح المكتبات: تُحفظ في KV ساعة كاملة حتى تفتح صفحات المكتبة
@@ -750,7 +781,27 @@ async function handleSeries(env, url) {
       found = await fetchProviderSeries(providerId, sourceUrl);
     } else if (episodeUrl) {
       const candidates = deriveSeriesUrlCandidates(providerId, episodeUrl);
-      found = await fetchProviderSeriesFromCandidates(providerId, candidates);
+      try {
+        found = await fetchProviderSeriesFromCandidates(providerId, candidates);
+      } catch (candidateError) {
+        // سلَغ الحلقة قد لا يطابق سلَغ المسلسل (One Piece: الحلقة
+        // "ون-بيس-one-piece" بينما صفحة المسلسل "one-piece-gfjgfh"):
+        // يُحلّ الرابط من صفحة الحلقة نفسها ("جميع حلقات ...")، فإن
+        // تعذّر يُبحث عن الجزء الإنجليزي من السلَغ في المصدر.
+        const resolvedUrl = await resolveSeriesUrlFromEpisodePage(providerId, episodeUrl);
+        if (resolvedUrl) {
+          found = await fetchProviderSeries(providerId, resolvedUrl);
+        } else {
+          const slug = seriesSlugFromEpisodeUrl(providerId, episodeUrl);
+          const englishPart = slug ? (slug.match(/[a-z0-9]+(?:-[a-z0-9]+)*$/i) || [null])[0] : null;
+          const searchQuery = englishPart ? englishPart.replace(/-/g, " ") : "";
+          if (!searchQuery) throw candidateError;
+          const search = await searchProviderCatalog(providerId, searchQuery);
+          const seriesHit = (search.results || []).find((item) => item && item.kind === "series" && item.url);
+          if (!seriesHit) throw candidateError;
+          found = await fetchProviderSeries(providerId, seriesHit.url);
+        }
+      }
     } else {
       return htmlResponse(renderErrorPage("لم يتم تحديد المسلسل", "ارجع إلى الرئيسية واختر مسلسلاً."), 400);
     }
@@ -979,6 +1030,20 @@ export default {
           return jsonResponse(data);
         } catch (error) {
           return errorResponse((error && error.message) || "تعذر جلب قائمة المصدر.", 502);
+        }
+      }
+
+      if (path === "/api/catalog/popular" && method === "GET") {
+        const provider = url.searchParams.get("provider") || "";
+        const force = url.searchParams.get("refresh") === "1";
+        if (!getProvider(provider)) {
+          return errorResponse("مصدر الرواج غير معروف.", 400);
+        }
+        try {
+          const data = await getPopularData(env, provider, force);
+          return jsonResponse(data);
+        } catch (error) {
+          return errorResponse((error && error.message) || "تعذر جلب قائمة الرواج.", 502);
         }
       }
 

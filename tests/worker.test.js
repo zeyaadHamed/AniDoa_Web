@@ -1083,3 +1083,35 @@ test("GET /api/catalog/browse returns a provider list and caches it", async () =
     globalThis.fetch = originalFetch;
   }
 });
+
+test("GET /api/catalog/popular serves the cached real popular list", async () => {
+  const cached = {
+    providerId: "animxin",
+    providerName: "AnimXin / AnimeXin",
+    source: "https://animexin.dev/",
+    entries: [
+      { rank: 1, title: "Soul Land Season 2", url: "https://animexin.dev/soul-land-s2/", thumbnail: "https://animexin.dev/soul.jpg", rating: 9 },
+      { rank: 2, title: "Battle Through The Heavens Season 5", url: "https://animexin.dev/btth-season-5/", thumbnail: "https://animexin.dev/btth.jpg", rating: 9.2 },
+    ],
+    fetchedAt: new Date().toISOString(),
+    error: null,
+  };
+  const env = { ANIDOA_KV: makeKv({ "popular:animxin": JSON.stringify(cached) }) };
+  const response = await worker.fetch(new Request("https://anidoa.test/api/catalog/popular?provider=animxin"), env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.entries.length, 2);
+  assert.equal(body.entries[1].rating, 9.2);
+  const bad = await worker.fetch(new Request("https://anidoa.test/api/catalog/popular?provider=nope"), env);
+  assert.equal(bad.status, 400);
+});
+
+test("GET /favicon.svg serves the AniDoa logo as SVG", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const response = await worker.fetch(new Request("https://anidoa.test/favicon.svg"), env);
+  assert.equal(response.status, 200);
+  assert.ok(String(response.headers.get("Content-Type")).includes("image/svg+xml"));
+  const text = await response.text();
+  assert.ok(text.includes("<svg"));
+  assert.ok(text.includes("qiGrad"));
+});

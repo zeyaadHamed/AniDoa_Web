@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -492,5 +492,170 @@ describe("step 3 failover and series metadata", () => {
     assert.equal(series.related.length, 1);
     assert.equal(series.related[0].title, "Martial Master");
     assert.equal(series.episodeCount, 1);
+  });
+});
+
+describe("homepage rebuild + urgent fixes (2026-12-08)", () => {
+  it("cleanCatalogTitle unwraps a leading bracketed franchise name", () => {
+    assert.equal(
+      cleanCatalogTitle("[Martial Universe] Wu Dong Qian Kun Season 2"),
+      "Martial Universe Wu Dong Qian Kun Season 2"
+    );
+    assert.equal(
+      cleanCatalogTitle("Completed ONA Completed Sub [Martial Universe] Wu Dong Qian Kun Season 4 [Martial Universe] Wu Dong Qian Kun Season 4"),
+      "Martial Universe Wu Dong Qian Kun Season 4"
+    );
+    assert.equal(
+      cleanCatalogTitle("[Martial Universe] Wu Dong Qian Kun Season 2 Episode 12"),
+      "Martial Universe Wu Dong Qian Kun Season 2 Episode 12"
+    );
+    // A title that is only a bracket stays as-is.
+    assert.equal(cleanCatalogTitle("[Martial Universe]"), "[Martial Universe]");
+  });
+
+  it("parseEpisodeNumber decodes percent-encoded Arabic episode slugs", () => {
+    assert.equal(
+      parseEpisodeNumber(
+        "مشاهدة وتحميل الآن",
+        "https://animee4up.com/episode/%d8%a7%d9%86%d9%85%d9%8a-black-clover-2nd-season-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/"
+      ),
+      1
+    );
+    assert.equal(parseEpisodeNumber("الحلقة 12", "https://example.com/x/"), 12);
+  });
+
+  it("extractMirrorSelectPlayers decodes base64 mirror options and prefers All Sub", () => {
+    const b64 = (s) => Buffer.from(s, "utf-8").toString("base64");
+    const html =
+      '<select name="mirror">' +
+      '<option value="">Select Video Server</option>' +
+      '<option value="' + b64('<iframe src="https://www.dailymotion.com/embed/video/k31tUu7ebcLoKVz4VYZ"></iframe>') + '">Hardsub Indonesia Daylimotion</option>' +
+      '<option value="' + b64('<iframe src="https://www.dailymotion.com/embed/video/k2pxIS6xDPXX1Tz4VZ0"></iframe>') + '">Hardsub English Daylimotion</option>' +
+      '<option value="' + b64('<iframe src="https://www.dailymotion.com/embed/video/k1slp8qR9ukY7ez4V3W"></iframe>') + '">All Sub Player Daylimotion</option>' +
+      '<option value="' + b64('<iframe src="https://www.youtube.com/embed/YSqxazXg0xQ"></iframe>') + '">Hardsub English YT</option>' +
+      "</select>";
+    const players = extractMirrorSelectPlayers(html, "https://animexin.dev/shrounding-the-heavens-episode-1-subtitle-indonesia-english/");
+    assert.equal(players.length, 3);
+    assert.equal(players[0].dailymotionVideoId, "k1slp8qR9ukY7ez4V3W");
+    assert.equal(players[0].allSub, true);
+    assert.equal(players[0].embedUrl, "https://geo.dailymotion.com/player/xhojl.html?video=k1slp8qR9ukY7ez4V3W");
+    assert.ok(players.every((p) => p.playerType === "dailymotion"));
+  });
+
+  it("fetchProviderEpisode plays old AnimXin episodes via the mirror select", async () => {
+    const b64 = (s) => Buffer.from(s, "utf-8").toString("base64");
+    const html =
+      '<iframe src="https://www.youtube.com/embed/YSqxazXg0xQ"></iframe>' +
+      '<select name="mirror">' +
+      '<option value="' + b64('<iframe src="https://www.dailymotion.com/embed/video/k1slp8qR9ukY7ez4V3W"></iframe>') + '">All Sub Player Daylimotion</option>' +
+      "</select>";
+    const episode = await fetchProviderEpisode(
+      "animxin",
+      "https://animexin.dev/shrounding-the-heavens-episode-1-subtitle-indonesia-english/",
+      async (url) => {
+        if (String(url).includes("oembed")) return new Response("{}", { status: 200 });
+        return new Response(html, { status: 200 });
+      }
+    );
+    assert.equal(episode.players.length, 1);
+    assert.equal(episode.dailymotionVideoId, "k1slp8qR9ukY7ez4V3W");
+  });
+
+  it("fetchProviderSeries drops sort links and names the watch-now button", async () => {
+    const html =
+      '<title>Black Clover 2nd Season - Anime4Up</title>' +
+      '<a href="/episode/%d8%a7%d9%86%d9%85%d9%8a-black-clover-2nd-season-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/" class="anime-first-ep">مشاهدة وتحميل الآن</a>' +
+      '<a href="/episode/x-black-clover-2nd-season-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-2/">الحلقة 2</a>' +
+      '<a href="/anime/black-clover-2nd-season/?ep_order=asc">من الحلقة 1</a>';
+    const series = await fetchProviderSeries("anime4up", "https://animee4up.com/anime/black-clover-2nd-season/", async () =>
+      new Response(html, { status: 200 })
+    );
+    assert.equal(series.episodeCount, 2);
+    assert.equal(series.episodes[0].episodeNumber, 1);
+    assert.equal(series.episodes[0].title, "الحلقة 1");
+    assert.equal(series.episodes[1].episodeNumber, 2);
+  });
+
+  it("fetchProviderBrowse dedupes the same series across /slug/ and /anime/slug/ and keeps the poster", async () => {
+    const html =
+      '<a href="/anime/againts-the-sky-supreme/">Against Sky Supreme</a>' +
+      '<article><a href="/againts-the-sky-supreme/" title="Against the Sky Supreme"><img src="https://animexin.dev/wp-content/uploads/2021/07/against-the-sky-supreme-768x1077.webp" alt="Against the Sky Supreme">Against the Sky Supreme</a></article>';
+    const browse = await fetchProviderBrowse("animxin", async () => new Response(html, { status: 200 }));
+    assert.equal(browse.series.length, 1);
+    assert.equal(browse.series[0].title, "Against the Sky Supreme");
+    assert.ok(browse.series[0].thumbnail.includes("against-the-sky-supreme"));
+  });
+
+  it("parseAnime4UpSeriesCards reads posters from homepage series cards", () => {
+    const html =
+      '<div class="anime-card-themex"><div class="anime-card-container">' +
+      '<div class="anime-card-poster"><div class="hover ehover6">' +
+      '<img class="img-responsive imgInit" src="https://animee4up.com/wp-content/uploads/2026/10/bx195604.jpg" alt="Black Clover 2nd Season" />' +
+      '<a href="https://animee4up.com/anime/black-clover-2nd-season/" class="overlay"></a></div></div>' +
+      '<div class="anime-card-details"><div class="anime-card-title" title="Black Clover 2nd Season"><h3><a href="https://animee4up.com/anime/black-clover-2nd-season/">Black Clover 2nd Season</a></h3></div></div>' +
+      "</div></div>";
+    const cards = parseAnime4UpSeriesCards(html, "https://animee4up.com/");
+    assert.equal(cards.length, 1);
+    assert.equal(cards[0].seriesUrl, "https://animee4up.com/anime/black-clover-2nd-season/");
+    assert.equal(cards[0].seriesTitle, "Black Clover 2nd Season");
+    assert.ok(cards[0].thumbnail.includes("bx195604.jpg"));
+  });
+
+  it("resolveSeriesUrlFromEpisodePage follows the 'all episodes' link for One Piece", async () => {
+    const html =
+      '<a href="https://animee4up.com/anime/one-piece-gfjgfh/">جميع حلقات One Piece</a>' +
+      '<a href="https://animee4up.com/anime/one-piece-movie-01-rrtze/">One Piece Movie 01</a>';
+    const resolved = await resolveSeriesUrlFromEpisodePage(
+      "anime4up",
+      "https://w1.anime4up.rest/episode/%d8%a7%d9%86%d9%85%d9%8a-%d9%88%d9%86-%d8%a8%d9%8a%d8%b3-one-piece-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1180-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/",
+      async () => new Response(html, { status: 200 })
+    );
+    assert.equal(resolved, "https://animee4up.com/anime/one-piece-gfjgfh/");
+  });
+
+  it("extractAnchorThumbnail reads slider background-image posters", () => {
+    const thumb = extractAnchorThumbnail(
+      "<h2>One Piece الحلقة 1180</h2>",
+      new URL("https://animee4up.com/"),
+      " class=\"lucodeia-slider-slide-item\" style=\"background-image:url('https://animee4up.com/wp-content/uploads/2026/04/OnePiece-UW-LTR-1-scaled.png');\""
+    );
+    assert.equal(thumb, "https://animee4up.com/wp-content/uploads/2026/04/OnePiece-UW-LTR-1-scaled.png");
+  });
+
+  it("fetchProviderLatest matches Anime4Up cards across mirrors and fills episode numbers", async () => {
+    const html =
+      '<a href="https://w1.anime4up.rest/episode/%d8%a7%d9%86%d9%85%d9%8a-%d9%88%d9%86-%d8%a8%d9%8a%d8%b3-one-piece-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1180-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/" class="lucodeia-slider-slide-item" style="background-image:url(\'https://animee4up.com/wp-content/uploads/2026/04/OnePiece-UW-LTR-1-scaled.png\');"><h2>One Piece الحلقة 1180</h2></a>';
+    const latest = await fetchProviderLatest("anime4up", async () => new Response(html, { status: 200 }));
+    assert.equal(latest.episodes.length, 1);
+    assert.equal(latest.episodes[0].episodeNumber, 1180);
+    assert.ok(latest.episodes[0].thumbnail.includes("OnePiece-UW-LTR-1-scaled.png"));
+  });
+
+  it("parsePopularWidget reads AnimXin's real all-time list with real scores", () => {
+    const html =
+      '<ul class="serieslist pop wpop wpop-alltime">' +
+      '<li><div class="ctr">1</div><a class="series" href="https://animexin.dev/soul-land-s2/"><img src="https://animexin.dev/soul.jpg" alt="Soul Land Season 2"></a><h4><a href="https://animexin.dev/soul-land-s2/">Soul Land Season 2</a></h4><div class="numscore">9</div><span style="width:90%"></span></li>' +
+      '<li><div class="ctr">2</div><a class="series" href="https://animexin.dev/btth-season-5/"><img src="https://animexin.dev/btth.jpg" alt="Battle Through The Heavens Season 5"></a><h4><a href="https://animexin.dev/btth-season-5/">Battle Through The Heavens Season 5</a></h4><div class="numscore">9.2</div><span style="width:92%"></span></li>' +
+      "</ul>";
+    const items = parsePopularWidget(html);
+    assert.equal(items.length, 2);
+    assert.equal(items[0].rank, 1);
+    assert.equal(items[0].title, "Soul Land Season 2");
+    assert.equal(items[0].rating, 9);
+    assert.equal(items[1].rating, 9.2);
+    assert.ok(items[1].thumbnail.includes("btth.jpg"));
+  });
+
+  it("fetchProviderPopular returns real entries and no entries for providers without a list", async () => {
+    const html =
+      '<ul class="serieslist pop wpop wpop-alltime">' +
+      '<li><div class="ctr">1</div><a class="series" href="https://animexin.dev/soul-land-s2/"><img src="https://animexin.dev/soul.jpg" alt="Soul Land Season 2"></a><h4><a href="https://animexin.dev/soul-land-s2/">Soul Land Season 2</a></h4><div class="numscore">9</div></li>' +
+      "</ul>";
+    const popular = await fetchProviderPopular("animxin", async () => new Response(html, { status: 200 }));
+    assert.equal(popular.entries.length, 1);
+    assert.equal(popular.entries[0].title, "Soul Land Season 2");
+    const empty = await fetchProviderPopular("anime4up", async () => new Response("<html><body>no widget</body></html>", { status: 200 }));
+    assert.equal(empty.entries.length, 0);
+    assert.ok(empty.error);
   });
 });
