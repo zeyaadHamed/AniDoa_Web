@@ -39,7 +39,7 @@
 
 import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
-import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest } from "./catalog.js";
+import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
 import { translateSubtitles, getActiveModel } from "./translator.js";
 import { renderHome, renderExternalWatchPage, renderErrorPage, logoSVG } from "./ui.js";
@@ -292,7 +292,8 @@ async function handleGetSubtitles(request, env, url) {
     const match = await findYouTubeVideoForEpisode(
       series.title || "",
       episode.title || "",
-      typeof episode.position === "number" ? episode.position : 0
+      // رقم الحلقة الحقيقي (وليس موضعها في القائمة) لمطابقة يوتيوب.
+      (typeof episode.episodeNumber === "number" ? episode.episodeNumber : (typeof episode.position === "number" ? episode.position + 1 : 1)) - 1
     );
     if (!match || !Array.isArray(match.candidates) || match.candidates.length === 0) {
       throw new NoSubtitlesError("لم نجد حلقة مطابقة لسحب ترجمتها.");
@@ -451,6 +452,7 @@ async function handleImportProviderSeries(request, env) {
       title: episode.title,
       thumbnail: "",
       position: episode.position,
+      episodeNumber: typeof episode.episodeNumber === "number" ? episode.episodeNumber : null,
       publishedAt: "",
       providerId,
       sourceUrl: episode.url,
@@ -600,6 +602,7 @@ async function refreshImportedProviderSeries(env) {
           title: episode.title,
           thumbnail: old && old.thumbnail || "",
           position: episode.position,
+          episodeNumber: typeof episode.episodeNumber === "number" ? episode.episodeNumber : (old && old.episodeNumber) || null,
           publishedAt: old && old.publishedAt || "",
           providerId: existing.providerId,
           sourceUrl: episode.url,
@@ -693,9 +696,9 @@ async function handleWatch(env, url) {
       404
     );
   }
-  const episodes = Array.isArray(series.episodes) ? series.episodes : [];
+  const episodes = sanitizeStoredEpisodes(series.episodes);
   if (episodes.length === 0) {
-    return htmlResponse(renderErrorPage("المسلسل بلا حلقات", "قائمة التشغيل فارغة."), 404);
+    return htmlResponse(renderErrorPage("المسلسل بلا حلقات صالحة", "قائمة الحلقات المحفوظة لا تحوي أي حلقة قابلة للتشغيل. أعد إضافة المسلسل من كتالوج المصادر."), 404);
   }
   let episode = null;
   if (videoId) {
@@ -713,21 +716,32 @@ async function handleWatch(env, url) {
     episode = episodes[0];
   }
   if (series.sourceType === "provider" || episode.sourceType === "provider") {
-    try {
-      const player = await fetchProviderEpisode(series.providerId || episode.providerId, episode.sourceUrl);
-      const requestedPlayer = Number.parseInt(url.searchParams.get("player") || "0", 10);
-      const playerIndex = Number.isInteger(requestedPlayer) ? Math.max(0, Math.min(requestedPlayer, player.players.length - 1)) : 0;
-      const selectedPlayer = player.players[playerIndex] || player.players[0];
-      return htmlResponse(renderExternalWatchPage(series, episode, episodes, {
-        ...player,
-        ...selectedPlayer,
-        players: player.players,
-        selectedPlayerIndex: playerIndex,
-        apiKey: env && env.VIDEA_API_KEY || "",
-      }));
-    } catch (error) {
-      return htmlResponse(renderErrorPage("تعذر تشغيل الحلقة داخل AniDoa", (error && error.message ? error.message : "المشغل غير مدعوم.") + " لم نتمكن من إيجاد مشغل يسمح بالتضمين داخل الموقع لهذه الحلقة."), 502);
+    // بلا حلقة محددة: جرّب أول الحلقات الحقيقية بالترتيب حتى تعمل واحدة —
+    // روابط مخزّنة قديمة قد تكون 404 أو صفحة غير حلقة (مثلاً سلَغ الحلقة 1
+    // بصيغتها الملحقة)، فلا يجوز أن تفشل الصفحة بسبب أول إدخال فقط.
+    // بحلقة محددة: جرّب تلك الحلقة فقط.
+    const candidates = videoId ? [episode] : episodes.slice(0, 3);
+    const attempted = [];
+    let lastError = null;
+    for (const candidate of candidates) {
+      try {
+        const player = await fetchProviderEpisode(series.providerId || candidate.providerId, candidate.sourceUrl);
+        const requestedPlayer = Number.parseInt(url.searchParams.get("player") || "0", 10);
+        const playerIndex = Number.isInteger(requestedPlayer) ? Math.max(0, Math.min(requestedPlayer, player.players.length - 1)) : 0;
+        const selectedPlayer = player.players[playerIndex] || player.players[0];
+        return htmlResponse(renderExternalWatchPage(series, candidate, episodes, {
+          ...player,
+          ...selectedPlayer,
+          players: player.players,
+          selectedPlayerIndex: playerIndex,
+          apiKey: env && env.VIDEA_API_KEY || "",
+        }));
+      } catch (error) {
+        lastError = error;
+        attempted.push((candidate.title || candidate.videoId) + " — " + (candidate.sourceUrl || "بلا رابط"));
+      }
     }
+    return htmlResponse(renderErrorPage("تعذر تشغيل الحلقة داخل AniDoa", (lastError && lastError.message ? lastError.message : "المشغل غير مدعوم.") + " لم نتمكن من إيجاد مشغل يسمح بالتضمين داخل الموقع لهذه الحلقة. الروابط التي جُرّبت: " + attempted.join(" ؛ ")), 502);
   }
   // مسلسلات يوتيوب القديمة (إن وُجدت في KV) غير مدعومة بعد الآن:
   // التشغيل داخل AniDoa من المصادر الثلاثة فقط.

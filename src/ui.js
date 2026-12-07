@@ -398,7 +398,7 @@ function seriesHeroHtml(series, episode, episodes, currentIndex) {
     (series.truncated ? '<span class="badge">أول 500 حلقة</span>' : "") +
     '<span class="badge green" id="seriesMetaExtra" style="display:none"></span></div>' +
     '<p class="series-synopsis" id="seriesSynopsis"></p>' +
-    '<p class="watch-sub">الحلقة ' + (currentIndex + 1) + " من " + episodes.length + " — " + escapeHtml(episode.title || "") + "</p>" +
+    '<p class="watch-sub">الحلقة ' + (typeof episode.episodeNumber === "number" ? episode.episodeNumber : currentIndex + 1) + " من " + episodes.length + " — " + escapeHtml(episode.title || "") + "</p>" +
     "</div></section>"
   );
 }
@@ -465,8 +465,9 @@ function episodeGridHtml(series, episodes, currentIndex, extraQuery) {
     .map((ep, i) => {
       const href =
         "/watch?playlist=" + encodeURIComponent(series.playlistId) + "&episode=" + encodeURIComponent(ep.videoId) + (extraQuery || "");
+      const label = typeof ep.episodeNumber === "number" ? ep.episodeNumber : i + 1;
       return (
-        '<a class="ep-num-btn' + (i === currentIndex ? " current" : "") + '" data-video="' + escapeHtml(ep.videoId) + '" title="' + escapeHtml(ep.title || ("الحلقة " + (i + 1))) + '" href="' + href + '">' + (i + 1) + "</a>"
+        '<a class="ep-num-btn' + (i === currentIndex ? " current" : "") + '" data-video="' + escapeHtml(ep.videoId) + '" title="' + escapeHtml(ep.title || ("الحلقة " + label)) + '" href="' + href + '">' + label + "</a>"
       );
     })
     .join("");

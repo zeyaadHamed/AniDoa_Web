@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers } from "../src/catalog.js";
+import { parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -209,5 +209,65 @@ describe("provider catalog parsing", () => {
     });
     assert.equal(result.players.length, 1);
     assert.equal(result.players[0].dailymotionVideoId, "k3bfVnc1ZofnF7Nb81E");
+  });
+});
+
+describe("parser cleanup: template/CSS garbage and fragment links", () => {
+  it("drops anchors hidden inside script/style/template blocks", () => {
+    const html =
+      '<script type="application/json">{"x":"<a href=\\"/fake-episode/\\">Fake Episode 1</a>"}</script>' +
+      '<style>a{color:red} <a href="/css-episode/">CSS Episode 2</a></style>' +
+      '<template><a href="/tpl-episode/">Template Episode 3</a></template>' +
+      '<a href="/real-episode-4/">Real Episode 4</a>';
+    const results = parseCatalogLinks(html, "https://animxin.asia/series/", "animxin", "");
+    assert.equal(results.length, 1);
+    assert.equal(results[0].url, "https://animxin.asia/real-episode-4/");
+  });
+
+  it("drops mustache-template titles, CSS-looking titles and #-only hrefs", () => {
+    const html =
+      '<a href="https://animxin.asia/%22#/%22">{{series_name}} {{episode_label}} {{episode_number}} {{time}} img:is([sizes=auto i]</a>' +
+      '<a href="#">First Episode Episode 1</a>' +
+      '<a href="/shrouding-the-heavens-episode-192/">New Episode Episode 192</a>';
+    const results = parseCatalogLinks(html, "https://animxin.asia/shrouding-the-heavens/", "animxin", "");
+    assert.equal(results.length, 1);
+    assert.equal(results[0].kind, "episode");
+    assert.match(results[0].title, /Episode 192/);
+  });
+
+  it("parses the real episode number from titles and URLs", () => {
+    assert.equal(parseEpisodeNumber("Shrouding the Heavens Episode 192", ""), 192);
+    assert.equal(parseEpisodeNumber("191 Shrouding the Heavens Episode 191 Subtitle Sub November 24, 2026", ""), 191);
+    assert.equal(parseEpisodeNumber("First Episode Episode 1", ""), 1);
+    assert.equal(parseEpisodeNumber("الحلقة 12", ""), 12);
+    assert.equal(parseEpisodeNumber("Renegade Immortal", "https://animxin.asia/renegade-immortal-episode-169/"), 169);
+    assert.equal(parseEpisodeNumber("Renegade Immortal", "https://animxin.asia/anime/renegade-immortal/"), null);
+  });
+
+  it("orders series episodes chronologically with real numbers", async () => {
+    const html = '<title>Series - AnimXin</title>' +
+      '<a href="/series-episode-192/">Series Episode 192</a>' +
+      '<a href="/series-episode-191/">Series Episode 191</a>' +
+      '<a href="/series-episode-1/">First Episode Episode 1</a>';
+    const series = await fetchProviderSeries("animxin", "https://animxin.asia/anime/series/", async () =>
+      new Response(html, { status: 200 })
+    );
+    assert.deepEqual(series.episodes.map((ep) => ep.episodeNumber), [1, 191, 192]);
+    assert.deepEqual(series.episodes.map((ep) => ep.position), [0, 1, 2]);
+  });
+
+  it("sanitizes stored episode lists: drops old garbage, keeps minimal entries, sorts by real number", () => {
+    const stored = [
+      { videoId: "DM_garbage", title: '{{series_name}} {{episode_label}} {{episode_number}} {{time}} img:is([sizes=auto i]', sourceUrl: 'https://animxin.asia/"#/"', position: 0 },
+      { videoId: "DM_ep192", title: "New Episode Episode 192", sourceUrl: "https://animxin.asia/series-episode-192/", position: 1 },
+      { videoId: "DM_ep1", title: "First Episode Episode 1", sourceUrl: "https://animxin.asia/series-episode-1/", position: 2 },
+      { videoId: "DM_minimal", title: "Episode one" },
+    ];
+    const cleaned = sanitizeStoredEpisodes(stored);
+    assert.equal(cleaned.length, 3);
+    assert.deepEqual(cleaned.map((ep) => ep.videoId), ["DM_ep1", "DM_ep192", "DM_minimal"]);
+    assert.equal(cleaned[0].episodeNumber, 1);
+    assert.equal(cleaned[1].episodeNumber, 192);
+    assert.equal(cleaned[0].position, 0);
   });
 });

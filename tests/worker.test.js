@@ -795,3 +795,85 @@ test("AnimeXin episodes fetch a matched English subtitle file and translate it t
     globalThis.fetch = originalFetch;
   }
 });
+
+test("watch without an episode opens the first real episode, skipping stored template garbage", async () => {
+  const series = {
+    playlistId: PLAYLIST_ID,
+    title: "Shrouding the Heavens - AnimXin",
+    providerId: "animxin",
+    sourceType: "provider",
+    sourceUrl: "https://animxin.asia/shrouding-the-heavens/",
+    episodes: [
+      { videoId: "DM_" + "g".repeat(24), title: "{{series_name}} {{episode_label}} {{episode_number}} {{time}}", sourceUrl: 'https://animxin.asia/"#/"', position: 0, providerId: "animxin", sourceType: "provider" },
+      { videoId: "DM_" + "e".repeat(24), title: "New Episode Episode 192", sourceUrl: "https://animxin.asia/shrouding-the-heavens-episode-192/", position: 1, providerId: "animxin", sourceType: "provider" },
+      { videoId: "DM_" + "f".repeat(24), title: "First Episode Episode 1", sourceUrl: "https://animxin.asia/shrouding-the-heavens-episode-1/", position: 2, providerId: "animxin", sourceType: "provider" },
+    ],
+  };
+  const env = {
+    ANIDOA_KV: makeKv({ ["playlist:" + PLAYLIST_ID]: JSON.stringify(series) }),
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("dailymotion.com/services/oembed")) return new Response("{}", { status: 200 });
+    return new Response(
+      '<iframe src="https://geo.dailymotion.com/player/xhojl.html?video=k3bfVnc1ZofnF7Nb81E"></iframe>',
+      { status: 200 }
+    );
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/watch?playlist=" + PLAYLIST_ID),
+      env
+    );
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    // First real episode is episode 1 (chronological), not the garbage entry.
+    assert.match(html, /الحلقة 1 من 2/);
+    assert.ok(html.includes("k3bfVnc1ZofnF7Nb81E"), "expected the Dailymotion embed video id");
+    assert.ok(!html.includes("{{series_name}}"), "template garbage must not leak into the page");
+    // Episode grid labels carry the real numbers: 1 and 192, not 1 and 2.
+    assert.match(html, />192</);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("watch without an episode skips a stored episode whose page 404s and plays the next real one", async () => {
+  const series = {
+    playlistId: PLAYLIST_ID,
+    title: "Shrouding the Heavens - AnimXin",
+    providerId: "animxin",
+    sourceType: "provider",
+    sourceUrl: "https://animxin.asia/shrouding-the-heavens/",
+    episodes: [
+      { videoId: "DM_" + "f".repeat(24), title: "First Episode Episode 1", sourceUrl: "https://animxin.asia/shrouding-the-heavens-episode-1/", position: 0, providerId: "animxin", sourceType: "provider" },
+      { videoId: "DM_" + "e".repeat(24), title: "New Episode Episode 192", sourceUrl: "https://animxin.asia/shrouding-the-heavens-episode-192/", position: 1, providerId: "animxin", sourceType: "provider" },
+    ],
+  };
+  const env = {
+    ANIDOA_KV: makeKv({ ["playlist:" + PLAYLIST_ID]: JSON.stringify(series) }),
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("dailymotion.com/services/oembed")) return new Response("{}", { status: 200 });
+    if (url.includes("episode-1/")) return new Response("gone", { status: 404 });
+    return new Response(
+      '<iframe src="https://geo.dailymotion.com/player/xhojl.html?video=k3jreOVJV3xNNJNgw38"></iframe>',
+      { status: 200 }
+    );
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/watch?playlist=" + PLAYLIST_ID),
+      env
+    );
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(html, /الحلقة 192 من 2/);
+    assert.ok(html.includes("k3jreOVJV3xNNJNgw38"), "expected ep 192's Dailymotion video id");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

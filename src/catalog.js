@@ -41,6 +41,86 @@ function catalogFetchOptions() {
   };
 }
 
+/**
+ * إزالة كتل <script> و<style> و<template> قبل تحليل الروابط: صفحات المصادر
+ * تحوي قوالب JS/CSS داخل هذه الكتل، وتحليلها كروابط ينتج حلقات وهمية
+ * (مثلاً عنوان "{{series_name}} {{episode_label}} ..." مع CSS).
+ */
+export function stripNonContentBlocks(html) {
+  return String(html || "")
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, " ")
+    .replace(/<template\b[^>]*>[\s\S]*?<\/template\s*>/gi, " ");
+}
+
+/**
+ * هل يبدو العنوان قالباً/كود CSS تسرّب من صفحة المصدر بدل عنوان حلقة حقيقي؟
+ */
+export function looksLikeGarbageTitle(title) {
+  const text = String(title || "");
+  if (!text.trim()) return true;
+  if (/{{|}}|[{}]/.test(text)) return true;
+  if (/\[sizes\s*=/i.test(text) || /:is\(|:where\(|:not\(/i.test(text)) return true;
+  if (/\bimg\s*:/i.test(text) || /url\(/i.test(text)) return true;
+  return false;
+}
+
+/**
+ * استخراج رقم الحلقة الحقيقي من عنوان الحلقة أو رابطها.
+ * أمثلة: "Shrouding the Heavens Episode 192" ← 192،
+ * "191 Shrouding ... Episode 191 ..." ← 191، "الحلقة 12" ← 12،
+ * "/series-episode-169/" ← 169.
+ */
+export function parseEpisodeNumber(title, url) {
+  const text = String(title || "");
+  const titleMatch = text.match(/(?:episode|ep|الحلقة|حلقة)\s*[-#:–—]?\s*(\d{1,4})/i);
+  if (titleMatch) return Number.parseInt(titleMatch[1], 10);
+  const path = String(url || "");
+  const urlMatch = path.match(/(?:episode|ep)[-_]?(\d{1,4})(?:[^\d]|$)/i);
+  if (urlMatch) return Number.parseInt(urlMatch[1], 10);
+  return null;
+}
+
+/**
+ * تنظيف قائمة حلقات مخزّنة في KV (قد تحوي القمامة القديمة من قبل إصلاح
+ * المحلل): إسقاط العناوين القالبية/الروابط المقطوعة، اشتقاق رقم الحلقة،
+ * وترتيب الحلقات زمنياً (الأقدم أولاً) حتى يطابق الرقم على البطاقة رقم
+ * الحلقة الحقيقي دائماً. حلقات بلا رقم تحافظ على ترتيبها النسبي في النهاية.
+ */
+export function sanitizeStoredEpisodes(episodes) {
+  if (!Array.isArray(episodes)) return [];
+  const seen = new Set();
+  const cleaned = [];
+  for (const episode of episodes) {
+    if (!episode || typeof episode !== "object") continue;
+    const videoId = episode.videoId;
+    if (!videoId || seen.has(videoId)) continue;
+    const title = String(episode.title || "");
+    if (looksLikeGarbageTitle(title)) continue;
+    const sourceUrl = String(episode.sourceUrl || "");
+    if (sourceUrl) {
+      let parsed = null;
+      try { parsed = new URL(sourceUrl); } catch { parsed = null; }
+      // رابط مقطوع "#" أو رابط يعيد إلى صفحة المسلسل نفسها ليس حلقة.
+      if (!parsed || !parsed.pathname || parsed.pathname === "/" || (parsed.hash && parsed.pathname === "/")) continue;
+      if (parsed.hash && !parsed.pathname.replace(/\//g, "")) continue;
+    }
+    seen.add(videoId);
+    const episodeNumber =
+      typeof episode.episodeNumber === "number" && Number.isFinite(episode.episodeNumber)
+        ? episode.episodeNumber
+        : parseEpisodeNumber(title, sourceUrl);
+    cleaned.push({ ...episode, episodeNumber });
+  }
+  cleaned.sort((a, b) => {
+    const an = typeof a.episodeNumber === "number" ? a.episodeNumber : Infinity;
+    const bn = typeof b.episodeNumber === "number" ? b.episodeNumber : Infinity;
+    return an - bn;
+  });
+  cleaned.forEach((episode, index) => { episode.position = index; });
+  return cleaned;
+}
+
 function decodeEntities(value) {
   return String(value || "")
     .replace(/&amp;/gi, "&")
@@ -69,12 +149,16 @@ export function parseCatalogLinks(html, pageUrl, providerId, query, maxResults) 
   const q = String(query || "").trim().toLocaleLowerCase();
   const results = [];
   const seen = new Set();
+  const cleanHtml = stripNonContentBlocks(html);
   const anchorPattern = /<a\b([^>]*?)href\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))([^>]*)>([\s\S]*?)<\/a>/gi;
   let match;
-  while ((match = anchorPattern.exec(html)) && results.length < (Number.isInteger(maxResults) ? Math.min(Math.max(maxResults, 1), 1000) : MAX_RESULTS)) {
+  while ((match = anchorPattern.exec(cleanHtml)) && results.length < (Number.isInteger(maxResults) ? Math.min(Math.max(maxResults, 1), 1000) : MAX_RESULTS)) {
     const href = decodeEntities(match[2] || match[3] || match[4] || "").trim();
     const title = stripTags(match[6]);
     if (!href || !title || title.length < 2) continue;
+    if (looksLikeGarbageTitle(title)) continue;
+    // روابط مقطوعة "#" فقط ليست حلقات ولا مسلسلات.
+    if (href === "#" || href.startsWith("#")) continue;
     let target;
     try { target = new URL(href, page); } catch { continue; }
     if (target.protocol !== "https:" || target.hostname !== page.hostname) continue;
@@ -186,7 +270,14 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
   const episodes = parseCatalogLinks(html, finalUrl, providerId, "", 1000)
     .filter((item) => item.kind === "episode")
     .slice(0, 500)
-    .map((item, index) => ({ ...item, position: index }));
+    .map((item) => ({ ...item, episodeNumber: parseEpisodeNumber(item.title, item.url) }));
+  // ترتيب زمني (الأقدم أولاً) حتى يطابق رقم البطاقة رقم الحلقة الحقيقي.
+  episodes.sort((a, b) => {
+    const an = typeof a.episodeNumber === "number" ? a.episodeNumber : Infinity;
+    const bn = typeof b.episodeNumber === "number" ? b.episodeNumber : Infinity;
+    return an - bn;
+  });
+  episodes.forEach((item, index) => { item.position = index; });
   return {
     providerId,
     providerName: provider.name,
