@@ -315,6 +315,51 @@ describe("renderExternalWatchPage", () => {
   });
 });
 
+describe("renderExternalWatchPage boot script", () => {
+  const watchHtml = renderExternalWatchPage(
+    { playlistId: "SRC_" + "a".repeat(24), title: "External Donghua", providerId: "animxin" },
+    { videoId: "DM_" + "b".repeat(24), title: "Episode 1", sourceUrl: "https://animxin.asia/episode-1/" },
+    [{ videoId: "DM_" + "b".repeat(24), title: "Episode 1", sourceUrl: "https://animxin.asia/episode-1/" }],
+    { playerId: "xhojl", dailymotionVideoId: "k3bfVnc1ZofnF7Nb81E", episodeUrl: "https://animxin.asia/episode-1/" }
+  );
+  const scriptMatch = watchHtml.match(/<script>([\s\S]*?)<\/script>/);
+  const script = scriptMatch ? scriptMatch[1] : "";
+
+  it("emits a watch-page script that parses as valid JavaScript (no silent dead page)", () => {
+    assert.ok(script.length > 1000, "watch script missing from the page");
+    assert.doesNotThrow(
+      () => new Function(script),
+      "watch script must parse — a syntax error kills the player, the subtitles and every button"
+    );
+  });
+
+  it("starts the player immediately instead of waiting on the subtitle fetch", () => {
+    assert.ok(!script.includes("loadCachedSubtitles().then(startPlayer)"), "playback must not wait on subtitles");
+    assert.ok(script.includes("loadCachedSubtitles();"), "subtitles must still load in parallel");
+    assert.ok(script.includes("startPlayer();"), "player must start unconditionally");
+    assert.ok(script.includes("try{updateSubtitleSourceUI();}catch(e){}"), "a subtitle-UI failure must not kill the boot");
+  });
+
+  it("auto-advances when the player library hangs instead of staying black forever", () => {
+    assert.ok(script.includes("playerWatchdog"), "Dailymotion watchdog missing");
+    assert.ok(script.includes("clearTimeout(playerWatchdog)"), "watchdog must clear once the player is ready");
+    const videaHtml = renderExternalWatchPage(
+      { playlistId: "SRC_" + "a".repeat(24), title: "Videa Donghua", providerId: "animxin" },
+      { videoId: "DM_" + "b".repeat(24), title: "Episode 1", sourceUrl: "https://animxin.asia/episode-1/" },
+      [{ videoId: "DM_" + "b".repeat(24), title: "Episode 1", sourceUrl: "https://animxin.asia/episode-1/" }],
+      { playerType: "videa", videaVideoId: "AbCdEf1234567890", embedUrl: "https://videa.hu/player?v=AbCdEf1234567890", apiKey: "test-videa-key" }
+    );
+    const videaScript = (videaHtml.match(/<script>([\s\S]*?)<\/script>/) || [null, ""])[1];
+    assert.ok(videaScript.includes("videaWatchdog"), "Videa watchdog missing");
+    assert.ok(videaScript.includes("clearTimeout(videaWatchdog)"), "Videa watchdog must clear once the player is ready");
+    assert.doesNotThrow(() => new Function(videaScript), "Videa watch script must parse too");
+  });
+
+  it("never claims the video is verified before it actually plays", () => {
+    assert.ok(!watchHtml.includes("تم التحقق من وجود الفيديو"), "static verified claim must be gone");
+  });
+});
+
 describe("navigation and library pages", () => {
   it("home has links to both libraries and no source-status widget", () => {
     const html = renderHome([SAMPLE_SERIES]);
