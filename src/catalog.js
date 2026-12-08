@@ -401,8 +401,15 @@ export async function searchProviderCatalog(providerId, query, fetchImpl = fetch
     try {
       // كل مصدر له قالب بحثه: AnimXin/Anime4Up ووردبريس (/?s=)،
       // أما WIT فمدونة Blogger (/search?q=) — قالب ?s= عليها يعيد الصفحة
-      // الرئيسية ويوهم بنتائج صفرية.
-      const template = provider.searchTemplate || "/?s={q}";
+      // الرئيسية ويوهم بنتائج صفرية. والمرايا قد تختلف فيما بينها:
+      // مرآة WIT الووردبريس witanime.onl تستخدم /?s= بينما تستخدم
+      // مرايا Blogger /search?q= — يُختار القالب حسب مضيف المرآة.
+      let mirrorHost = "";
+      try { mirrorHost = new URL(origin).hostname; } catch { mirrorHost = ""; }
+      const template =
+        (provider.searchTemplates && provider.searchTemplates[mirrorHost]) ||
+        provider.searchTemplate ||
+        "/?s={q}";
       const [templatePath, templateQuery] = template.split("?");
       const searchUrl = new URL(templatePath || "/", origin);
       if (templateQuery) {
@@ -1453,7 +1460,11 @@ export function seriesSlugFromEpisodeUrl(providerId, episodeUrl) {
   const decoded = (() => { try { return decodeURIComponent(path); } catch { return path; } })();
   if (providerId === "witanime") {
     const match = decoded.match(/^\/watch\/([^/]+)\/\d+/i);
-    return match ? match[1] : "";
+    if (match) return match[1];
+    // مرآة ووردبريس witanime.onl بنفس صيغة Anime4Up:
+    // /episode/<slug>-الحلقة-<n>-مترجمة/.
+    const wpMatch = decoded.match(/^\/episode\/(?:انمي-)?(.+?)-(?:الحلقة|episode)-/i);
+    return wpMatch ? wpMatch[1] : "";
   }
   if (providerId === "anime4up") {
     const match = decoded.match(/^\/episode\/(?:انمي-)?(.+?)-(?:الحلقة|episode)-/i);
@@ -2426,6 +2437,35 @@ export function extractMirrorSelectPlayers(html, finalUrl, maxPlayers = 8) {
 }
 
 /**
+ * استخراج مشغّلات من قائمة خوادم <a data-url="…"> في صفحة حلقة.
+ * قالب ووردبريس الأنمي (مرآة WIT ‏witanime.onl): لا <iframe> مباشراً
+ * ولا قائمة مرايا <select>، بل <ul class="server-list"> فيه روابط
+ * data-url إلى مشغّلات مدعومة (Videa). تُزال كتل <script> أولاً حتى
+ * لا تُلتقط قوالب JS تحمل data-url وهمية. أي رابط لا يطابق مشغّلاً
+ * مدعوماً في playerFromEmbedUrl يُتجاهل — لا مشغّلات مخترعة.
+ */
+export function extractServerListPlayers(html, finalUrl, maxPlayers = 8) {
+  const clean = stripNonContentBlocks(String(html || ""));
+  const playerIdMatch = clean.match(/geo\.dailymotion\.com\/player\/([A-Za-z0-9_-]+)\.html/);
+  const playerIdFallback = playerIdMatch ? playerIdMatch[1] : "xhojl";
+  const players = [];
+  const seen = new Set();
+  const pattern = /data-url\s*=\s*(?:"([^"]+)"|'([^']+)')/gi;
+  let match;
+  while ((match = pattern.exec(clean)) && players.length < maxPlayers) {
+    const src = decodeEntities(match[1] || match[2] || "").trim();
+    if (!src) continue;
+    const player = playerFromEmbedUrl(src, finalUrl, playerIdFallback);
+    if (!player) continue;
+    const videoKey = playerVideoKey(player);
+    if (seen.has(videoKey)) continue;
+    seen.add(videoKey);
+    players.push(player);
+  }
+  return players;
+}
+
+/**
  * خوادم Anime4Up في صفحة حلقة (A4SL 1.2): كل <li data-watch="<هاش 64
  * حرفاً>"> يحمل اسم خادم في <bdi class="watch-server-name">، ويُحلّ
  * الخادم بنفس طلب POST الذي يستخدمه مشغّل الموقع نفسه
@@ -2656,6 +2696,17 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
           if (seen.has(videoKey)) continue;
           seen.add(videoKey);
           players.push(mirrorPlayer);
+        }
+      }
+      // قوائم خوادم data-url (قالب ووردبريس الأنمي — مرآة WIT
+      // ‏witanime.onl): <a data-url="https://videa.hu/player?v=…"> في
+      // ‎.server-list — بلا <iframe> وبلا قائمة مرايا.
+      if (players.length < 8) {
+        for (const serverPlayer of extractServerListPlayers(html, finalUrl, 8 - players.length)) {
+          const videoKey = playerVideoKey(serverPlayer);
+          if (seen.has(videoKey)) continue;
+          seen.add(videoKey);
+          players.push(serverPlayer);
         }
       }
       // Anime4Up: صفحات الحلقات بلا <iframe> ولا قائمة مرايا — الخوادم

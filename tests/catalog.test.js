@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -108,9 +108,10 @@ describe("provider catalog parsing", () => {
         return new Response("not found", { status: 404 });
       }
     );
-    // Mirror order: witanime.site is tried before www.witanime.net now.
-    assert.equal(calls.length, 3);
-    assert.equal(calls[2], "https://www.witanime.net/anime/example/");
+    // Mirror order: witanime.onl is tried before witanime.site now.
+    assert.equal(calls.length, 4);
+    assert.equal(calls[1], "https://witanime.onl/anime/example/");
+    assert.equal(calls[3], "https://www.witanime.net/anime/example/");
     assert.equal(series.sourceUrl, "https://www.witanime.net/anime/example/");
     assert.equal(series.episodeCount, 1);
   });
@@ -189,10 +190,11 @@ describe("provider catalog parsing", () => {
         return new Response("not found", { status: 404 });
       }
     );
-    // Mirror order: witanime.site is tried before www.witanime.net now.
-    assert.equal(calls.length, 2);
+    // Mirror order: witanime.onl is tried before witanime.site now.
+    assert.equal(calls.length, 3);
     assert.equal(calls[0], "https://witanime.net/anime/episode-1/");
-    assert.equal(calls[1], "https://witanime.site/anime/episode-1/");
+    assert.equal(calls[1], "https://witanime.onl/anime/episode-1/");
+    assert.equal(calls[2], "https://witanime.site/anime/episode-1/");
     assert.equal(player.playerType, "videa");
     assert.equal(player.episodeUrl, "https://witanime.site/anime/episode-1/");
     assert.equal(player.players.length, 1);
@@ -203,6 +205,7 @@ describe("provider catalog parsing", () => {
     assert.equal(isAllowedProviderHost(wit, "witanime.net"), true);
     assert.equal(isAllowedProviderHost(wit, "www.witanime.net"), true);
     assert.equal(isAllowedProviderHost(wit, "witanime.site"), true);
+    assert.equal(isAllowedProviderHost(wit, "witanime.onl"), true);
     assert.equal(isAllowedProviderHost(wit, "evil.example"), false);
     assert.equal(isAllowedProviderHost(wit, "witanime.rest"), false);
     assert.equal(isAllowedProviderHost(null, "witanime.net"), false);
@@ -360,16 +363,29 @@ describe("library browse and series derivation", () => {
     assert.equal(results[0].url, "https://w1.anime4up.rest/episode/%D8%A7%D9%86%D9%85%D9%8A-one-piece-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-1180-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/");
   });
 
-  it("searches WIT with /search?q= instead of the WordPress ?s= template", async () => {
+  it("searches WIT with the per-mirror template: /?s= on witanime.onl, /search?q= on witanime.site", async () => {
     const calls = [];
     const result = await searchProviderCatalog("witanime", "Naruto", async (url) => {
       calls.push(url);
       if (!url.includes("witanime.site/search?q=Naruto")) return new Response("blocked", { status: 403 });
       return new Response('<a href="/anime/naruto">Naruto</a>', { status: 200 });
     });
-    assert.equal(calls[0], "https://witanime.site/search?q=Naruto");
+    assert.equal(calls[0], "https://witanime.onl/?s=Naruto");
+    assert.equal(calls[1], "https://witanime.site/search?q=Naruto");
     assert.equal(result.results.length, 1);
     assert.equal(result.results[0].url, "https://witanime.site/anime/naruto");
+  });
+
+  it("searches WIT on the witanime.onl WordPress mirror and returns its results", async () => {
+    const result = await searchProviderCatalog("witanime", "Naruto", async (url) => {
+      if (url.includes("witanime.onl")) {
+        return new Response('<a href="https://witanime.onl/anime/naruto-shippuuden/">Naruto Shippuden</a>', { status: 200 });
+      }
+      return new Response("blocked", { status: 403 });
+    });
+    assert.equal(result.results.length, 1);
+    assert.equal(result.results[0].url, "https://witanime.onl/anime/naruto-shippuuden/");
+    assert.equal(result.searchedMirror, "https://witanime.onl");
   });
 
   it("browses a provider list page and attaches episode-card posters by slug", async () => {
@@ -725,6 +741,51 @@ describe("homepage rebuild + urgent fixes (2026-12-08)", () => {
     );
     assert.equal(episode.players.length, 1);
     assert.equal(episode.dailymotionVideoId, "k1slp8qR9ukY7ez4V3W");
+  });
+
+  it("extractServerListPlayers reads Videa data-url servers from a WIT mirror episode page", () => {
+    const html =
+      '<ul class="server-list">' +
+      '<li><a href="javascript:void(0);" data-url="https://videa.hu/player?v=jsz3bwQkxo5BCK4y" class="episode-server" data-type="iframe">Videa 1</a></li>' +
+      '<li><a href="javascript:void(0);" data-url="https://videa.hu/player?v=LpYwxFSLNxYJV9vy" class="episode-server" data-type="iframe">Videa 2</a></li>' +
+      '<li><a href="javascript:void(0);" data-url="https://videa.hu/player?v=jsz3bwQkxo5BCK4y" class="episode-server" data-type="iframe">Videa 1 again</a></li>' +
+      '<li><a href="javascript:void(0);" data-url="https://unsupported.example/embed/1">Other</a></li>' +
+      "</ul>" +
+      '<script>var t = \'<a data-url="https://videa.hu/player?v=AAAAAAAAAAAAAAAA">x</a>\';</script>';
+    const players = extractServerListPlayers(html, "https://witanime.onl/episode/bleach-1/");
+    assert.equal(players.length, 2);
+    assert.deepEqual(players.map((player) => player.playerType), ["videa", "videa"]);
+    assert.deepEqual(players.map((player) => player.videaVideoId), ["jsz3bwQkxo5BCK4y", "LpYwxFSLNxYJV9vy"]);
+  });
+
+  it("fetchProviderEpisode plays WIT mirror episodes via the data-url server list", async () => {
+    const html =
+      '<div class="media-player"><ul class="server-list">' +
+      '<li><a href="javascript:void(0);" data-url="https://videa.hu/player?v=jsz3bwQkxo5BCK4y" class="episode-server" data-type="iframe">Videa</a></li>' +
+      "</ul></div>";
+    const episode = await fetchProviderEpisode(
+      "witanime",
+      "https://witanime.onl/episode/bleach-sennen-kessen-hen-kashin-tan-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-1-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/",
+      async () => new Response(html, { status: 200 })
+    );
+    assert.equal(episode.players.length, 1);
+    assert.equal(episode.playerType, "videa");
+    assert.equal(episode.videaVideoId, "jsz3bwQkxo5BCK4y");
+  });
+
+  it("derives the series slug from a WIT mirror /episode/ URL", () => {
+    assert.equal(
+      seriesSlugFromEpisodeUrl("witanime", "https://witanime.onl/episode/bleach-sennen-kessen-hen-kashin-tan-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-1-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/"),
+      "bleach-sennen-kessen-hen-kashin-tan"
+    );
+    assert.equal(
+      seriesSlugFromEpisodeUrl("witanime", "https://witanime.site/watch/naruto/220"),
+      "naruto"
+    );
+    assert.deepEqual(
+      deriveSeriesUrlCandidates("witanime", "https://witanime.onl/episode/bleach-sennen-kessen-hen-kashin-tan-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-1-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/"),
+      ["https://witanime.onl/anime/bleach-sennen-kessen-hen-kashin-tan"]
+    );
   });
 
   it("fetchProviderSeries drops sort links and names the watch-now button", async () => {

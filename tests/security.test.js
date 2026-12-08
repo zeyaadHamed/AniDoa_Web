@@ -107,6 +107,7 @@ describe("securityHeaders", () => {
       "https://*.animee4up.com",
       "https://animxin.asia",
       "https://*.dmcdn.net",
+      "https://witanime.onl",
     ]) {
       assert.ok(imgSrc.includes(host), `img-src must allow poster host ${host}`);
     }

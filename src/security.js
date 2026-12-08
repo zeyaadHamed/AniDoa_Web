@@ -17,7 +17,7 @@ const CSP_DIRECTIVES = [
   // رغم وجود وسوم img صحيحة في HTML. التحقق الميداني: لا مضيف صور آخر
   // مستخدم في الموقع كله غير animxin.asia وanimee4up.com — إضافة إلى
   // shahiid-anime.net لبوسترات Shahiid (wp-content/uploads).
-  "img-src 'self' data: https://*.dmcdn.net https://animxin.asia https://animexin.dev https://animexin.xyz https://animexin.vip https://anime4up.moe https://anime4up.rest https://anime4up.com https://animee4up.com https://*.animee4up.com https://witanime.net https://witanime.site https://witanime.rest https://witanime.xyz https://shahiid-anime.net",
+  "img-src 'self' data: https://*.dmcdn.net https://animxin.asia https://animexin.dev https://animexin.xyz https://animexin.vip https://anime4up.moe https://anime4up.rest https://anime4up.com https://animee4up.com https://*.animee4up.com https://witanime.net https://witanime.site https://witanime.rest https://witanime.xyz https://witanime.onl https://shahiid-anime.net",
   // frame-src يغطي كل مضيف مشغّل iframe فعلي: Dailymotion وVidea،
   // إضافة إلى Ok.ru وRumble (بدائل AnimXin بعد تخصيص فيديوهات
   // Dailymotion — 2026-12-08) وShare4Max (مشغل حلقات Shahiid —

@@ -23,6 +23,14 @@
  *   no catalog at all; the Blogger feed has 0 entries. witanime.site is
  *   Cloudflare-protected and may 403 server-side fetches — search/latest
  *   fail gracefully and say so instead of pretending success.
+ *   2026-12-08: witanime.onl is a WordPress mirror under the WIT name
+ *   (same title, /anime/ series, /episode/ links, /?s= search) with NO
+ *   bot wall from the VM (200, full catalog) — its episode pages carry
+ *   static Videa players as <a data-url="https://videa.hu/player?v=…">
+ *   in .server-list. It is the first WIT mirror because .site 403s.
+ *   Caveat: its catalog lags on some series (Bleach Kashin-tan 5/10 eps
+ *   on 2026-12-08) and its provenance as an official WIT mirror is
+ *   unverified — it is a site operating under the WIT name.
  * - AnimXin: animexin.dev / animxin.asia are WordPress (?s= search,
  *   /anime/ Donghua list, /az-lists-2/ A–Z list). animexin.xyz is parked.
  *   animexin.vip 301s to its own homepage — dead as a mirror, removed
@@ -55,8 +63,11 @@ export const PROVIDERS = [
     id: "witanime",
     name: "WIT",
     kind: "anime",
-    mirrors: ["https://witanime.site", "https://www.witanime.net", "https://witanime.net"],
+    mirrors: ["https://witanime.onl", "https://witanime.site", "https://www.witanime.net", "https://witanime.net"],
     searchTemplate: "/search?q={q}",
+    // المرآة الووردبريس لها قالب بحث مختلف (?s=) عن مدونة Blogger
+    // (/search?q=) — يُختار القالب حسب مضيف المرآة في البحث.
+    searchTemplates: { "witanime.onl": "/?s={q}" },
     browseUrls: ["/"],
   },
   {
