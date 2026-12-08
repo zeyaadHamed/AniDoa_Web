@@ -1508,3 +1508,39 @@ describe("Batch 2: season from the series slug when the title has none (2026-12-
     assert.deepEqual(seasons.map((s) => s.season), [1, 7], "current series must appear as season 7, not as a duplicate base entry");
   });
 });
+
+describe("Batch 2: canonicalization must not swallow a season page (2026-12-08)", () => {
+  function muFetch() {
+    return async (url) => {
+      const u = String(url);
+      if (u.includes("martial-universe-wu-dong-qian-kun-season-7/")) {
+        let links = "";
+        for (let n = 1; n <= 4; n++) links += '<a href="/martial-universe-wu-dong-qian-kun-season-7-episode-' + n + '/">Episode ' + n + "</a>";
+        return new Response('<meta property="og:title" content="Martial Universe Wu Dong Qian Kun" />' + links, { status: 200 });
+      }
+      if (u.includes("/wu-dong-qian-kun/")) {
+        let links = "";
+        for (let n = 1; n <= 12; n++) links += '<a href="/wu-dong-qian-kun-episode-' + n + '/">Episode ' + n + "</a>";
+        return new Response('<meta property="og:title" content="Martial Universe Wu Dong Qian Kun" />' + links, { status: 200 });
+      }
+      if (u.includes("/?s=")) {
+        return new Response(
+          '<a href="https://animxin.asia/wu-dong-qian-kun/">Martial Universe Wu Dong Qian Kun</a>' +
+            '<a href="https://animxin.asia/martial-universe-wu-dong-qian-kun-season-7/">Martial Universe Wu Dong Qian Kun Season 7</a>',
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+  }
+
+  it("keeps a season page whose title has no season even when the base page lists more episodes", async () => {
+    const series = await fetchProviderSeries(
+      "animxin",
+      "https://animxin.asia/martial-universe-wu-dong-qian-kun-season-7/",
+      muFetch()
+    );
+    assert.equal(series.sourceUrl, "https://animxin.asia/martial-universe-wu-dong-qian-kun-season-7/", "S7 must not be replaced by the S1 page");
+    assert.equal(series.episodeCount, 4, "S7 lists 4 episodes, not S1's 12");
+  });
+});

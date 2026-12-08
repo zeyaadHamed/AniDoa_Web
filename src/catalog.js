@@ -795,10 +795,18 @@ export function collectSiblingSeasons(current, items) {
  * بالاسم الأساسي، فإن وُجدت نتيجة مسلسل بنفس الاسم ورابط مختلف،
  * تُجلب صفحتها وتُستخدم فقط إن كانت تحوي حلقات أكثر. أي فشل يعيد
  * null — تُستخدم الصفحة الأصلية كما هي، فالحلّ تحسين لا شرط.
+ * يُحلّ فقط صفحة يعنونها المصدر نفسه كموسم/جزء ("Black Clover
+ * 2nd Season" ← "Black Clover"): صفحة يعنونها المصدر بالاسم
+ * الأساسي وحده — ولو حمل سلَغها رقم موسم ("...-season-7/") — هي
+ * صفحة الموسم نفسه لا رابط قديم؛ حلّها إلى صفحة الأساس كان يستبدل
+ * الموسم المطلوب (S7: 4 حلقات) بصفحة الموسم الأول (12 حلقة) فيخفي
+ * منتقي المواسم (2026-12-08).
  */
 export async function resolveCanonicalSeries(providerId, series, fetchImpl = fetch) {
   if (!series || typeof series.title !== "string" || !Array.isArray(series.episodes)) return null;
-  const base = baseSeriesTitle(series.title, series.sourceUrl || "");
+  // الاسم الأساسي من العنوان وحده — لا من السلَغ: سلَغ موسم
+  // ("...-season-7/") لا يجعل الصفحة "رابطاً قديماً" لصفحة الأساس.
+  const base = baseSeriesTitle(series.title, "");
   if (!base) return null;
   let search;
   try {
