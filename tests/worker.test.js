@@ -1780,3 +1780,70 @@ test("title match with zero playable episodes must not migrate the entry (2026-1
     globalThis.fetch = originalFetch;
   }
 });
+
+test("series page caches the provider fetch for 10 minutes (2026-12-08)", async () => {
+  const kv = makeKv({ "series:index": JSON.stringify([]) });
+  const env = { ANIDOA_KV: kv };
+  let calls = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    calls++;
+    return new Response(
+      '<title>Cache Test</title><a href="/cache-test-episode-1/">Cache Test Episode 1</a>',
+      { status: 200 }
+    );
+  };
+  try {
+    const url = "https://anidoa.test/series?provider=animxin&url=" + encodeURIComponent("https://animxin.asia/anime/cache-test/");
+    const first = await worker.fetch(new Request(url), env);
+    assert.equal(first.status, 200);
+    assert.ok((await first.text()).includes("Cache Test"));
+    const second = await worker.fetch(new Request(url), env);
+    assert.equal(second.status, 200);
+    // Main page fetch + alternate path-form fetch on the first request only;
+    // the second request must be served from the KV cache.
+    assert.equal(calls, 2, "second identical series-page load must not refetch the provider");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("series page serves a stale cached copy when the provider fails (2026-12-08)", async () => {
+  const { createHash } = await import("node:crypto");
+  const key = "seriespage:v1:" + createHash("sha256").update("animxin:https://animxin.asia/anime/stale-test/").digest("hex").slice(0, 24);
+  const kv = makeKv({
+    "series:index": JSON.stringify([]),
+    [key]: JSON.stringify({
+      fetchedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+      found: {
+        providerId: "animxin",
+        providerName: "AnimXin",
+        title: "Stale Test",
+        thumbnail: "",
+        synopsis: "",
+        related: [],
+        sourceUrl: "https://animxin.asia/anime/stale-test/",
+        episodes: [
+          { kind: "episode", title: "Stale Test Episode 1", url: "https://animxin.asia/stale-test-episode-1/", episodeNumber: 1, position: 0 },
+        ],
+        episodeCount: 1,
+        fetchedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+      },
+    }),
+  });
+  const env = { ANIDOA_KV: kv };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("blocked", { status: 403 });
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/series?provider=animxin&url=" + encodeURIComponent("https://animxin.asia/anime/stale-test/")),
+      env
+    );
+    const text = await response.text();
+    assert.equal(response.status, 200);
+    assert.ok(text.includes("Stale Test"), "stale cache must render the series page when the provider fails");
+    assert.ok(text.includes("كل الحلقات (1)"), "stale cache must carry its episodes");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

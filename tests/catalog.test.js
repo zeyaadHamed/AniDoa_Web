@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -495,6 +495,50 @@ describe("library browse and series derivation", () => {
       isBrowseSeriesLink("animxin", { ...tool, title: "Martial Master", url: "https://animxin.asia/anime/martial-master/" }),
       true
     );
+  });
+
+  it("prefers the English synopsis section when the page starts with Indonesian (2026-12-08)", () => {
+    const html =
+      '<div class="entry-content">Indonesia Wang Lin adalah anak yang cerdas. Dia berjuang keras. ' +
+      "English Wang Lin was a very intelligent child and had loving parents. He struggled to become an Immortal. " +
+      "Indonesia Lanjutan yang tidak dibutuhkan.</div>";
+    const synopsis = extractProviderSynopsis(html);
+    assert.ok(synopsis.startsWith("Wang Lin was a very intelligent child"), "synopsis must start with the English section, got: " + synopsis);
+    assert.ok(!synopsis.includes("adalah anak"), "Indonesian section must not leak into the synopsis");
+    assert.ok(!synopsis.includes("Lanjutan"), "trailing Indonesian section must be cut");
+  });
+
+  it("recognizes preview (PV/trailer) links and drops them from episode lists (2026-12-08)", () => {
+    assert.equal(isPreviewLink("Martial Master PV 2", "https://animxin.asia/martial-master-pv-2/"), true);
+    assert.equal(isPreviewLink("Martial Master Trailer", "https://animxin.asia/martial-master-trailer/"), true);
+    assert.equal(isPreviewLink("Martial Master Episode 715", "https://animxin.asia/martial-master-episode-715/"), false);
+    assert.equal(isPreviewLink("Renegade Immortal Episode 170", "https://animxin.asia/renegade-immortal-episode-170/"), false);
+    const episodes = extractSeriesEpisodes(
+      '<a href="/test-series-pv-1/">Test Series PV 1</a>' +
+      '<a href="/test-series-episode-1/">Test Series Episode 1</a>' +
+      '<a href="/test-series-episode-2/">Test Series Episode 2</a>',
+      "https://animxin.asia/anime/test-series/",
+      "animxin"
+    );
+    assert.equal(episodes.length, 2);
+    assert.equal(episodes[0].episodeNumber, 1);
+    assert.equal(episodes[1].episodeNumber, 2);
+  });
+
+  it("fetches a series poster and episode count together for browse cards (2026-12-08)", async () => {
+    const html =
+      '<meta property="og:image" content="https://animxin.asia/poster.jpg">' +
+      '<a href="/test-series-episode-1/">Test Series Episode 1</a>' +
+      '<a href="/test-series-episode-2/">Test Series Episode 2</a>' +
+      '<a href="/test-series-pv-1/">Test Series PV 1</a>';
+    const meta = await fetchSeriesMeta("animxin", "https://animxin.asia/anime/test-series/", async () =>
+      new Response(html, { status: 200 })
+    );
+    assert.equal(meta.thumbnail, "https://animxin.asia/poster.jpg");
+    assert.equal(meta.episodeCount, 2, "PV must not count as an episode");
+    assert.equal(await fetchSeriesPoster("animxin", "https://animxin.asia/anime/test-series/", async () =>
+      new Response(html, { status: 200 })
+    ), "https://animxin.asia/poster.jpg");
   });
 });
 

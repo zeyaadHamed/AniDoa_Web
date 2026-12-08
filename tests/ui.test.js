@@ -103,6 +103,15 @@ describe("renderHome", () => {
     assert.ok(html.includes("method: 'DELETE'"), "remove handler must call DELETE");
     assert.ok(html.includes("/api/series?playlistId="), "remove handler must target the series endpoint");
   });
+
+  it("searches via a named runCatalogSearch, dedupes results and drives /?q= directly (2026-12-08)", () => {
+    const html = renderHome([SAMPLE_SERIES]);
+    assert.ok(html.includes("async function runCatalogSearch()"), "catalog search must be a named function");
+    assert.ok(html.includes("runCatalogSearch();"), "/?q= must call the search function directly");
+    assert.ok(!html.includes("dispatchEvent(new Event('submit'"), "synthetic submit dispatch must be gone");
+    assert.ok(html.includes("dedupedFound"), "search results must be deduped by normalized title");
+    assert.ok(html.includes("seenFound"), "dedupe must track seen titles");
+  });
 });
 
 describe("renderExternalWatchPage", () => {
@@ -480,5 +489,40 @@ describe("renderSeriesPage", () => {
     const notInLibrary = renderSeriesPage(series, SAMPLE_EPISODES, { inLibrary: false });
     assert.ok(!notInLibrary.includes('id="removeFromLibraryBtn"'), "remove button must not appear for non-library series");
     assert.ok(notInLibrary.includes('id="addToLibraryBtn"'), "add button must appear for non-library series");
+  });
+
+  it("shows a letter fallback instead of the clapper emoji on related works without covers (2026-12-08)", async () => {
+    const { renderSeriesPage } = await import("../src/ui.js");
+    const series = {
+      playlistId: SAMPLE_SERIES.playlistId,
+      providerId: "animxin",
+      sourceType: "provider",
+      sourceUrl: "https://animexin.dev/renegade-immortal/",
+      title: "Renegade Immortal",
+      thumbnail: "",
+      truncated: false,
+    };
+    const html = renderSeriesPage(series, SAMPLE_EPISODES, { inLibrary: true });
+    assert.ok(!html.includes('font-size:24px\\">🎬</div>'), "related-work fallback must not use the clapper emoji");
+    assert.ok(html.includes("linear-gradient(135deg,#151C2C,#0F172A)"), "related-work fallback must be a letter block");
+  });
+});
+
+describe("renderLibraryPage", () => {
+  it("shows episode counts on library cards when the browse data carries them (2026-12-08)", async () => {
+    const { renderLibraryPage } = await import("../src/ui.js");
+    const html = renderLibraryPage("donghua", [
+      {
+        providerId: "animxin",
+        providerName: "AnimXin",
+        series: [
+          { providerId: "animxin", title: "Martial Master", url: "https://animxin.asia/anime/martial-master/", thumbnail: "https://animxin.asia/mm.jpg", episodeCount: 715 },
+          { providerId: "animxin", title: "No Count Series", url: "https://animxin.asia/anime/no-count/", thumbnail: "" },
+        ],
+      },
+    ]);
+    assert.ok(html.includes("715 حلقة"), "episode count must appear on the card");
+    assert.ok(html.includes("Martial Master"), "series title missing");
+    assert.equal(html.split("حلقة</span>").length - 1, 1, "only the series with a count must show one");
   });
 });

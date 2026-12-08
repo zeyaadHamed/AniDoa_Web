@@ -935,6 +935,36 @@ async function handleLibrary(kind, env) {
  * المسلسلات غير المضافة بعد تُعرض بمعرّفها المحسوب نفسه الذي يستخدمه
  * الاستيراد، فتعمل أزرار الحلقات بعد الاستيراد دون تغيير الروابط.
  */
+const SERIES_PAGE_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * صفحة مسلسل من المصدر مع كاش KV قصير (10 دقائق): فتحات صفحة المسلسل
+ * المتكررة لا تعيد جلب المصدر البطيء كل مرة، وعند فشل الجلب تُقدَّم
+ * نسخة قديمة بدل صفحة خطأ — الفشل العابر للمصدر كان يفشل الصفحة
+ * كاملة (3/3 في فحص المتصفح مقابل 3/3 نجاح curl).
+ */
+async function fetchProviderSeriesCached(env, providerId, sourceUrl) {
+  const key = "seriespage:v1:" + (await stableSourceId("", providerId + ":" + sourceUrl));
+  const cached = await kvGetJson(env, key);
+  const fresh = cached && cached.fetchedAt && Array.isArray(cached.found && cached.found.episodes) && cached.found.episodes.length > 0 &&
+    Number.isFinite(Date.now() - Date.parse(cached.fetchedAt)) && (Date.now() - Date.parse(cached.fetchedAt)) < SERIES_PAGE_TTL_MS;
+  if (fresh) return cached.found;
+  try {
+    const found = await fetchProviderSeries(providerId, sourceUrl);
+    try {
+      await kvPutJson(env, key, { fetchedAt: new Date().toISOString(), found });
+    } catch (e) {
+      console.error("[AniDoa] Series page cache save failed:", e && e.message);
+    }
+    return found;
+  } catch (error) {
+    if (cached && cached.found && Array.isArray(cached.found.episodes) && cached.found.episodes.length > 0) {
+      return cached.found;
+    }
+    throw error;
+  }
+}
+
 async function handleSeries(env, url) {
   const playlistId = url.searchParams.get("playlist") || "";
   const providerId = url.searchParams.get("provider") || "";
@@ -963,7 +993,7 @@ async function handleSeries(env, url) {
   try {
     let found = null;
     if (sourceUrl) {
-      found = await fetchProviderSeries(providerId, sourceUrl);
+      found = await fetchProviderSeriesCached(env, providerId, sourceUrl);
     } else if (episodeUrl) {
       const candidates = deriveSeriesUrlCandidates(providerId, episodeUrl);
       try {
@@ -975,7 +1005,7 @@ async function handleSeries(env, url) {
         // تعذّر يُبحث عن الجزء الإنجليزي من السلَغ في المصدر.
         const resolvedUrl = await resolveSeriesUrlFromEpisodePage(providerId, episodeUrl);
         if (resolvedUrl) {
-          found = await fetchProviderSeries(providerId, resolvedUrl);
+          found = await fetchProviderSeriesCached(env, providerId, resolvedUrl);
         } else {
           const slug = seriesSlugFromEpisodeUrl(providerId, episodeUrl);
           const englishPart = slug ? (slug.match(/[a-z0-9]+(?:-[a-z0-9]+)*$/i) || [null])[0] : null;

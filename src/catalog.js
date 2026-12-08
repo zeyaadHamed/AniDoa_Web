@@ -416,6 +416,10 @@ export function extractProviderSynopsis(html) {
   if (entryMatch) {
     let text = stripTags(entryMatch[1]).replace(/\s+/g, " ").trim();
     text = text.replace(/^(?:english|indonesia|arabic|portuguese|turkish|spanish|italian|polish|thai|german|french|russian|malay)\s+/i, "");
+    // محتوى متعدد اللغات قد يبدأ بقسم إندونيسي كامل قبل القسم الإنجليزي
+    // ("Indonesia <نص> English <نص>") — يُؤخذ القسم الإنجليزي لا الأول.
+    const englishCut = text.match(/\bEnglish\s+[A-Z\u00C0-\u00FF]/);
+    if (englishCut && englishCut.index > 40) text = text.slice(englishCut.index + "English ".length).trim();
     const langCut = text.match(/[.!?]\s+(?:indonesia|arabic|portuguese|turkish|spanish|italian|polish|thai|german|french|russian|malay)\s+[A-Z\u00C0-\u00FF]/i);
     if (langCut && langCut.index > 50) text = text.slice(0, langCut.index + 1).trim();
     if (text.length > 40) return text;
@@ -431,12 +435,27 @@ export function extractProviderSynopsis(html) {
 }
 
 /**
+ * هل يبدو الرابط/العنوان معاينة (PV/Trailer/Teaser) لا حلقة؟ معاينات
+ * المصدر تتسلل إلى قوائم "أحدث الحلقات" وقوائم الحلقات فتُحسب حلقة
+ * وتُفسد الترقيم — تُستبعد من قوائم الحلقات لا من نتائج البحث.
+ */
+export function isPreviewLink(title, url) {
+  const text = String(title || "");
+  const href = String(url || "");
+  if (/\bPV\s*\d*\b/i.test(text)) return true;
+  if (/\b(trailer|teaser|teaser\s*PV|preview)\b/i.test(text)) return true;
+  if (/-pv\b/i.test(href) || /\/pv\d*\//i.test(href)) return true;
+  return false;
+}
+
+/**
  * حلقات صفحة مسلسل من HTML: روابط الحلقات بلا روابط الفرز، مرتبة
  * زمنياً (الأقدم أولاً) حتى يطابق رقم البطاقة رقم الحلقة الحقيقي.
  */
 export function extractSeriesEpisodes(html, pageUrl, providerId) {
   const episodes = parseCatalogLinks(html, pageUrl, providerId, "", 2000)
     .filter((item) => item.kind === "episode")
+    .filter((item) => !isPreviewLink(item.title, item.url))
     // روابط فرز/ترقيم ("?ep_order=asc") ليست حلقات — تُستبعد قبل العد.
     .filter((item) => { try { return !new URL(item.url).search; } catch { return false; } })
     .slice(0, 2000)
@@ -590,6 +609,7 @@ export async function fetchProviderLatest(providerId, fetchImpl = fetch) {
       const html = await response.text();
       let episodes = parseCatalogLinks(html, finalUrl, providerId, "", 1000)
         .filter((item) => item.kind === "episode")
+        .filter((item) => !isPreviewLink(item.title, item.url))
         .slice(0, 30)
         .map((item, index) => ({ ...item, position: index }));
       if (providerId === "anime4up") {
@@ -1014,12 +1034,22 @@ export function normalizeSeriesName(title) {
  * تُرجع "" عند أي فشل — البوستر تحسين، لا يُفشل التصفح.
  */
 export async function fetchSeriesPoster(providerId, seriesUrl, fetchImpl = fetch) {
+  const meta = await fetchSeriesMeta(providerId, seriesUrl, fetchImpl);
+  return meta.thumbnail || "";
+}
+
+/**
+ * بيانات صفحة مسلسل واحدة (بوستر + عدد الحلقات) من المصدر نفسه:
+ * تُستخدم لملء بطاقات قوائم التصفح التي لا تحمل بوستراً ولا عدد
+ * حلقات. تُرجع { thumbnail, episodeCount } مع 0/"" عند أي فشل.
+ */
+export async function fetchSeriesMeta(providerId, seriesUrl, fetchImpl = fetch) {
   const provider = safeProvider(providerId);
-  if (!provider) return "";
+  if (!provider) return { thumbnail: "", episodeCount: 0 };
   let requested;
-  try { requested = new URL(seriesUrl); } catch { return ""; }
+  try { requested = new URL(seriesUrl); } catch { return { thumbnail: "", episodeCount: 0 }; }
   if (requested.protocol !== "https:" || !provider.mirrors.some((mirror) => new URL(mirror).hostname === requested.hostname)) {
-    return "";
+    return { thumbnail: "", episodeCount: 0 };
   }
   const orderedMirrors = [
     requested.origin,
@@ -1037,19 +1067,20 @@ export async function fetchSeriesPoster(providerId, seriesUrl, fetchImpl = fetch
         html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i) ||
         html.match(/<meta[^>]+property=["']twitter:image["'][^>]+content=["']([^"']+)/i);
       const raw = decodeEntities(imageMatch && imageMatch[1] || "").trim();
-      if (!raw) return "";
-      try {
-        const resolved = new URL(raw, finalUrl);
-        if (resolved.protocol === "https:") return resolved.href;
-      } catch { return ""; }
-      // الصفحة وصلت (200) لكن بلا og:image — المرايا تخدم نفس الصفحة،
-      // فلا داعي لتجربة مرآة أخرى لنفس الغرض.
-      return "";
+      let thumbnail = "";
+      if (raw) {
+        try {
+          const resolved = new URL(raw, finalUrl);
+          if (resolved.protocol === "https:") thumbnail = resolved.href;
+        } catch { /* بلا بوستر */ }
+      }
+      const episodeCount = extractSeriesEpisodes(html, finalUrl, providerId).length;
+      return { thumbnail, episodeCount };
     } catch {
       continue;
     }
   }
-  return "";
+  return { thumbnail: "", episodeCount: 0 };
 }
 
 export async function fetchProviderBrowse(providerId, fetchImpl = fetch) {
@@ -1160,21 +1191,27 @@ export async function fetchProviderBrowse(providerId, fetchImpl = fetch) {
     }
   }
   let deduped = [...byName.values()];
-  // البوسترات المفقودة: صفحة القائمة (/anime/) نصية بلا صور — يُجلب
-  // og:image من صفحة المسلسل نفسه للإدخالات بلا بوستر (متوازٍ، ومخزَّن
-  // ساعة عبر كاش التصفح فلا يتكرر مع كل فتح).
-  const missingPosters = deduped.filter((item) => !item.thumbnail);
-  if (missingPosters.length) {
+  // البوسترات وعدد الحلقات المفقودة: صفحة القائمة (/anime/) نصية بلا
+  // صور ولا أعداد — تُجلب من صفحة المسلسل نفسه للإدخالات الناقصة
+  // (متوازٍ، ومخزَّن ساعة عبر كاش التصفح فلا يتكرر مع كل فتح).
+  const missingMeta = deduped.filter((item) => !item.thumbnail || typeof item.episodeCount !== "number");
+  if (missingMeta.length) {
     const filled = await Promise.all(
-      missingPosters.map(async (item) => ({
+      missingMeta.map(async (item) => ({
         url: item.url,
-        thumbnail: await fetchSeriesPoster(providerId, item.url, fetchImpl),
+        meta: await fetchSeriesMeta(providerId, item.url, fetchImpl),
       }))
     );
-    const posterByUrl = new Map(filled.filter((f) => f.thumbnail).map((f) => [f.url, f.thumbnail]));
-    deduped = deduped.map((item) =>
-      posterByUrl.has(item.url) ? { ...item, thumbnail: posterByUrl.get(item.url) } : item
-    );
+    const metaByUrl = new Map(filled.map((f) => [f.url, f.meta]));
+    deduped = deduped.map((item) => {
+      const meta = metaByUrl.get(item.url);
+      if (!meta) return item;
+      return {
+        ...item,
+        thumbnail: item.thumbnail || meta.thumbnail || "",
+        episodeCount: typeof item.episodeCount === "number" ? item.episodeCount : meta.episodeCount,
+      };
+    });
   }
   const finalSeries = deduped.slice(0, 60);
   return {
