@@ -47,6 +47,36 @@ describe("provider catalog parsing", () => {
 
 
 
+  it("reads the WIT WordPress poster anchor: title attr + background-image (2026-12-08)", () => {
+    const html =
+      '<div class="anime-card"><a href="https://witanime.onl/anime/shiguang-dailiren-iii/" class="image" style="background-image:url(\'https://witanime.onl/wp-content/uploads/2026/08/shiguang-dailiren-iii-2-215x300.webp\');" title="Shiguang Dailiren III"></a>' +
+      '<div class="info"><a href="https://witanime.onl/anime/shiguang-dailiren-iii/"><h3>Shiguang Dailiren III</h3></a></div></div>';
+    const results = parseCatalogLinks(html, "https://witanime.onl/", "witanime", "");
+    assert.equal(results.length, 1);
+    assert.equal(results[0].title, "Shiguang Dailiren III");
+    assert.equal(results[0].thumbnail, "https://witanime.onl/wp-content/uploads/2026/08/shiguang-dailiren-iii-2-215x300.webp");
+  });
+
+  it("keeps a Shahiid poster whose badge cleans to empty via the title anchor (Dreamland, 2026-12-08)", () => {
+    const html =
+      '<div class="one-poster"><div class="wrap-poster">' +
+      '<a href="https://shahiid-anime.net/series/dreamland/">' +
+      '<img width="200" height="283" src="https://shahiid-anime.net/wp-content/uploads/lZ88hdOO2J7EX40fctU1leGgZFu-200x283.jpg" alt="Dreamland" />' +
+      '<span class="poster-type type-ona">ONA</span></a>' +
+      '<h2><a href="https://shahiid-anime.net/series/dreamland/">أونا Dreamland مترجمة</a></h2>' +
+      "</div></div>";
+    const results = parseCatalogLinks(html, "https://shahiid-anime.net/series/", "shahiid", "");
+    assert.equal(results.length, 1);
+    assert.equal(results[0].title, "أونا Dreamland مترجمة");
+    assert.equal(results[0].thumbnail, "https://shahiid-anime.net/wp-content/uploads/lZ88hdOO2J7EX40fctU1leGgZFu-200x283.jpg");
+  });
+
+  it("does not take a verb-phrase title attribute as a series title", () => {
+    const html = '<a href="https://witanime.onl/anime/touch/" class="image" style="background-image:url(\'https://witanime.onl/wp-content/uploads/touch.webp\');" title="عرض المسلسل"></a>';
+    const results = parseCatalogLinks(html, "https://witanime.onl/", "witanime", "");
+    assert.equal(results.length, 0);
+  });
+
   it("accepts the currently indexed Anime4Up w1 mirror after a redirect", async () => {
     const result = await searchProviderCatalog("anime4up", "Digimon", async (url) => {
       if (url.includes("anime4up.moe")) return new Response("blocked", { status: 403 });

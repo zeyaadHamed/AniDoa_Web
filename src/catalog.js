@@ -267,6 +267,11 @@ export function parseCatalogLinks(html, pageUrl, providerId, query, maxResults) 
   const q = String(query || "").trim().toLocaleLowerCase();
   const results = [];
   const seen = new Set();
+  // بوستر بالرابط بلا عنوان قابل للاستخدام: رابط بوستر Shahiid قد
+  // تنظف شارته إلى "" (\"ONA\" بلا تقييم/حالة) فيُتخطى الرابط ويضيع
+  // البوستر — يُحفظ البوستر هنا بالرابط حتى يلتقطه رابط العنوان
+  // التالي للبطاقة نفسها.
+  const thumbByUrl = new Map();
   const cleanHtml = stripNonContentBlocks(html);
   const anchorPattern = /<a\b([^>]*?)href\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))([^>]*)>([\s\S]*?)<\/a>/gi;
   let match;
@@ -281,7 +286,26 @@ export function parseCatalogLinks(html, pageUrl, providerId, query, maxResults) 
       const ariaMatch = ((match[1] || "") + " " + (match[5] || "")).match(/aria-label\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
       title = cleanCatalogTitle(ariaMatch ? ariaMatch[1] || ariaMatch[2] || "" : "");
     }
-    if (!href || !title || title.length < 2) continue;
+    if (!title) {
+      // بطاقات ووردبريس WIT: رابط البوستر بلا نص داخلي لكن خاصية title
+      // تحمل اسم المسلسل، والبوستر خلفية CSS على الرابط نفسه — يُقبل
+      // كعنوان بعد التنظيف نفسه (لا عبارات فعلية مثل \"عرض المسلسل\").
+      const titleAttrMatch = ((match[1] || "") + " " + (match[5] || "")).match(/title\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
+      const attrTitle = cleanCatalogTitle(titleAttrMatch ? titleAttrMatch[1] || titleAttrMatch[2] || "" : "");
+      if (attrTitle && attrTitle.length >= 3 && !/^(?:عرض|شاهد|المزيد|اقرأ|تفاصيل|المزيد من)/i.test(attrTitle)) title = attrTitle;
+    }
+    if (!href || !title || title.length < 2) {
+      if (href) {
+        try {
+          const stashTarget = new URL(href, page);
+          if (stashTarget.protocol === "https:" && !stashTarget.hash && !thumbByUrl.has(stashTarget.href)) {
+            const stashThumb = extractAnchorThumbnail(innerHtml, page, (match[1] || "") + " " + (match[5] || ""), "");
+            if (stashThumb) thumbByUrl.set(stashTarget.href, stashThumb);
+          }
+        } catch { /* بلا بوستر يُحفظ */ }
+      }
+      continue;
+    }
     if (looksLikeGarbageTitle(title)) continue;
     // روابط مقطوعة "#" فقط ليست حلقات ولا مسلسلات.
     if (href === "#" || href.startsWith("#")) continue;
@@ -308,6 +332,7 @@ export function parseCatalogLinks(html, pageUrl, providerId, query, maxResults) 
       if (existing) {
         const dupThumb = extractAnchorThumbnail(innerHtml, page, (match[1] || "") + " " + (match[5] || ""), beforeHtmlDup);
         if (!existing.thumbnail && dupThumb) existing.thumbnail = dupThumb;
+        if (!existing.thumbnail && thumbByUrl.get(target.href)) existing.thumbnail = thumbByUrl.get(target.href);
         // شارة فقط ("Web 7.76"، "مدبلج 8.20") تُستبدل بالاسم الحقيقي
         // من رابط العنوان <h2> — البوستر يبقى من رابط البوستر.
         if (isBadgeOnlyTitle(existing.title) && title.length > existing.title.length) existing.title = title.slice(0, 180);
@@ -337,7 +362,7 @@ export function parseCatalogLinks(html, pageUrl, providerId, query, maxResults) 
       providerId,
       title: title.slice(0, 180),
       url: target.href,
-      thumbnail: extractAnchorThumbnail(innerHtml, page, (match[1] || "") + " " + (match[5] || ""), beforeHtml),
+      thumbnail: extractAnchorThumbnail(innerHtml, page, (match[1] || "") + " " + (match[5] || ""), beforeHtml) || thumbByUrl.get(target.href) || "",
       kind: EPISODE_HINT.test(title + " " + target.pathname) ? "episode" : "series",
     });
   }
