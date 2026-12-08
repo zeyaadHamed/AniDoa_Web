@@ -181,3 +181,12 @@ describe("Content-Security-Policy frame sources (Batch 3)", () => {
     }
   });
 });
+
+describe("Content-Security-Policy media sources (Batch 3.3)", () => {
+  it("allows Yandex Disk direct-download hosts for the native video player", () => {
+    const csp = securityHeaders()["Content-Security-Policy"];
+    const mediaSrc = csp.split(";").map((part) => part.trim()).find((part) => part.startsWith("media-src"));
+    assert.ok(mediaSrc, "media-src directive missing");
+    assert.ok(mediaSrc.includes("https://*.yandex.net"), "media-src must allow Yandex download hosts");
+  });
+});

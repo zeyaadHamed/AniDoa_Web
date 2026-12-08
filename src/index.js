@@ -154,6 +154,18 @@ async function kvDelete(env, key) {
 }
 
 /**
+ * تخزين Yandex المؤقت (KV، 10 دقائق كحد أقصى — الانتهاء يُفحص زمنياً
+ * داخل src/yandex.js عند القراءة). بلا ربط KV يعيد null فيُحلّ كل مرة.
+ */
+function yandexKvCache(env) {
+  if (!env || !env.ANIDOA_KV) return null;
+  return {
+    get: (key) => kvGetJson(env, key),
+    put: (key, value) => kvPutJson(env, key, value),
+  };
+}
+
+/**
  * الحد يتم داخل Durable Object واحد يستخدم SQLite ومعاملة ذرية:
  * 15 طلب ترجمة/ساعة لكل IP، و500 طلب/يوم للمنصة.
  * الترجمات المحفوظة في KV تتجاوز الحد لأنها لا تستدعي هذه الدالة.
@@ -1422,7 +1434,7 @@ async function handleWatch(env, url) {
     // لا يمنع عرض بديل يعمل، ويُقال ذلك في الصفحة بصراحة.
     if (videoId) {
       const [primary, alternatives] = await Promise.all([
-        fetchProviderEpisode(providerId, episode.sourceUrl)
+        fetchProviderEpisode(providerId, episode.sourceUrl, fetch, yandexKvCache(env))
           .then((player) => ({ ok: true, player }))
           .catch((error) => ({ ok: false, error })),
         fetchEpisodeAlternatives({ seriesTitle: series.title, episodeNumber: episodeNumberOf(episode), excludeProviderId: providerId })
@@ -1441,7 +1453,7 @@ async function handleWatch(env, url) {
     let lastError = null;
     for (const candidate of candidates) {
       try {
-        const player = await fetchProviderEpisode(series.providerId || candidate.providerId, candidate.sourceUrl);
+        const player = await fetchProviderEpisode(series.providerId || candidate.providerId, candidate.sourceUrl, fetch, yandexKvCache(env));
         const alternatives = await fetchEpisodeAlternatives({
           seriesTitle: series.title,
           episodeNumber: episodeNumberOf(candidate),

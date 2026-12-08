@@ -800,3 +800,26 @@ describe("Batch 3: generic iframe players (Ok.ru / Rumble) render as plain ifram
     assert.ok(okruScript.includes("startPlayer();"), "player must still start");
   });
 });
+
+describe("renderExternalWatchPage with a Yandex direct-video player (Batch 3.3)", () => {
+  const yandexHtml = renderExternalWatchPage(
+    { playlistId: "SRC_" + "a".repeat(24), title: "Yandex Series", providerId: "animxin" },
+    { videoId: "DM_" + "b".repeat(24), title: "Episode 1", sourceUrl: "https://animxin.asia/episode-1/" },
+    [{ videoId: "DM_" + "b".repeat(24), title: "Episode 1", sourceUrl: "https://animxin.asia/episode-1/" }],
+    { playerType: "yandex", yandexVideoId: "yd12345678", embedUrl: "https://downloader.disk.yandex.net/dl/abc/episode.mp4", label: "Yandex Disk", verified: true }
+  );
+  const yandexScript = (yandexHtml.match(/<script>([\s\S]*?)<\/script>/) || [null, ""])[1];
+
+  it("renders a native <video> element (not an iframe) for the direct Yandex URL", () => {
+    assert.ok(yandexHtml.includes('<video id="yandex_player"'), "native video element missing");
+    assert.ok(yandexHtml.includes("downloader.disk.yandex.net"), "direct URL missing from the page");
+    assert.ok(!yandexHtml.includes('id="generic_player_iframe"'), "Yandex must not use the generic iframe");
+  });
+
+  it("syncs the AniDoa subtitle overlay from the video's currentTime", () => {
+    assert.ok(yandexScript.includes('getElementById("yandex_player")'), "bootstrap must find the video element");
+    assert.ok(yandexScript.includes("v.currentTime"), "bootstrap must read currentTime for subtitle sync");
+    assert.ok(yandexScript.includes("renderCue(v.currentTime)"), "bootstrap must render cues from currentTime");
+    assert.doesNotThrow(() => new Function(yandexScript), "Yandex watch script must parse");
+  });
+});

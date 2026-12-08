@@ -1,4 +1,5 @@
 import { PROVIDERS } from "./providers.js";
+import { extractYandexPublicLinks, resolveYandexPlayer } from "./yandex.js";
 
 const TIMEOUT_MS = 9000;
 const MAX_RESULTS = 30;
@@ -2142,7 +2143,15 @@ export async function validatePlayersDetailed(players, fetchImpl = fetch) {
         if (!decision.keep) return drop(player, decision.reason);
         return { ...player, verified: decision.verified === true, subtitleLanguages: [], hasArabicTrack: false };
       }
-      // Videa وYandex بلا نقطة تحقق عامة: يُقبلان كما هما، غير متحقَّق منهما.
+      if (player.playerType === "yandex" && player.embedUrl) {
+        // يُعرض فقط عند نجاح فحص Range في resolveYandexPlayer؛ هنا
+        // يُحفَظ التحقق كما هو بلا إعادة فحص، وغير المتحقَّق يُسقط.
+        if (player.verified === true) {
+          return { ...player, verified: true, subtitleLanguages: [], hasArabicTrack: false };
+        }
+        return drop(player, "gone");
+      }
+      // Videa بلا نقطة تحقق عامة: يُقبل كما هو، غير متحقَّق منه.
       return { ...player, verified: false, subtitleLanguages: [], hasArabicTrack: false };
     })
   );
@@ -2458,7 +2467,7 @@ export async function resolveAnime4UpServerPlayers(html, finalUrl, fetchImpl = f
   return detailed.players;
 }
 
-export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = fetch) {
+export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = fetch, yandexCache = null) {
   const provider = safeProvider(providerId);
   if (!provider) throw new Error("مصدر الحلقة غير معروف.");
   let requested;
@@ -2575,6 +2584,26 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
           players.push(serverPlayer);
         }
         if (detailed.players.length) a4slFoundPlayers = true;
+      }
+      // Yandex Disk: إن حملت صفحة الحلقة رابطاً عاماً (yadi.sk/d/ ...)
+      // يُحلّ إلى رابط مباشر ويُفحص — يُعرض فقط عند نجاح الفحص.
+      // لا روابط مخترعة: لا رابط عام في الصفحة = لا مشغل Yandex.
+      if (players.length < 8) {
+        for (const publicUrl of extractYandexPublicLinks(html).slice(0, 2)) {
+          try {
+            const yandexPlayer = await resolveYandexPlayer(publicUrl, fetchImpl, yandexCache);
+            if (yandexPlayer) {
+              const videoKey = playerVideoKey(yandexPlayer);
+              if (!seen.has(videoKey)) {
+                seen.add(videoKey);
+                players.push(yandexPlayer);
+              }
+            }
+          } catch {
+            // فشل Yandex لا يسقط باقي المشغلات.
+          }
+          if (players.length >= 8) break;
+        }
       }
       if (players.length) {
         const detailed = await validatePlayersDetailed(players, fetchImpl);
