@@ -1003,6 +1003,59 @@ test("GET /series?provider=&url= renders a series page live from the provider", 
   }
 });
 
+test("GET /series?provider=animxin&url= shows season chips on the base page via search fallback (Martial Universe, 2026-12-08)", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  const seriesHtml =
+    '<title>Martial Universe Wu Dong Qian Kun - AnimXin</title><meta property="og:image" content="https://animxin.asia/poster.jpg">' +
+    Array.from({ length: 12 }, (_, i) => '<a href="/martial-universe-episode-' + (i + 1) + '/">Martial Universe Episode ' + (i + 1) + "</a>").join("");
+  const searchHtml = [2, 3, 4, 5, 6, 7]
+    .map((n) => '<a href="https://animxin.asia/martial-universe-season-' + n + '/">Martial Universe Wu Dong Qian Kun Season ' + n + "</a>")
+    .join("");
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("/?s=")) return new Response(searchHtml, { status: 200, headers: { "Content-Type": "text/html" } });
+    return new Response(seriesHtml, { status: 200, headers: { "Content-Type": "text/html" } });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/series?provider=animxin&url=" + encodeURIComponent("https://animxin.asia/wu-dong-qian-kun/")),
+      env
+    );
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(html, /كل الحلقات \(12\)/);
+    assert.match(html, /الموسم 7/);
+    assert.match(html, /martial-universe-season-7/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("GET /series?provider= renders a broken-source episode as a disabled button, not a dead link (Perfect World ep 9, 2026-12-08)", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  const seriesHtml =
+    "<title>Perfect World - AnimXin</title>" +
+    '<a href="/perfect-world-wanmei-shijie-episode-8-subtitle/">Perfect World Episode 8 Subtitle</a>' +
+    '<a href="/animxin/">Perfect World Episode 9 Subtitle</a>' +
+    '<a href="/perfect-world-wanmei-shijie-episode-10-subtitle/">Perfect World Episode 10 Subtitle</a>';
+  globalThis.fetch = async () => new Response(seriesHtml, { status: 200, headers: { "Content-Type": "text/html" } });
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/series?provider=animxin&url=" + encodeURIComponent("https://animxin.asia/anime/perfect-world-wanmei-shijie/")),
+      env
+    );
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(html, /كل الحلقات \(3\)/);
+    assert.match(html, /ep-num-btn unavailable/);
+    assert.doesNotMatch(html, /\/watch\?playlist=[^&"]*&episode=[^"]*"[^>]*>9</);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("GET /series?provider=&episodeUrl= derives the series page from an episode link", async () => {
   const env = { ANIDOA_KV: makeKv() };
   const originalFetch = globalThis.fetch;
@@ -1827,9 +1880,10 @@ test("series page caches the provider fetch for 10 minutes (2026-12-08)", async 
     assert.ok((await first.text()).includes("Cache Test"));
     const second = await worker.fetch(new Request(url), env);
     assert.equal(second.status, 200);
-    // Main page fetch + alternate path-form fetch on the first request only;
-    // the second request must be served from the KV cache.
-    assert.equal(calls, 2, "second identical series-page load must not refetch the provider");
+    // Main page fetch + alternate path-form fetch + one season search on the
+    // first request only; the second request must be served from the KV cache
+    // (series page + season search both cached).
+    assert.equal(calls, 3, "second identical series-page load must not refetch the provider");
   } finally {
     globalThis.fetch = originalFetch;
   }

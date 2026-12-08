@@ -789,6 +789,7 @@ async function handleImportProviderSeries(request, env) {
       // تتداخل أرقام الحلقات في قوائم المواسم المدمجة (2026-12-08).
       ...(typeof episode.season === "number" ? { season: episode.season } : {}),
       ...(episode.seasonLabel ? { seasonLabel: episode.seasonLabel } : {}),
+      ...(episode.unavailable ? { unavailable: true } : {}),
     })));
     const series = {
       playlistId,
@@ -1118,16 +1119,45 @@ async function findLibrarySiblingSeasons(env, series) {
  * موسم (صفحات AnimXin تعنون صفحة الموسم بالاسم الأساسي وحده)،
  * يُبحث في المصدر نفسه بالاسم الأساسي. أي فشل يُرجع ما وُجد — بلا
  */
-async function findProviderSiblingSeasons(providerId, found) {
+async function findProviderSiblingSeasons(providerId, found, env) {
   const current = { title: found.title, url: found.sourceUrl, providerId };
   let seasons = collectSiblingSeasons(current, found.related || []);
-  const parsed = parseSeasonFromSeries(found.title, found.sourceUrl);
-  if (seasons.length < 2 && parsed) {
-    try {
-      const search = await searchProviderCatalog(providerId, parsed.baseTitle);
-      seasons = collectSiblingSeasons(current, [...(found.related || []), ...((search && search.results) || [])]);
-    } catch {
-      // تُستخدم المواسم من الصفحة نفسها فقط.
+  if (seasons.length < 2) {
+    // الصفحة الأساسية بلا لاحقة موسم (\"Martial Universe\" وحده) كانت
+    // تتخطى بحث المواسم تماماً لأن parsed null — فيُبحث بالاسم الأساسي
+    // من العنوان نفسه حتى تظهر رقائق المواسم على الصفحة الرئيسية أيضاً،
+    // لا على صفحات المواسم فقط. نتيجة البحث تُخزَّن ساعة واحدة في KV
+    // حتى لا يُضرب المصدر ببحث إضافي مع كل تحميل لصفحة المسلسل.
+    const parsed = parseSeasonFromSeries(found.title, found.sourceUrl);
+    const baseTitle = (parsed && parsed.baseTitle) || baseSeriesTitle(found.title, found.sourceUrl) || cleanCatalogTitle(found.title || "");
+    if (baseTitle) {
+      let searchResults = null;
+      const cacheKey = env
+        ? "seasonsearch:v1:" + providerId + ":" + baseTitle.toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/gi, "-").replace(/^-+|-+$/g, "").slice(0, 80)
+        : null;
+      if (cacheKey) {
+        try {
+          const cached = await kvGetJson(env, cacheKey);
+          if (cached && cached.fetchedAt && Date.now() - Date.parse(cached.fetchedAt) < 3600_000 && Array.isArray(cached.results)) {
+            searchResults = cached.results;
+          }
+        } catch {}
+      }
+      if (!searchResults) {
+        try {
+          const search = await searchProviderCatalog(providerId, baseTitle);
+          searchResults = (search && search.results) || [];
+          if (cacheKey) {
+            try { await kvPutJson(env, cacheKey, { fetchedAt: new Date().toISOString(), results: searchResults }); } catch {}
+          }
+        } catch {
+          // تُستخدم المواسم من الصفحة نفسها فقط.
+          searchResults = null;
+        }
+      }
+      if (searchResults) {
+        seasons = collectSiblingSeasons(current, [...(found.related || []), ...searchResults]);
+      }
     }
   }
   return seasons;
@@ -1473,7 +1503,7 @@ async function handleSeries(env, url) {
     // المواسم والنطاق: تُحسب مرة واحدة لكل مسارات عرض صفحة المسلسل
     // من المصدر (مخزّن أو جديد) — مواسم الصفحة الحية + مواسم المكتبة.
     const providerParsedSeason = parseSeasonFromSeries(found.title || "", found.sourceUrl || "");
-    const providerSeasons = await findProviderSiblingSeasons(providerId, found);
+    const providerSeasons = await findProviderSiblingSeasons(providerId, found, env);
     const providerRangeBaseUrl = "/series?provider=" + encodeURIComponent(providerId) + "&url=" + encodeURIComponent(found.sourceUrl);
     const providerRequestedRange = parseRangeParam(url.searchParams.get("range"));
     const storedSeasonsFor = async (storedSeries) =>
@@ -1549,6 +1579,7 @@ async function handleSeries(env, url) {
       // تتداخل أرقام الحلقات في قوائم المواسم المدمجة (2026-12-08).
       ...(typeof episode.season === "number" ? { season: episode.season } : {}),
       ...(episode.seasonLabel ? { seasonLabel: episode.seasonLabel } : {}),
+      ...(episode.unavailable ? { unavailable: true } : {}),
     })));
     const series = {
       playlistId: computedPlaylistId,
@@ -1623,6 +1654,15 @@ async function handleWatch(env, url) {
     }
   } else {
     episode = episodes[0];
+  }
+  if (episode.unavailable) {
+    return htmlResponse(
+      renderErrorPage(
+        "الحلقة غير متاحة في المصدر",
+        "رابط هذه الحلقة معطّل عند المصدر نفسه — لا يمكن تشغيلها من AniDoa حتى يصلحها المصدر."
+      ),
+      410
+    );
   }
   if (series.sourceType === "provider" || episode.sourceType === "provider") {
     const providerId = series.providerId || episode.providerId;

@@ -271,6 +271,7 @@ footer{border-color:rgba(139,92,246,.25)}
 .ep-num-btn:hover{border-color:var(--primary)}
 .ep-num-btn.current{background:linear-gradient(135deg,#A78BFA,#6D28D9);border-color:transparent;color:#FFFFFF;box-shadow:0 0 16px rgba(139,92,246,.35)}
 .ep-num-btn.watched{border-color:rgba(16,185,129,.55)}
+.ep-num-btn.unavailable{opacity:.45;cursor:not-allowed;text-decoration:line-through}
 .player-note{color:var(--muted);font-size:13px;margin-top:8px}
 .sync-status{font-size:13px;color:var(--muted);margin-top:8px}
 @media(max-width:560px){.series-hero{grid-template-columns:88px minmax(0,1fr);gap:12px;padding:14px}.series-poster,.series-poster-fallback{width:88px}.series-hero h1{font-size:19px}}
@@ -650,10 +651,17 @@ function episodeGridHtml(series, episodes, currentIndex, extraQuery, options) {
     list
       .map((ep, j) => {
         const i = startIndex + j;
-        const href =
-          "/watch?playlist=" + encodeURIComponent(series.playlistId) + "&episode=" + encodeURIComponent(ep.videoId) + (extraQuery || "");
         const label = typeof ep.episodeNumber === "number" ? ep.episodeNumber : i + 1;
         const seasonText = typeof ep.season === "number" ? "الموسم " + ep.season + " — " : "";
+        if (ep.unavailable) {
+          // حلقة رابطها معطّل في المصدر نفسه: زر معطّل لا رابط، حتى
+          // تبقى الشبكة كاملة الترقيم دون صفحة خطأ عند الضغط.
+          return (
+            '<span class="ep-num-btn unavailable" title="' + escapeHtml((ep.title || (seasonText + "الحلقة " + label)) + " — غير متاحة في المصدر") + '" aria-disabled="true">' + label + "</span>"
+          );
+        }
+        const href =
+          "/watch?playlist=" + encodeURIComponent(series.playlistId) + "&episode=" + encodeURIComponent(ep.videoId) + (extraQuery || "");
         return (
           '<a class="ep-num-btn' + (i === currentIndex ? " current" : "") + '" data-video="' + escapeHtml(ep.videoId) + '" title="' + escapeHtml(ep.title || (seasonText + "الحلقة " + label)) + '" href="' + href + '">' + label + "</a>"
         );

@@ -123,8 +123,9 @@ export function sanitizeStoredEpisodes(episodes) {
       if (!parsed || !parsed.pathname || parsed.pathname === "/") continue;
       // روابط الحلقات لا تحمل أجزاء "#" أبداً — "#..." رابط صفحة مسلسل.
       if (parsed.hash) continue;
-      // رابط بلا أي رقم وبلا كلمة episode هو صفحة مسلسل/تصنيف، لا حلقة.
-      if (!/episode/i.test(parsed.pathname) && !/\d/.test(parsed.pathname)) continue;
+      // رابط بلا أي رقم وبلا كلمة episode هو صفحة مسلسل/تصنيف، لا حلقة —
+      // إلا حلقة موسومة غير متاحة (رابطها معطّل في المصدر) فتُحفظ برقمها.
+      if (!episode.unavailable && !/episode/i.test(parsed.pathname) && !/\d/.test(parsed.pathname)) continue;
     }
     seen.add(videoId);
     const episodeNumber =
@@ -572,6 +573,50 @@ export function seriesEpisodePageCount(html, pageUrl) {
 }
 
 /**
+ * قائمة حلقات AnimXin من كتلة <div class="eplister">: بعض صفحات الأفلام
+ * (Shrouding the Heavens: The Imperial Path) لا تحمل في رابط حلقتها
+ * كلمة episode ولا رقماً — رقمها نص \"Movie\" ورابطها
+ * .../shrouding-the-heavens-the-imperial-path-indonesia-english-sub/
+ * فيُسقطها التحليل العام فتبقى الصفحة بلا حلقات. تُقرأ من رقم
+ * .epl-num (\"Movie\" ← 1، وأرقام ← نفسها) وعنوان .epl-title.
+ */
+export function parseEplisterEpisodes(html, pageUrl, providerId) {
+  if (typeof html !== "string" || !html) return [];
+  const lister = html.match(/<div[^>]*class=["'][^"']*eplister[^"']*["'][\s\S]*?<ul>([\s\S]*?)<\/ul>/i);
+  if (!lister) return [];
+  let page;
+  try { page = new URL(pageUrl); } catch { return []; }
+  const out = [];
+  const items = [...lister[1].matchAll(/<li[^>]*>\s*<a\b[^>]*href\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*>([\s\S]*?)<\/a>/gi)];
+  for (const item of items) {
+    const href = decodeEntities(item[1] || item[2] || "").trim();
+    if (!href || href === "#") continue;
+    const inner = item[3] || "";
+    const numText = ((inner.match(/<div[^>]*class=["'][^"']*epl-num[^"']*["'][^>]*>([^<]*)</i) || [])[1] || "").trim();
+    const titleText = ((inner.match(/<div[^>]*class=["'][^"']*epl-title[^"']*["'][^>]*>([^<]*)</i) || [])[1] || "").trim();
+    let target;
+    try { target = new URL(href, page); } catch { continue; }
+    if (target.protocol !== "https:" || target.hash) continue;
+    let episodeNumber = null;
+    if (/^\d+$/.test(numText)) episodeNumber = Number.parseInt(numText, 10);
+    else if (/movie/i.test(numText)) episodeNumber = 1;
+    const title = cleanCatalogTitle(titleText) || (episodeNumber === 1 && /movie/i.test(numText) ? "الفيلم" : "");
+    if (!title && episodeNumber === null) continue;
+    if (episodeNumber === null) episodeNumber = parseEpisodeNumber(title, target.href);
+    if (episodeNumber === null) continue;
+    out.push({
+      providerId,
+      title: title || ("الحلقة " + episodeNumber),
+      url: target.href,
+      thumbnail: "",
+      kind: "episode",
+      episodeNumber,
+    });
+  }
+  return out;
+}
+
+/**
  * حلقات صفحة مسلسل من HTML: روابط الحلقات بلا روابط الفرز، مرتبة
  * زمنياً (الأقدم أولاً) حتى يطابق رقم البطاقة رقم الحلقة الحقيقي.
  */
@@ -590,7 +635,31 @@ export function extractSeriesEpisodes(html, pageUrl, providerId) {
         return { ...item, title: "الحلقة " + item.episodeNumber };
       }
       return item;
-    });
+    })
+    // رابط حلقة معطّل في المصدر نفسه (Perfect World ep 9 → /animxin/):
+    // لا يُحذف بصمت فيُفقد رقم الحلقة من الشبكة، بل يُوسم غير متاح حتى
+    // تعرضه الشبكة زراً معطّلاً، ويبقى العدد متسقاً بين البطاقة والصفحة.
+    .map((item) => {
+      if (typeof item.episodeNumber === "number") {
+        try {
+          const u = new URL(item.url);
+          if (!/episode/i.test(u.pathname) && !/\d/.test(u.pathname)) return { ...item, unavailable: true };
+        } catch { /* يُترك كما هو */ }
+      }
+      return item;
+    })
+    // إشعار \"Hiatus\" في قائمة الحلقات ليس حلقة — يُسقط حتى لا يُحسب.
+    .filter((item) => !(typeof item.episodeNumber !== "number" && /^\s*(?:episode\s+)?hiatus\s*$/i.test(item.title || "")));
+  episodes.sort((a, b) => {
+    const an = typeof a.episodeNumber === "number" ? a.episodeNumber : Infinity;
+    const bn = typeof b.episodeNumber === "number" ? b.episodeNumber : Infinity;
+    return an - bn;
+  });
+  // كتلة eplister في AnimXin: تُدمج حلقاتها الغائبة عن التحليل العام
+  // (أفلام بلا رقم في الرابط) حتى لا تبقى صفحة الفيلم بلا حلقات.
+  for (const extra of parseEplisterEpisodes(html, pageUrl, providerId)) {
+    if (!episodes.some((item) => item.url === extra.url)) episodes.push(extra);
+  }
   episodes.sort((a, b) => {
     const an = typeof a.episodeNumber === "number" ? a.episodeNumber : Infinity;
     const bn = typeof b.episodeNumber === "number" ? b.episodeNumber : Infinity;
@@ -2170,22 +2239,36 @@ export async function fetchProviderBrowse(providerId, fetchImpl = fetch) {
   // البوسترات وعدد الحلقات المفقودة: صفحة القائمة (/anime/) نصية بلا
   // صور ولا أعداد — تُجلب من صفحة المسلسل نفسه للإدخالات الناقصة
   // (متوازٍ، ومخزَّن ساعة عبر كاش التصفح فلا يتكرر مع كل فتح).
-  const missingMeta = deduped.filter((item) => !item.thumbnail || typeof item.episodeCount !== "number");
+  // بطاقة عمل بمواسم مرفقة (Martial Universe) كان عددها عدد الموسم
+  // الممثل وحده (12) — يُجمع عدد كل موسم حتى يعكس العدد العمل كله.
+  const missingMeta = deduped.filter((item) => !item.thumbnail || typeof item.episodeCount !== "number" || (Array.isArray(item.seasons) && item.seasons.length >= 2));
   if (missingMeta.length) {
     const filled = await Promise.all(
-      missingMeta.map(async (item) => ({
-        url: item.url,
-        meta: await fetchSeriesMeta(providerId, item.url, fetchImpl),
-      }))
+      missingMeta.map(async (item) => {
+        const meta = await fetchSeriesMeta(providerId, item.url, fetchImpl);
+        let total = meta.episodeCount || 0;
+        if (Array.isArray(item.seasons) && item.seasons.length >= 2) {
+          const seasonMetas = await Promise.all(
+            item.seasons
+              .filter((s) => s && s.url && s.url !== item.url)
+              .map((s) => fetchSeriesMeta(providerId, s.url, fetchImpl).catch(() => ({ thumbnail: "", episodeCount: 0 })))
+          );
+          for (const sm of seasonMetas) total += sm.episodeCount || 0;
+        }
+        return { url: item.url, meta: { thumbnail: meta.thumbnail, episodeCount: total } };
+      })
     );
     const metaByUrl = new Map(filled.map((f) => [f.url, f.meta]));
     deduped = deduped.map((item) => {
       const meta = metaByUrl.get(item.url);
       if (!meta) return item;
+      const hasSeasons = Array.isArray(item.seasons) && item.seasons.length >= 2;
       return {
         ...item,
         thumbnail: item.thumbnail || meta.thumbnail || "",
-        episodeCount: typeof item.episodeCount === "number" ? item.episodeCount : meta.episodeCount,
+        episodeCount: hasSeasons
+          ? (meta.episodeCount > 0 ? meta.episodeCount : (typeof item.episodeCount === "number" ? item.episodeCount : meta.episodeCount))
+          : (typeof item.episodeCount === "number" ? item.episodeCount : meta.episodeCount),
       };
     });
   }

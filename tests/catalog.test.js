@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -2202,6 +2202,51 @@ describe("Batch 5: Shahiid all-servers resolution + entity titles + seasons post
     const fetchImpl = async () => new Response(html, { status: 200 });
     const meta = await fetchSeriesMeta("witanime", "https://witanime.onl/anime/x/", fetchImpl);
     assert.equal(meta.thumbnail, "https://witanime.onl/wp-content/uploads/x-215x300.webp");
+  });
+
+  it("parseEplisterEpisodes reads a Movie entry as episode 1 (Imperial Path, 2026-12-08)", () => {
+    const html =
+      '<div class="eplister"><div class="ephead"></div><ul>' +
+      '<li data-index="0"><a href="https://animxin.asia/shrouding-the-heavens-the-imperial-path-indonesia-english-sub/">' +
+      '<div class="epl-num">Movie</div><div class="epl-title">Shrouding the Heavens: The Imperial Path Subtitle</div>' +
+      '<div class="epl-sub"><span class="status Sub">Sub</span></div><div class="epl-date">April 4, 2026</div>' +
+      "</a></li></ul></div>";
+    const episodes = parseEplisterEpisodes(html, "https://animxin.asia/shrouding-the-heavens-the-imperial-path/", "animxin");
+    assert.equal(episodes.length, 1);
+    assert.equal(episodes[0].episodeNumber, 1);
+    assert.equal(episodes[0].url, "https://animxin.asia/shrouding-the-heavens-the-imperial-path-indonesia-english-sub/");
+    assert.equal(episodes[0].kind, "episode");
+  });
+
+  it("extractSeriesEpisodes keeps the Imperial Path movie from the eplister when the generic parse finds nothing", () => {
+    const html =
+      '<html><head><title>Shrouding the Heavens: The Imperial Path</title></head><body>' +
+      '<div class="eplister"><ul>' +
+      '<li><a href="https://animxin.asia/shrouding-the-heavens-the-imperial-path-indonesia-english-sub/">' +
+      '<div class="epl-num">Movie</div><div class="epl-title">Shrouding the Heavens: The Imperial Path Subtitle</div>' +
+      "</a></li></ul></div></body></html>";
+    const episodes = extractSeriesEpisodes(html, "https://animxin.asia/shrouding-the-heavens-the-imperial-path/", "animxin");
+    assert.equal(episodes.length, 1);
+    assert.equal(episodes[0].episodeNumber, 1);
+  });
+
+  it("extractSeriesEpisodes marks a broken-source episode URL unavailable instead of dropping its number (Perfect World ep 9, 2026-12-08)", () => {
+    const html =
+      '<div class="eplister"><ul>' +
+      '<li><a href="https://animxin.asia/perfect-world-wanmei-shijie-episode-8-subtitle/">' +
+      '<div class="epl-num">8</div><div class="epl-title">Perfect World Episode 8 Subtitle</div></a></li>' +
+      '<li><a href="https://animxin.asia/animxin/">' +
+      '<div class="epl-num">9</div><div class="epl-title">Perfect World Episode 9 Subtitle</div></a></li>' +
+      '<li><a href="https://animxin.asia/perfect-world-wanmei-shijie-episode-10-subtitle/">' +
+      '<div class="epl-num">10</div><div class="epl-title">Perfect World Episode 10 Subtitle</div></a></li>' +
+      '<li><a href="https://animxin.asia/perfect-world-wanmei-shijie-hiatus/">' +
+      '<div class="epl-num">Hiatus</div><div class="epl-title">Episode Hiatus</div></a></li></ul></div>';
+    const episodes = extractSeriesEpisodes(html, "https://animxin.asia/anime/perfect-world-wanmei-shijie/", "animxin");
+    assert.deepEqual(episodes.map((e) => e.episodeNumber), [8, 9, 10]);
+    assert.equal(episodes.find((e) => e.episodeNumber === 9).unavailable, true);
+    assert.equal(episodes.find((e) => e.episodeNumber === 8).unavailable, undefined);
+    const kept = sanitizeStoredEpisodes(episodes.map((e) => ({ ...e, videoId: "DM_" + e.episodeNumber, sourceUrl: e.url })));
+    assert.deepEqual(kept.map((e) => e.episodeNumber), [8, 9, 10]);
   });
 });
 
