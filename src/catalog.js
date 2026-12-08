@@ -1355,10 +1355,18 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
     // دمج موسم واحد من رابط /seasons/<slug>/ (يُستخدم للمرشّحات ثم
     // لروابط الأرشيف): يجلب الصفحة ويستخرج حلقاتها ويقبلها فقط إن
     // طابقت قاعدة الاسم الأساسي لأول موسم دُمج بعد تجريد علامات الموسم.
-    const mergeShahiidSeason = async (seasonUrl) => {
+    const mergeShahiidSeason = async (seasonUrl, expectedSlug) => {
       try {
         const seasonResponse = await fetchImpl(seasonUrl, catalogFetchOptions());
         if (!seasonResponse.ok) return false;
+        // مرشّح /seasons/: إن أعاد المصدر توجيهاً لموسم آخر (السلَغ
+        // اللاتيني "dragon-ball-z" يعيد توجيهاً إلى Special 1) فالمرشّح
+        // نفسه غير موجود — لا يُدمج الموسم المُعاد توجيهه إليه كأنه
+        // المرشّح، وإلا حجب المرشّح العربي الصحيح (Kai).
+        if (expectedSlug) {
+          const finalSlug = seriesSlugFromUrl(providerId, seasonResponse.url || seasonUrl);
+          if (normalizeSeriesName(finalSlug) !== normalizeSeriesName(expectedSlug)) return false;
+        }
         const seasonHtml = await seasonResponse.text();
         const seasonEpisodes = extractSeriesEpisodes(seasonHtml, seasonResponse.url || seasonUrl, providerId);
         if (!seasonEpisodes.length) return false;
@@ -1400,7 +1408,7 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
     if (!hasExactArchiveMatch) {
       for (const candidate of shahiidSeasonSlugCandidates(requestedSlug)) {
         const candidateUrl = "https://shahiid-anime.net/seasons/" + encodeURIComponent(candidate) + "/";
-        if (await mergeShahiidSeason(candidateUrl)) break;
+        if (await mergeShahiidSeason(candidateUrl, candidate)) break;
       }
     }
     // روابط الأرشيف: تُدمج فقط مواسم العائلة نفسها (درجة 0/1) — رابط

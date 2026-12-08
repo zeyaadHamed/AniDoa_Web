@@ -2584,6 +2584,17 @@ describe("Batch C Push 3: Shahiid wrong-series + blocked embeds + player order +
             '</body></html>',
         };
       }
+      // السلَغ اللاتيني وحده يعيد توجيهاً إلى Special 1 — المرشّح
+      // نفسه غير موجود، فيُرفض التوجيه ولا يحجب المرشّح العربي.
+      if (url === "https://shahiid-anime.net/seasons/dragon-ball-z/") {
+        return {
+          ok: true, status: 200,
+          url: "https://shahiid-anime.net/seasons/dragon-ball-z-special-1/",
+          text: async () => '<html><head><meta property="og:title" content="Dragon Ball Z Special 1" /></head><body>' +
+            '<a href="/episodes/dragon-ball-z-special-1/">Dragon Ball Z Special 1 الحلقة 1</a>' +
+            '</body></html>',
+        };
+      }
       if (url.includes("الحلقات-الخاصة")) {
         return {
           ok: true, status: 200, url,
