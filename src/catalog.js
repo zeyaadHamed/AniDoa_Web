@@ -795,18 +795,15 @@ export function collectSiblingSeasons(current, items) {
  * بالاسم الأساسي، فإن وُجدت نتيجة مسلسل بنفس الاسم ورابط مختلف،
  * تُجلب صفحتها وتُستخدم فقط إن كانت تحوي حلقات أكثر. أي فشل يعيد
  * null — تُستخدم الصفحة الأصلية كما هي، فالحلّ تحسين لا شرط.
- * يُحلّ فقط صفحة يعنونها المصدر نفسه كموسم/جزء ("Black Clover
- * 2nd Season" ← "Black Clover"): صفحة يعنونها المصدر بالاسم
- * الأساسي وحده — ولو حمل سلَغها رقم موسم ("...-season-7/") — هي
- * صفحة الموسم نفسه لا رابط قديم؛ حلّها إلى صفحة الأساس كان يستبدل
- * الموسم المطلوب (S7: 4 حلقات) بصفحة الموسم الأول (12 حلقة) فيخفي
- * منتقي المواسم (2026-12-08).
+ * القيد: صفحة موسم لا تُحلّ إلى صفحة الأساس أبداً — الموسم الأول
+ * ليس "الصفحة القانونية" لموسم آخر (S7: 4 حلقات ← S1: 12 حلقة كان
+ * يستبدل الموسم المطلوب ويخفي منتقي المواسم، 2026-12-08). يُحلّ
+ * الموسم فقط إلى صفحة تحمل رقم الموسم نفسه، والصفحة بلا موسم إلى
+ * صفحة الأساس كالسابق (رابط قديم بسلَغ قديم مثل One Piece العربي).
  */
 export async function resolveCanonicalSeries(providerId, series, fetchImpl = fetch) {
   if (!series || typeof series.title !== "string" || !Array.isArray(series.episodes)) return null;
-  // الاسم الأساسي من العنوان وحده — لا من السلَغ: سلَغ موسم
-  // ("...-season-7/") لا يجعل الصفحة "رابطاً قديماً" لصفحة الأساس.
-  const base = baseSeriesTitle(series.title, "");
+  const base = baseSeriesTitle(series.title, series.sourceUrl || "");
   if (!base) return null;
   let search;
   try {
@@ -815,11 +812,17 @@ export async function resolveCanonicalSeries(providerId, series, fetchImpl = fet
     return null;
   }
   const sourceSlug = series.sourceUrl ? seriesSlugFromUrl(providerId, series.sourceUrl) : "";
+  const requestedSeason = parseSeasonFromSeries(series.title, series.sourceUrl);
   const hit = (search.results || []).find((item) => {
     if (!item || item.kind !== "series" || !item.url) return false;
     if (item.url.toLowerCase() === (series.sourceUrl || "").toLowerCase()) return false;
     if (sourceSlug && seriesSlugFromUrl(providerId, item.url) === sourceSlug) return false;
-    return normalizeSeriesName(item.title) === normalizeSeriesName(base);
+    if (normalizeSeriesName(item.title) !== normalizeSeriesName(base)) return false;
+    if (requestedSeason) {
+      const hitSeason = parseSeasonFromSeries(item.title, item.url);
+      if (!hitSeason || hitSeason.season !== requestedSeason.season || hitSeason.kind !== requestedSeason.kind) return false;
+    }
+    return true;
   });
   if (!hit) return null;
   let canonical = null;

@@ -939,14 +939,18 @@ describe("stale series URL canonicalization (2026-12-08)", () => {
     };
   }
 
-  it("resolves a stale season page to the canonical page with more episodes", async () => {
+  // صفحة موسم ليست "رابطاً قديماً" لصفحة الأساس: قائمة الحلقات
+  // القانونية مختلفة (49 رابطاً مختلطاً) لا نسخة أكمل من حلقات
+  // الموسم نفسه — وحلّها كان يخفي منتقي المواسم لكل مسلسل متعدد
+  // المواسم (2026-12-08: Martial Universe S7 ← S1).
+  it("keeps a season page instead of resolving it to the base page with more episodes", async () => {
     const series = await fetchProviderSeries(
       "anime4up",
       "https://animee4up.com/Anime/black-clover-2nd-season/",
       bcFetch(48)
     );
-    assert.equal(series.sourceUrl, "https://animee4up.com/anime/black-clover-fgh/");
-    assert.equal(series.episodeCount, 48);
+    assert.equal(series.sourceUrl, "https://animee4up.com/Anime/black-clover-2nd-season/");
+    assert.equal(series.episodeCount, 10);
     assert.ok(series.title.includes("Black Clover"));
   });
 
@@ -1542,5 +1546,39 @@ describe("Batch 2: canonicalization must not swallow a season page (2026-12-08)"
     );
     assert.equal(series.sourceUrl, "https://animxin.asia/martial-universe-wu-dong-qian-kun-season-7/", "S7 must not be replaced by the S1 page");
     assert.equal(series.episodeCount, 4, "S7 lists 4 episodes, not S1's 12");
+  });
+});
+
+describe("Batch 2: a season page titled as a season is not canonicalized to S1 (2026-12-08)", () => {
+  it("keeps the S7 page when its title carries Season 7, even though the base page lists more episodes", async () => {
+    const fetchImpl = async (url) => {
+      const u = String(url);
+      if (u.includes("martial-universe-wu-dong-qian-kun-season-7/")) {
+        let links = "";
+        for (let n = 1; n <= 4; n++) links += '<a href="/martial-universe-wu-dong-qian-kun-season-7-episode-' + n + '/">Episode ' + n + "</a>";
+        return new Response('<meta property="og:title" content="Martial Universe Wu Dong Qian Kun Season 7" />' + links, { status: 200 });
+      }
+      if (u.includes("/wu-dong-qian-kun/")) {
+        let links = "";
+        for (let n = 1; n <= 12; n++) links += '<a href="/wu-dong-qian-kun-episode-' + n + '/">Episode ' + n + "</a>";
+        return new Response('<meta property="og:title" content="Martial Universe Wu Dong Qian Kun" />' + links, { status: 200 });
+      }
+      if (u.includes("/?s=")) {
+        return new Response(
+          '<a href="https://animxin.asia/wu-dong-qian-kun/">Martial Universe Wu Dong Qian Kun</a>' +
+            '<a href="https://animxin.asia/martial-universe-wu-dong-qian-kun-season-7/">Martial Universe Wu Dong Qian Kun Season 7</a>',
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+    const series = await fetchProviderSeries(
+      "animxin",
+      "https://animxin.asia/martial-universe-wu-dong-qian-kun-season-7/",
+      fetchImpl
+    );
+    assert.equal(series.sourceUrl, "https://animxin.asia/martial-universe-wu-dong-qian-kun-season-7/");
+    assert.equal(series.episodeCount, 4);
+    assert.ok(series.title.includes("Season 7"));
   });
 });
