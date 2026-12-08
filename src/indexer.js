@@ -26,6 +26,7 @@ import {
   humanizeSlug,
   parseCatalogLinks,
   seriesSlugFromEpisodeUrl,
+  normalizeProviderSeriesUrl,
 } from "./catalog.js";
 
 export const INDEX_KEY = (providerId) => "catalog:index:" + providerId;
@@ -142,7 +143,7 @@ export function seriesEntryFromUrl(providerId, url) {
   return {
     providerId,
     title,
-    url: String(url).split("#")[0],
+    url: normalizeProviderSeriesUrl(String(url).split("#")[0]),
     thumbnail: "",
     kind: "series",
     fromIndex: true,
@@ -428,17 +429,43 @@ export async function loadDonghuaTitleSet(env) {
 }
 
 /**
+ * طيّ الحروف المكررة ("shippuden" و"shippuuden" ← "shipuden"، "yuu" ←
+ * "yu"): تهجئة المصادر غير ثابتة في الحروف المضاعفة، والمطابقة يجب
+ * أن تتسامح معها بدل إخفاء المسلسل الحقيقي.
+ */
+function collapseDoubledLetters(token) {
+  return String(token || "").replace(/(.)\1+/g, "$1");
+}
+
+/**
+ * هل يطابق رمز عنوان رمز استعلام؟ القواعد (بعد طيّ المكرر):
+ * - تطابق تام دائماً (يشمل رموز حرف واحد مثل "z" في "dragon ball z").
+ * - بادئة في أي اتجاه بطول ≥ 2 ("yu" تطابق "yuu").
+ * - احتواء بطول ≥ 3 للطرف الأقصر — احتواء حرف واحد ("t" في "naruto")
+ *   كان يطابق أي عنوان تقريباً فيُرجع خردة ("T P Bon" لـ "naruto
+ *   shippuden") ويُخفي المسلسل الحقيقي.
+ */
+function indexTokenMatches(titleToken, queryToken) {
+  const tt = collapseDoubledLetters(titleToken);
+  const qt = collapseDoubledLetters(queryToken);
+  if (!tt || !qt) return false;
+  if (tt === qt) return true;
+  const shorter = Math.min(tt.length, qt.length);
+  if (shorter >= 2 && (tt.startsWith(qt) || qt.startsWith(tt))) return true;
+  if (shorter >= 3 && (tt.includes(qt) || qt.includes(tt))) return true;
+  return false;
+}
+
+/**
  * مطابقة استعلام في الفهرس: كل رمز في الاستعلام يجب أن يطابق رمزاً في
- * العنوان (بادئة أو احتواء في الاتجاهين) — "yu" تطابق "yuu"، و"hakusho"
- * تطابق "hakusho". النتائج الأقصر والأدق أولاً.
+ * العنوان — "yu" تطابق "yuu"، و"hakusho" تطابق "hakusho"، و"shippuden"
+ * تطابق "shippuuden" بعد طيّ المكرر. النتائج الأقصر والأدق أولاً.
  */
 function indexMatchScore(key, queryTokens) {
   const titleTokens = key.split(" ").filter(Boolean);
   if (!titleTokens.length || !queryTokens.length) return -1;
   for (const qt of queryTokens) {
-    const hit = titleTokens.some(
-      (tt) => tt.startsWith(qt) || qt.startsWith(tt) || tt.includes(qt) || qt.includes(tt)
-    );
+    const hit = titleTokens.some((tt) => indexTokenMatches(tt, qt));
     if (!hit) return -1;
   }
   return 0;
@@ -460,7 +487,21 @@ export function searchCatalogIndex(entries, query, limit) {
     scored.push({ entry, rank, length: key.length });
   }
   scored.sort((a, b) => a.rank - b.rank || a.length - b.length);
-  return scored.slice(0, max).map((item) => ({ ...item.entry, kind: "series", fromIndex: true }));
+  // نفس الرابط بعنوانين (حي/مشتق من سلَغ مشوَّش) يُعرض مرة واحدة:
+  // الأول مرتبةً هو الأنظف عنواناً عادةً.
+  const seenUrls = new Set();
+  const out = [];
+  for (const item of scored) {
+    if (out.length >= max) break;
+    const entry = { ...item.entry, kind: "series", fromIndex: true };
+    const urlKey = String(entry.url || "").toLowerCase().replace(/\/+$/, "");
+    if (urlKey) {
+      if (seenUrls.has(urlKey)) continue;
+      seenUrls.add(urlKey);
+    }
+    out.push(entry);
+  }
+  return out;
 }
 
 // عناوين دونغهوا معروفة تظهر في مكتبات الأنمي بصيغ مختلفة عن خريطة

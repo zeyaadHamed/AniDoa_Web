@@ -58,6 +58,9 @@ test("seriesEntryFromUrl humanizes slugs and rejects generic segments", () => {
   assert.equal(entry.fromIndex, true);
   const star = seriesEntryFromUrl("anime4up", "https://animee4up.com/anime/yuu%e2%98%86yuu%e2%98%86hakusho/");
   assert.equal(star.title, "Yuu Yuu Hakusho");
+  // حالة المسار تُطبَّع حتى لا ينشئ /Anime/ و/anime/ إدخالين.
+  const capital = seriesEntryFromUrl("anime4up", "https://animee4up.com/Anime/one-piece-gfjgfh/");
+  assert.equal(capital.url, "https://animee4up.com/anime/one-piece-gfjgfh/");
   assert.equal(seriesEntryFromUrl("shahiid", "https://shahiid-anime.net/series/"), null);
   assert.equal(seriesEntryFromUrl("anime4up", "https://animee4up.com/anime/"), null);
 });
@@ -105,6 +108,28 @@ test("searchCatalogIndex matches by token prefix both ways", () => {
   assert.equal(eva[0].title, "Shinseiki Evangelion");
   const exact = searchCatalogIndex(entries, "dragon ball z", 10);
   assert.equal(exact[0].title, "Dragon Ball Z");
+});
+
+test("searchCatalogIndex tolerates doubled letters and rejects single-letter token matches", () => {
+  const entries = {
+    "naruto shippuuden": { providerId: "anime4up", title: "Naruto Shippuuden", url: "https://animee4up.com/anime/naruto-shippuuden-sgtfr/", thumbnail: "", kind: "series" },
+    "t p bon": { providerId: "anime4up", title: "T P Bon", url: "https://animee4up.com/anime/t-p-bon/", thumbnail: "", kind: "series" },
+  };
+  // "shippuden" (حرف u واحد) تطابق "shippuuden" (حرفان) بعد طيّ المكرر.
+  const shippuuden = searchCatalogIndex(entries, "naruto shippuden", 10);
+  assert.equal(shippuuden.length, 1);
+  assert.equal(shippuuden[0].title, "Naruto Shippuuden");
+  // حرف واحد "t" كان يطابق "naruto" فتُرجع خردة مثل "T P Bon".
+  assert.deepEqual(shippuuden.filter((e) => e.title === "T P Bon"), []);
+});
+
+test("searchCatalogIndex returns the same URL once even under two titles", () => {
+  const entries = {
+    "naruto shippuuden": { providerId: "anime4up", title: "Naruto Shippuuden", url: "https://animee4up.com/anime/naruto-shippuuden-sgtfr/", thumbnail: "", kind: "series" },
+    "naruto shippuuden sgtfr": { providerId: "anime4up", title: "Naruto Shippuuden Sgtfr", url: "https://animee4up.com/anime/naruto-shippuuden-sgtfr/", thumbnail: "", kind: "series" },
+  };
+  const found = searchCatalogIndex(entries, "naruto shippuden", 10);
+  assert.equal(found.length, 1);
 });
 
 test("isDonghuaTitle matches the AnimXin set and the alias fallback list", () => {

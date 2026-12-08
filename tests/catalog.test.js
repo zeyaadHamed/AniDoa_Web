@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isSynopsisBoilerplate, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks, humanizeSlug, fixBareEpisodeTitles } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, normalizeProviderSeriesUrl, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isSynopsisBoilerplate, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks, humanizeSlug, fixBareEpisodeTitles } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -165,6 +165,92 @@ describe("provider catalog parsing", () => {
     assert.equal(calls[3], "https://www.witanime.net/anime/example/");
     assert.equal(series.sourceUrl, "https://www.witanime.net/anime/example/");
     assert.equal(series.episodeCount, 1);
+  });
+
+  it("normalizeProviderSeriesUrl lowercases only the first path segment", () => {
+    assert.equal(
+      normalizeProviderSeriesUrl("https://animee4up.com/Anime/one-piece-gfjgfh/"),
+      "https://animee4up.com/anime/one-piece-gfjgfh/"
+    );
+    assert.equal(
+      normalizeProviderSeriesUrl("https://shahiid-anime.net/Series/Dragon-Ball-Z/"),
+      "https://shahiid-anime.net/series/Dragon-Ball-Z/"
+    );
+    assert.equal(
+      normalizeProviderSeriesUrl("https://animee4up.com/anime/One-Piece-Gfjgfh/"),
+      "https://animee4up.com/anime/One-Piece-Gfjgfh/"
+    );
+    assert.equal(normalizeProviderSeriesUrl("not a url"), "not a url");
+    assert.equal(normalizeProviderSeriesUrl(""), "");
+  });
+
+  it("fetchProviderSeries returns the first usable page when every mirror is episode-free", async () => {
+    // كل المرايا بلا حلقات: لا يُرمى خطأ — يُرجع المسلسل بلا حلقات
+    // كما قبل، فيرد الاستيراد 422 وتعمل التوصيات من روابط الصفحة.
+    const series = await fetchProviderSeries(
+      "animxin",
+      "https://animxin.asia/anime/empty-series/",
+      async () => new Response("<title>Empty Series</title><p>no episodes here</p>", { status: 200 })
+    );
+    assert.equal(series.episodeCount, 0);
+    assert.equal(series.title, "Empty Series");
+  });
+
+  it("fetchProviderSeries normalizes a capital /Anime/ path and skips an empty 200 landing page", async () => {
+    const calls = [];
+    const goodPage =
+      '<a href="/episode/%d8%a7%d9%86%d9%85%d9%8a-one-piece-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/" class="anime-first-ep">مشاهدة وتحميل الآن</a>' +
+      '<a href="/episode/x-one-piece-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-2/">الحلقة 2</a>';
+    const series = await fetchProviderSeries(
+      "anime4up",
+      "https://animee4up.com/Anime/one-piece-gfjgfh/",
+      async (url) => {
+        calls.push(url);
+        // المرآة الأولى ترد 200 بصفحة هبوط بلا حلقات — كانت تُقبل
+        // كصفحة مسلسل فارغة فتظهر "تعذر قراءة حلقات المسلسل".
+        if (url.startsWith("https://animee4up.com/")) {
+          return new Response('<title>Anime4Up</title><p>ابحث عن الأنمي</p>', { status: 200 });
+        }
+        return new Response(goodPage, { status: 200 });
+      }
+    );
+    assert.equal(calls[0], "https://animee4up.com/anime/one-piece-gfjgfh/");
+    assert.ok(calls.length >= 2);
+    assert.equal(series.episodeCount, 2);
+  });
+
+  it("fetchProviderSeries retries the requested origin once after a transient failure", async () => {
+    const calls = [];
+    const series = await fetchProviderSeries(
+      "animxin",
+      "https://animxin.asia/anime/renegade-immortal/",
+      async (url) => {
+        calls.push(url);
+        if (calls.length === 1) throw new TypeError("fetch failed");
+        return new Response(
+          '<title>Renegade Immortal</title><a href="/renegade-immortal-episode-169/">Renegade Immortal Episode 169</a>',
+          { status: 200 }
+        );
+      }
+    );
+    // أول مكالمتين لنفس الرابط (إعادة بعد فشل عابر)؛ مكالمة ثالثة
+    // متوقعة هنا: AnimXin يدمج الصيغة البديلة للمسار (/anime/<slug>/
+    // مقابل /<slug>/) بعد الصفحة الأولى.
+    assert.ok(calls.length >= 2);
+    assert.equal(calls[0], calls[1]);
+    assert.equal(series.episodeCount, 1);
+  });
+
+  it("dedupeCatalogItems merges the same URL under a live title and a slug-derived title", () => {
+    const merged = dedupeCatalogItems([
+      { providerId: "anime4up", title: "Naruto Shippuuden Sgtfr", url: "https://animee4up.com/anime/naruto-shippuuden-sgtfr/", thumbnail: "", kind: "series" },
+      { providerId: "anime4up", title: "Naruto: Shippuuden", url: "https://animee4up.com/anime/naruto-shippuuden-sgtfr/", thumbnail: "https://animee4up.com/p.jpg", kind: "series" },
+      { providerId: "anime4up", title: "One Piece Gfjgfh", url: "https://animee4up.com/anime/one-piece-gfjgfh/", thumbnail: "", kind: "series" },
+      { providerId: "anime4up", title: "One Piece", url: "https://animee4up.com/anime/one-piece-gfjgfh/", thumbnail: "", kind: "series" },
+    ]);
+    assert.equal(merged.length, 2);
+    assert.equal(merged[0].title, "Naruto: Shippuuden");
+    assert.equal(merged[1].title, "One Piece");
   });
 
   it("discovers recent episode links from a provider homepage", async () => {
@@ -1061,7 +1147,8 @@ describe("stale series URL canonicalization (2026-12-08)", () => {
       "https://animee4up.com/Anime/black-clover-2nd-season/",
       bcFetch(48)
     );
-    assert.equal(series.sourceUrl, "https://animee4up.com/Anime/black-clover-2nd-season/");
+    // الرابط المطلوب بحالة /Anime/ يُطبَّع إلى /anime/ قبل الجلب.
+    assert.equal(series.sourceUrl, "https://animee4up.com/anime/black-clover-2nd-season/");
     assert.equal(series.episodeCount, 10);
     assert.ok(series.title.includes("Black Clover"));
   });
@@ -1072,7 +1159,7 @@ describe("stale series URL canonicalization (2026-12-08)", () => {
       "https://animee4up.com/Anime/black-clover-2nd-season/",
       bcFetch(5)
     );
-    assert.equal(series.sourceUrl, "https://animee4up.com/Anime/black-clover-2nd-season/");
+    assert.equal(series.sourceUrl, "https://animee4up.com/anime/black-clover-2nd-season/");
     assert.equal(series.episodeCount, 10);
   });
 

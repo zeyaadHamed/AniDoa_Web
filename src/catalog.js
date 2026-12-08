@@ -43,6 +43,27 @@ function catalogFetchOptions() {
 }
 
 /**
+ * تطبيع رابط صفحة مسلسل قبل الجلب/التخزين/المقارنة: المقطع الأول من
+ * المسار ("anime") لا يفرّق المصدر بين حالتيه (/Anime/ مقابل /anime/)
+ * لكن اختلاف الحالة يفرّق مفاتيح الكاش ويفكّ دمج التكرار — يُخفَّض
+ * المقطع إلى صغيرة دائماً. باقي المسار يُترك كما هو (قد تحمل سلَغات
+ * عربية/لاتينية حالةً مهمة).
+ */
+export function normalizeProviderSeriesUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || ""));
+    const parts = parsed.pathname.split("/");
+    if (parts.length > 1 && parts[1].toLowerCase() === "anime") parts[1] = "anime";
+    if (parts.length > 1 && parts[1].toLowerCase() === "series") parts[1] = "series";
+    if (parts.length > 1 && parts[1].toLowerCase() === "seasons") parts[1] = "seasons";
+    parsed.pathname = parts.join("/");
+    return parsed.toString();
+  } catch {
+    return String(rawUrl || "");
+  }
+}
+
+/**
  * إزالة كتل <script> و<style> و<template> قبل تحليل الروابط: صفحات المصادر
  * تحوي قوالب JS/CSS داخل هذه الكتل، وتحليلها كروابط ينتج حلقات وهمية
  * (مثلاً عنوان "{{series_name}} {{episode_label}} ..." مع CSS).
@@ -1136,6 +1157,10 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
     throw new Error("الرابط لا ينتمي إلى نطاق معروف لهذا المصدر.");
   }
 
+  // تطبيع حالة المسار قبل أي جلب (انظر normalizeProviderSeriesUrl).
+  const normalizedSeriesUrl = normalizeProviderSeriesUrl(requested.toString());
+  try { requested = new URL(normalizedSeriesUrl); } catch { /* يُبقى الأصل */ }
+
   const orderedMirrors = [
     requested.origin,
     ...provider.mirrors.filter((mirror) => new URL(mirror).hostname !== requested.hostname),
@@ -1143,26 +1168,73 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
   const failures = [];
   let html = "";
   let finalUrl = "";
-  for (const origin of orderedMirrors) {
+  let firstPageEpisodes = null;
+  // أول صفحة 200 تُجلب (حتى لو بلا حلقات): تُستخدم كملاذ أخير إن
+  // خلت كل المرايا من الحلقات — فبعض المسارات تعتمد على كائن المسلسل
+  // نفسه (عنوانه وروابطه ذات الصلة) لا على الحلقات: الاستيراد يرد
+  // 422 "لم أجد حلقات..."، وقسم التوصيات يستخرج الأعمال ذات الصلة من
+  // الصفحة. الرمي هنا كان يحوّل تلك المسارات إلى 502 بلا مضمون.
+  let firstUsablePage = null;
+  for (let mi = 0; mi < orderedMirrors.length; mi++) {
+    const origin = orderedMirrors[mi];
     const candidate = new URL(requested.pathname + requested.search + requested.hash, origin);
-    try {
-      const response = await fetchImpl(candidate.toString(), catalogFetchOptions());
-      if (!response.ok) {
-        failures.push(origin + " HTTP " + response.status);
-        continue;
+    // المرآة الأولى (المطلوبة أصلاً): محاولة ثانية بعد تعثّر عابر
+    // (429/مهلة من المصدر) قبل الانتقال إلى مرايا قد ترد صفحات
+    // هبوط فارغة — فشل عابر واحد كان يُسقط الصفحة كاملة.
+    const attempts = mi === 0 ? 2 : 1;
+    let response = null;
+    let lastError = null;
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      if (attempt > 0) {
+        try { await new Promise((res) => setTimeout(res, 400)); } catch { /* لا شيء */ }
       }
-      const resolvedUrl = response.url || candidate.toString();
-      const resolvedHost = new URL(resolvedUrl).hostname;
-      if (!isAllowedProviderHost(provider, resolvedHost)) {
-        failures.push(origin + " redirected outside configured mirrors");
-        continue;
+      try {
+        response = await fetchImpl(candidate.toString(), catalogFetchOptions());
+        lastError = null;
+        break;
+      } catch (error) {
+        lastError = error;
+        response = null;
       }
-      html = await response.text();
-      finalUrl = resolvedUrl;
-      break;
-    } catch (error) {
-      failures.push(origin + " " + (error && error.name === "TimeoutError" ? "timeout" : "unreachable"));
     }
+    if (!response) {
+      failures.push(origin + " " + (lastError && lastError.name === "TimeoutError" ? "timeout" : "unreachable"));
+      continue;
+    }
+    if (!response.ok) {
+      failures.push(origin + " HTTP " + response.status);
+      continue;
+    }
+    const resolvedUrl = response.url || candidate.toString();
+    const resolvedHost = new URL(resolvedUrl).hostname;
+    if (!isAllowedProviderHost(provider, resolvedHost)) {
+      failures.push(origin + " redirected outside configured mirrors");
+      continue;
+    }
+    const pageHtml = await response.text();
+    // لا تُقبل أول صفحة 200 كما هي: مرآة ميتة أو صفحة هبوط ترد 200
+    // بلا حلقات فتُظهر "تعذر قراءة حلقات المسلسل" رغم أن المرآة
+    // التالية تحمل الصفحة كاملة. تُفحص الحلقات فوراً وتُجرَّب المرآة
+    // التالية عند الفراغ — عدا Shahiid حيث أرشيف المواسم نفسه بلا
+    // حلقات مباشرة وتُدمج المواسم لاحقاً.
+    const pageEpisodes = extractSeriesEpisodes(pageHtml, resolvedUrl, providerId);
+    if (!firstUsablePage) firstUsablePage = { html: pageHtml, url: resolvedUrl, episodes: pageEpisodes };
+    if (providerId !== "shahiid" && pageEpisodes.length === 0) {
+      failures.push(origin + " بلا حلقات");
+      continue;
+    }
+    html = pageHtml;
+    finalUrl = resolvedUrl;
+    firstPageEpisodes = pageEpisodes;
+    break;
+  }
+  if ((!html || !finalUrl) && firstUsablePage) {
+    // كل المرايا بلا حلقات: تُرجع أول صفحة صالحة كما كانت تفعل النسخة
+    // السابقة (مسلسل بلا حلقات) بدل رمي خطأ يخفي العنوان والروابط
+    // ذات الصلة عن الاستيراد والتوصيات.
+    html = firstUsablePage.html;
+    finalUrl = firstUsablePage.url;
+    firstPageEpisodes = firstUsablePage.episodes;
   }
   if (!html || !finalUrl) {
     throw new Error("تعذر فتح صفحة المسلسل عبر مرايا المصدر المعلنة. " + failures.join("; "));
@@ -1176,7 +1248,9 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
   // صفحة Shahiid /series/<slug>/ تعيد توجيهاً إلى أرشيف مواسم؛
   // عنوانها وصورتها يعوَّضان من صفحة الموسم عند دمج الحلقات أدناه.
   let shahiidSeasonsMerged = false;
-  let episodes = extractSeriesEpisodes(html, finalUrl, providerId);
+  // حلقات الصفحة الأولى فُحصت أثناء اختيار المرآة (انظر أعلاه) فلا
+  // تُعاد قراءتها — تُستخدم كما هي.
+  let episodes = firstPageEpisodes || extractSeriesEpisodes(html, finalUrl, providerId);
   if (providerId === "animxin") {
     // AnimXin يخدم المسلسل نفسه تحت /<slug>/ و /anime/<slug>/ وقد
     // تتأخر إحدى الصيغتين بحلقة عن الأخرى (Martial Master: صيغة
@@ -1941,9 +2015,32 @@ function catalogItemBetter(candidate, current) {
 }
 
 export function dedupeCatalogItems(items) {
+  const list = Array.isArray(items) ? items : [];
+  // أولاً: نفس الرابط بعنوانين مختلفين (عنوان حي مقابل عنوان مشتق من
+  // سلَغ مشوَّش مثل "Naruto Uef" / "One Piece Gfjgfh" / "Naruto
+  // Shippuuden Sgtfr"): تُدمج بالرابط قبل دمج العناوين حتى لا يظهر
+  // العمل نفسه صفّين. يُبقى الأفضل (بوستر، ثم الأقصر عنواناً عادةً).
+  const byUrl = new Map();
+  const urlDeduped = [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    if (item.kind === "series" && item.url) {
+      const urlKey = String(item.url).toLowerCase().replace(/\/+$/, "");
+      const prev = byUrl.get(urlKey);
+      if (prev) {
+        if (catalogItemBetter(item, prev)) {
+          byUrl.set(urlKey, item);
+          urlDeduped[urlDeduped.indexOf(prev)] = item;
+        }
+        continue;
+      }
+      byUrl.set(urlKey, item);
+    }
+    urlDeduped.push(item);
+  }
   const seen = new Map();
   const out = [];
-  for (const item of Array.isArray(items) ? items : []) {
+  for (const item of urlDeduped) {
     if (!item || typeof item !== "object") continue;
     // الحلقة تُقارن باسم مسلسلها لا بعنوانها الكامل: "One Piece
     // الحلقة 1158" و"One Piece Episode 1158" العمل نفسه.

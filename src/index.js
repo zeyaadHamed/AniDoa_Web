@@ -40,7 +40,7 @@
 
 import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT, createSubtitleDebug, filterGarbageCues, fetchDmArabicCues, computeCaptionOffset, SUB_CACHE_VERSION, normalizeCueTimings } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
-import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists, latestEpisodeSeriesTitle, cleanCatalogTitle } from "./catalog.js";
+import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, normalizeProviderSeriesUrl, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists, latestEpisodeSeriesTitle, cleanCatalogTitle } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
 import {
   stepCatalogIndex,
@@ -1347,8 +1347,14 @@ async function searchWithIndex(env, providerId, query) {
       const have = new Set(
         (live.results || []).map((item) => normalizeSeriesName(item.title) + "|" + (item.kind || ""))
       );
+      // نفس الرابط بعنوانين (حي/مشتق من سلَغ مشوَّش) يُدمج بالرابط أيضاً.
+      const haveUrls = new Set(
+        (live.results || []).map((item) => String(item.url || "").toLowerCase().replace(/\/+$/, ""))
+      );
       const extra = found.filter(
-        (item) => !have.has(normalizeSeriesName(item.title) + "|series")
+        (item) =>
+          !have.has(normalizeSeriesName(item.title) + "|series") &&
+          !haveUrls.has(String(item.url || "").toLowerCase().replace(/\/+$/, ""))
       );
       if (extra.length) {
         live = { ...live, results: [...(live.results || []), ...extra] };
@@ -1433,7 +1439,10 @@ const SERIES_PAGE_TTL_MS = 10 * 60 * 1000;
  * كاملة (3/3 في فحص المتصفح مقابل 3/3 نجاح curl).
  */
 async function fetchProviderSeriesCached(env, providerId, sourceUrl) {
-  const key = "seriespage:v1:" + (await stableSourceId("", providerId + ":" + sourceUrl));
+  // مفتاح الكاش يستخدم الرابط المطبَّع (انظر normalizeProviderSeriesUrl)
+  // حتى لا ينشئ /Anime/ و/anime/ إدخالين منفصلين لنفس الصفحة.
+  const normalizedUrl = normalizeProviderSeriesUrl(sourceUrl);
+  const key = "seriespage:v1:" + (await stableSourceId("", providerId + ":" + normalizedUrl));
   const cached = await kvGetJson(env, key);
   const fresh = cached && cached.fetchedAt && Array.isArray(cached.found && cached.found.episodes) && cached.found.episodes.length > 0 &&
     Number.isFinite(Date.now() - Date.parse(cached.fetchedAt)) && (Date.now() - Date.parse(cached.fetchedAt)) < SERIES_PAGE_TTL_MS;
