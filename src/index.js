@@ -245,6 +245,11 @@ async function syncSeriesIndexCount(env, playlistId, episodeCount) {
     const index = await listSeriesIndex(env);
     const at = index.findIndex((item) => item.playlistId === playlistId);
     if (at < 0 || index[at].episodeCount === episodeCount) return false;
+    // تحجير ضد سباق الحذف (إحياء مسلسل محذوف بكتابة قديمة من طلب
+    // بدأ قبل الحذف): لا يُكتب الفهرس إن كان سجل قائمة التشغيل قد
+    // حُذف — يُتحقق من وجود السجل طازجاً قبل الكتابة.
+    const stillThere = await kvGetJson(env, "playlist:" + playlistId);
+    if (!stillThere) return false;
     index[at] = { ...index[at], episodeCount, fetchedAt: new Date().toISOString() };
     await saveSeriesIndex(env, index);
     return true;
@@ -1365,6 +1370,11 @@ async function mergeLatestEpisodesIntoSeries(env, providerId, seriesTitle, episo
  * الحلقات في الفهرس) حتى يبقى العدد الجديد بعد تحديث الصفحة.
  */
 async function persistMergedSeriesEpisodes(env, series, episodes) {
+  // تحجير ضد سباق الحذف (إحياء مسلسل محذوف بكتابة قديمة من طلب بدأ
+  // قبل الحذف): لا تُكتب قائمة الحلقات ولا الفهرس إن كان سجل قائمة
+  // التشغيل قد حُذف — يُتحقق من وجود السجل طازجاً قبل الكتابة.
+  const stillThere = await kvGetJson(env, "playlist:" + series.playlistId);
+  if (!stillThere) return series;
   const updated = { ...series, episodes, fetchedAt: new Date().toISOString() };
   await kvPutJson(env, "playlist:" + series.playlistId, updated);
   const index = await listSeriesIndex(env);

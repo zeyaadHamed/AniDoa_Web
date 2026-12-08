@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -78,6 +78,27 @@ describe("provider catalog parsing", () => {
     assert.equal(calls.length, 2);
     assert.equal(result.results.length, 1);
     assert.equal(result.searchedMirror, "https://animexin.dev");
+  });
+
+  it("Batch 5: a search page that loads but matches nothing is empty results, not a source error (P4)", async () => {
+    const result = await searchProviderCatalog("animxin", "one piece", async () => {
+      return new Response("<html><head><title>Search — AnimXin</title></head><body><p>لا توجد نتائج</p></body></html>", {
+        status: 200,
+        headers: { "Content-Type": "text/html" },
+      });
+    });
+    assert.deepEqual(result.results, []);
+    assert.deepEqual(result.errors, []);
+    assert.equal(result.noResults, true);
+  });
+
+  it("Batch 5: a search that fails on every mirror still reports errors (P4)", async () => {
+    const result = await searchProviderCatalog("animxin", "one piece", async () => {
+      return new Response("blocked", { status: 403 });
+    });
+    assert.deepEqual(result.results, []);
+    assert.ok(result.errors.length > 0);
+    assert.equal(result.noResults, undefined);
   });
 
   it("loads an allowlisted series page and discovers episode URLs", async () => {
@@ -1205,6 +1226,12 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
     assert.equal(normalizeSeriesName("جميع حلقات انمي Shrouding the Heavens مترجمة اون لاين"), "shrouding the heavens");
   });
 
+  it("Batch 5: normalizeSeriesName strips the Shahiid wrapper (أنمي/مسلسل prefix, مترجم suffix, hamza alef)", () => {
+    assert.equal(normalizeSeriesName("أنمي One Piece ون بيس مترجم"), "one piece ون بيس");
+    assert.equal(normalizeSeriesName("مسلسل ONE PIECE ون بيس مترجم"), "one piece ون بيس");
+    assert.equal(normalizeSeriesName("One Piece"), "one piece");
+  });
+
   it("seriesSearchQuery strips the Arabic wrapper for cross-provider search", () => {
     assert.equal(seriesSearchQuery("جميع حلقات انمي One Piece مترجمة اونلاين"), "One Piece");
     assert.equal(seriesSearchQuery("Shrouding the Heavens"), "Shrouding the Heavens");
@@ -2123,5 +2150,77 @@ describe("Batch 5: Shahiid all-servers resolution + entity titles + seasons post
     const meta = await fetchSeriesMeta("shahiid", "https://shahiid-anime.net/series/dreamland/", fetchImpl);
     assert.equal(meta.thumbnail, "https://shahiid-anime.net/wp-content/uploads/2025/11/dreamland.jpg");
     assert.ok(requested.includes("https://shahiid-anime.net/seasons/dreamland/"), "must try the /seasons/ page");
+  });
+});
+
+describe("Batch 5 (P2): Shahiid season-archive merge keeps only the requested series (2026-12-08)", () => {
+  it("shahiidBaseTitle strips season markers so archive entries compare by base name", () => {
+    assert.equal(shahiidBaseTitle("أنمي One Piece ون بيس مترجم"), "one piece ون بيس");
+    assert.equal(shahiidBaseTitle("أنمي One Piece ون بيس الموسم الثاني مترجم"), "one piece ون بيس");
+    assert.equal(shahiidBaseTitle("One Piece Gyojin-tou-hen مترجم"), "one piece gyojin tou hen");
+  });
+
+  it("rankShahiidSeasonLinks puts the slug-matching season first", () => {
+    const ranked = rankShahiidSeasonLinks([
+      "https://shahiid-anime.net/seasons/one-piece-gyojin-tou-hen/",
+      "https://shahiid-anime.net/seasons/ون-بيس-one-piece-مترجم/",
+      "https://shahiid-anime.net/seasons/one-piece-heroines/",
+    ], "one-piece-ون-بيس");
+    assert.equal(ranked[0], "https://shahiid-anime.net/seasons/ون-بيس-one-piece-مترجم/");
+  });
+
+  it("fetchProviderSeries merges only the requested series from a /seasons/?serie= archive and ignores the report link", async () => {
+    const calls = [];
+    const fetchImpl = async (input) => {
+      // الروابط العربية تصل مشفّرة بالمئة — تُفكّ قبل المطابقة.
+      const url = decodeURIComponent(String(input));
+      calls.push(url);
+      if (url === "https://shahiid-anime.net/series/one-piece-ون-بيس/") {
+        // /series/<slug>/ يعيد توجيهاً إلى أرشيف المواسم — الرد يحمل
+        // رابط "تبليغ" يضم /seasons/fool-night/ في سلسلة استعلامه،
+        // وثلاثة روابط مواسم قريبة الاسم.
+        return {
+          ok: true, status: 200,
+          url: "https://shahiid-anime.net/seasons/?serie=37415",
+          text: async () => '<html><head><title>مواسم الأنمي Archive – Shahiid Anime</title></head><body>' +
+            '<a href="/seasons/one-piece-gyojin-tou-hen/">One Piece Gyojin-tou-hen</a>' +
+            '<a href="/seasons/ون-بيس-one-piece-مترجم/">أنمي One Piece ون بيس مترجم</a>' +
+            '<a href="/seasons/one-piece-heroines/">One Piece Heroines</a>' +
+            '<a href="/تبليغ/?url_rapport=https://shahiid-anime.net/seasons/fool-night/">تبليغ</a>' +
+            '</body></html>',
+        };
+      }
+      if (url.includes("/seasons/ون-بيس-one-piece-مترجم/")) {
+        return {
+          ok: true, status: 200, url,
+          text: async () => '<html><head><meta property="og:title" content="أنمي One Piece ون بيس مترجم" /></head><body>' +
+            '<a href="/episodes/one-piece-1/">One Piece الحلقة 1</a>' +
+            '<a href="/episodes/one-piece-2/">One Piece الحلقة 2</a>' +
+            '</body></html>',
+        };
+      }
+      if (url.includes("gyojin")) {
+        return {
+          ok: true, status: 200, url,
+          text: async () => '<html><head><meta property="og:title" content="One Piece Gyojin-tou-hen مترجم" /></head><body>' +
+            '<a href="/episodes/one-piece-gyojin-1/">One Piece Gyojin-tou-hen الحلقة 1</a>' +
+            '</body></html>',
+        };
+      }
+      if (url.includes("heroines")) {
+        return {
+          ok: true, status: 200, url,
+          text: async () => '<html><head><meta property="og:title" content="One Piece Heroines مترجم" /></head><body>' +
+            '<a href="/episodes/one-piece-heroines-1/">One Piece Heroines الحلقة 1</a>' +
+            '</body></html>',
+        };
+      }
+      return { ok: false, status: 404, url, text: async () => "not found" };
+    };
+    const series = await fetchProviderSeries("shahiid", "https://shahiid-anime.net/series/one-piece-ون-بيس/", fetchImpl);
+    assert.equal(series.episodeCount, 2, "only the main One Piece season merges (Gyojin/Heroines excluded)");
+    assert.match(series.title, /One Piece/);
+    assert.ok(!calls.some((u) => u.includes("تبليغ") || u.includes("fool-night")), "the report link must never be fetched as a season");
+    assert.ok(series.episodes.every((ep) => !ep.url.includes("gyojin") && !ep.url.includes("heroines")));
   });
 });

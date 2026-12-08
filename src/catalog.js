@@ -399,6 +399,7 @@ export async function searchProviderCatalog(providerId, query, fetchImpl = fetch
   if (normalizedQuery.length < 2) throw new Error("اكتب اسم مسلسل من حرفين على الأقل.");
 
   const errors = [];
+  let loadedWithoutResults = false;
   for (const origin of provider.mirrors) {
     try {
       // كل مصدر له قالب بحثه: AnimXin/Anime4Up ووردبريس (/?s=)،
@@ -437,10 +438,16 @@ export async function searchProviderCatalog(providerId, query, fetchImpl = fetch
       if (results.length) {
         return { providerId, providerName: provider.name, query: normalizedQuery, results, searchedMirror: origin };
       }
-      errors.push(origin + " no matching public links");
+      loadedWithoutResults = true;
     } catch (error) {
       errors.push(origin + " " + (error && error.name === "TimeoutError" ? "timeout" : "unreachable"));
     }
+  }
+  if (loadedWithoutResults) {
+    // صفحة البحث حُمّلت بنجاح لكن بلا نتائج مطابقة (مثلاً "one piece"
+    // على AnimXin — لا يوجد ذلك العمل أصلاً على موقع دونغهوا): نتيجة
+    // فارغة لا خطأ، حتى لا تُبلَّغ الواجهة أن المصدر معطّل.
+    return { providerId, providerName: provider.name, query: normalizedQuery, results: [], errors: [], noResults: true };
   }
   return {
     providerId,
@@ -919,7 +926,7 @@ export function parseShahiidSeasonNumber(seasonHtml, seasonUrl) {
   const titleMatch = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i) ||
     html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const title = titleMatch ? stripTags(titleMatch[1]) : "";
-  let m = title.match(/(?:الموسم|الجزء)\s+(الأول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر)\b/);
+  let m = title.match(/(?:الموسم|الجزء)\s+(الأول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر)(?![\u0600-\u06ffa-z0-9])/);
   if (m) return ARABIC_ORDINALS[m[1]];
   m = title.match(/(?:الموسم|الجزء|season|S)\s*(\d{1,2})\b/i);
   if (m) return Number.parseInt(m[1], 10);
@@ -930,6 +937,57 @@ export function parseShahiidSeasonNumber(seasonHtml, seasonUrl) {
     if (tail) return Number.parseInt(tail[1], 10);
   } catch { /* بلا سلَغ */ }
   return null;
+}
+
+/**
+ * الاسم الأساسي لصفحة موسم Shahiid: عنوانها بعد تجريد علامات الموسم
+ * ("الموسم 2"، "الجزء الثاني"، "-2") والغلاف العربي — لمقارنة مواسم
+ * أرشيف واحد والتأكد أنها للعمل نفسه لا لإدخالات قريبة الاسم
+ * (One Piece الرئيسي مقابل Gyojin/Heroines).
+ */
+export function shahiidBaseTitle(title) {
+  const stripped = String(title || "")
+    // \b لا يعمل بعد حروف عربية (حد كلمة ASCII فقط) — يُستبدل بنظرة
+    // أمامية تنفي حرفاً عربياً/لاتينياً/رقماً بعد الترتيبي.
+    .replace(/(?:الموسم|الجزء|season)\s+(الأول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر)(?![\u0600-\u06ffa-z0-9])/g, " ")
+    .replace(/(?:الموسم|الجزء|season)\s*-?\s*\d{1,2}\b/gi, " ")
+    // رقم موسم بلا شرطة يسبق لاحقة الترجمة مباشرة ("Edgerunners 2
+    // الموسم الثاني مترجمة" ← بعد تجريد العبارة يبقى "Edgerunners 2
+    // مترجمة" — الرقم رقم موسم لا جزء من الاسم).
+    .replace(/\s+\d{1,2}\s+(?=مترجم|اون)/gi, " ")
+    .replace(/-\s*\d{1,2}\s*$/g, " ")
+    .replace(/\s+\d{1,2}\s*$/g, " ");
+  return normalizeSeriesName(stripped);
+}
+
+function shahiidSlugTokens(slug) {
+  const cleaned = String(slug || "")
+    .replace(/(?:الموسم|الجزء|season)\s*-?\s*\d{1,2}\b/gi, " ")
+    .replace(/(?:الموسم|الجزء)\s+(الأول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر)(?![\u0600-\u06ffa-z0-9])/g, " ")
+    .replace(/-\d{1,2}$/, "");
+  return new Set(normalizeSeriesName(cleaned).split(" ").filter(Boolean));
+}
+
+/**
+ * ترتيب روابط مواسم Shahiid حسب تطابق سلَغها مع سلَغ المسلسل المطلوب
+ * (بعد تجريد علامات الموسم): المطابق أولاً، ثم الباقي بترتيب الصفحة.
+ */
+export function rankShahiidSeasonLinks(links, requestedSlug) {
+  if (!requestedSlug) return [...links];
+  const wanted = shahiidSlugTokens(requestedSlug);
+  const scored = links.map((url, index) => {
+    let slug = "";
+    try { slug = seriesSlugFromUrl("shahiid", url); } catch { slug = ""; }
+    const tokens = shahiidSlugTokens(slug);
+    let score = 1;
+    if (wanted.size && tokens.size === wanted.size) {
+      score = 0;
+      for (const token of wanted) { if (!tokens.has(token)) { score = 1; break; } }
+    }
+    return { url, score, index };
+  });
+  scored.sort((a, b) => (a.score - b.score) || (a.index - b.index));
+  return scored.map((item) => item.url);
 }
 
 export function compareSeasonedEpisodes(a, b) {
@@ -1026,26 +1084,44 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
     // وادمج حلقاتها. عنوان الأرشيف وصورته ليسا عنوان المسلسل، فيؤخذان
     // من أول صفحة موسم تعطي حلقات. عند وصول أرشيف مواسم تُستبدل أي
     // حلقات جانبية التقطتها الصفحة (شريط «أحدث الحلقات») بحلقات المواسم.
-    const seasonLinks = [...new Set([...html.matchAll(/href\s*=\s*"([^"]*\/seasons\/[^"/]+(?:\/)?)"/gi)].map((m) => {
-      try { return new URL(m[1], finalUrl).toString(); } catch { return ""; }
-    }))].filter((href) => {
-      if (!href) return false;
-      try {
-        const u = new URL(href);
-        return u.pathname !== "/seasons/" && !u.pathname.startsWith("/seasons/page/") && !u.pathname.startsWith("/seasons/feed") && !/\/feed\/?$/.test(u.pathname);
-      } catch { return false; }
-    }).slice(0, 3);
+    // روابط المواسم تُقبل فقط إن كان مسار الرابط نفسه /seasons/<slug>/
+    // — رابط "تبليغ" يحمل /seasons/<slug>/ داخل سلسلة استعلامه فقط
+    // (مساره /تبليغ/) وكان يُسحب خطأً كموسم فيجلب حلقات مسلسل آخر
+    // (Cyberpunk في صفحة One Piece وقت التدقيق).
+    const seasonLinks = [...new Set([...html.matchAll(/href\s*=\s*"([^"]+)"/gi)].map((m) => m[1]))]
+      .map((raw) => { try { return new URL(raw, finalUrl).toString(); } catch { return ""; } })
+      .filter((href) => {
+        if (!href) return false;
+        try {
+          const u = new URL(href);
+          const parts = u.pathname.split("/").filter(Boolean);
+          return parts.length === 2 && parts[0] === "seasons" && parts[1] !== "page" && parts[1] !== "feed";
+        } catch { return false; }
+      });
+    // ترتيب الروابط: الأقرب لسلَغ المسلسل المطلوب أولاً (أرشيف
+    // /seasons/?serie=N يجمع إدخالات قريبة الاسم: One Piece الرئيسي
+    // وGyojin وHeroines — يُدمج المطابق للاسم نفسه أولاً).
+    const requestedSlug = seriesSlugFromUrl(providerId, seriesUrl);
+    const rankedSeasonLinks = rankShahiidSeasonLinks(seasonLinks, requestedSlug).slice(0, 3);
     const isSerieArchive = hasShahiidSerieParam(finalUrl);
     // أرشيف مواسم: أي حلقات التقطتها الصفحة نفسها جانبية (شريط
     // «أحدث الحلقات») لا تنتمي لهذا المسلسل — تُلغى قبل دمج المواسم.
     if (isSerieArchive) episodes = [];
-    for (const seasonUrl of seasonLinks) {
+    let mergedShahiidBaseTitle = "";
+    for (const seasonUrl of rankedSeasonLinks) {
       try {
         const seasonResponse = await fetchImpl(seasonUrl, catalogFetchOptions());
         if (!seasonResponse.ok) continue;
         const seasonHtml = await seasonResponse.text();
         const seasonEpisodes = extractSeriesEpisodes(seasonHtml, seasonResponse.url || seasonUrl, providerId);
         if (!seasonEpisodes.length) continue;
+        // قاعدة الاسم الأساسي: أرشيف /seasons/?serie=N قد يضم إدخالات
+        // مختلفة (Gyojin/Heroines بجانب One Piece) — يُدمج فقط الموسم
+        // الذي يطابق اسم أول موسم دُمج بعد تجريد علامات الموسم.
+        const seasonTitleMatch = seasonHtml.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i);
+        const seasonBase = seasonTitleMatch && seasonTitleMatch[1] ? shahiidBaseTitle(seasonTitleMatch[1]) : "";
+        if (mergedShahiidBaseTitle && seasonBase && seasonBase !== mergedShahiidBaseTitle) continue;
+        if (!mergedShahiidBaseTitle && seasonBase) mergedShahiidBaseTitle = seasonBase;
         shahiidSeasonsMerged = true;
         // وسم حلقات هذا الموسم برقمه حتى لا تتداخل أرقام الحلقات بين
         // المواسم في القائمة المدمجة (حلقتا "الحلقة 1" لموسمين مختلفين).
@@ -1057,7 +1133,6 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
           }
         }
         if (episodes.length === 0) {
-          const seasonTitleMatch = seasonHtml.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i);
           const seasonImageMatch = seasonHtml.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i);
           if (seasonTitleMatch && seasonTitleMatch[1]) seriesTitle = cleanCatalogTitle(stripTags(seasonTitleMatch[1]));
           if (seasonImageMatch && seasonImageMatch[1]) seriesThumbnail = decodeEntities(seasonImageMatch[1]);
@@ -1643,14 +1718,17 @@ export function isBrowseSeriesLink(providerId, link) {
 export function normalizeSeriesName(title) {
   return String(title || "")
     .toLowerCase()
+    // توحيد الألف (أنمي/انمي، أحمد/احمد) حتى تتطابق العناوين عبر المصادر.
+    .replace(/[أإآ]/g, "ا")
     .replace(/[^a-z0-9\u0600-\u06ff]+/g, " ")
     .replace(/\s+/g, " ")
     .trim()
-    // غلاف عربي حول العنوان الإنجليزي في صفحات Anime4Up
-    // ("جميع حلقات انمي One Piece مترجمة اونلاين") — ليس جزءاً من
-    // الاسم، وإبقاؤه يمنع دمج العمل نفسه عبر المصادر.
-    .replace(/^(?:جميع حلقات(?: انمي)?|انمي)\s+/i, "")
-    .replace(/\s+(?:مترجمة(?: اون\s?لاين)?|اون\s?لاين)\s*$/i, "")
+    // غلاف عربي حول العنوان الإنجليزي في صفحات Anime4Up/Shahiid
+    // ("جميع حلقات انمي One Piece مترجمة اونلاين"، "مسلسل ONE PIECE
+    // ون بيس مترجم") — ليس جزءاً من الاسم، وإبقاؤه يمنع دمج العمل
+    // نفسه عبر المصادر.
+    .replace(/^(?:جميع حلقات(?: انمي)?|انمي|مسلسل)\s+/i, "")
+    .replace(/\s+(?:مترجم(?:ة)?(?: اون\s?لاين)?|اون\s?لاين)\s*$/i, "")
     .trim();
 }
 

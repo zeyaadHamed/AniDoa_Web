@@ -2577,3 +2577,96 @@ test("GET /poster rejects disallowed hosts without fetching, non-images, and a m
     globalThis.fetch = originalFetch;
   }
 });
+
+test("Batch 5: a series deleted mid-request is not resurrected by a stale merge write (P1 hardening)", async () => {
+  const playlistRecord = JSON.stringify({
+    playlistId: PLAYLIST_ID,
+    providerId: "animxin",
+    sourceType: "provider",
+    sourceUrl: "https://animexin.dev/renegade-immortal/",
+    title: "Renegade Immortal",
+    thumbnail: "",
+    episodeCount: 1,
+    episodes: [{ videoId: VIDEO_ID, title: "Renegade Immortal Episode 1", position: 0, episodeNumber: 1, sourceUrl: "https://animexin.dev/renegade-immortal-episode-1-indonesia-english-sub/" }],
+  });
+  const baseKv = makeKv({
+    ["playlist:" + PLAYLIST_ID]: playlistRecord,
+    "series:index": JSON.stringify([
+      { playlistId: PLAYLIST_ID, providerId: "animxin", title: "Renegade Immortal", episodeCount: 1 },
+    ]),
+    "catalog:latest:animxin": JSON.stringify({
+      episodes: [{ url: "https://animexin.dev/renegade-immortal-episode-2-indonesia-english-sub/", title: "Renegade Immortal Episode 2" }],
+    }),
+  });
+  // الحذف يهبط وسط الطلب: أول قراءة لسجل قائمة التشغيل تعيده،
+  // وكل قراءة لاحقة تعيد null — كما لو حُذف المسلسل أثناء العرض.
+  let playlistReads = 0;
+  const kv = {
+    async get(key) {
+      if (key === "playlist:" + PLAYLIST_ID) {
+        playlistReads++;
+        return playlistReads === 1 ? playlistRecord : null;
+      }
+      return baseKv.get(key);
+    },
+    async put(key, value) { return baseKv.put(key, value); },
+    async delete(key) { return baseKv.delete(key); },
+    store: baseKv.store,
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("gone", { status: 404 });
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/series?playlist=" + PLAYLIST_ID),
+      { ANIDOA_KV: kv }
+    );
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(html, /كل الحلقات \(2\)/, "the merge happened in memory for display");
+    // الكتابة القديمة لم تُحفظ: السجل المخزّن ما زال بحلقة واحدة،
+    // وعدّاد الفهرس ما زال عند 1 — لم يُعَد إحياء شيء.
+    const stored = JSON.parse(await baseKv.get("playlist:" + PLAYLIST_ID));
+    assert.equal(stored.episodes.length, 1);
+    const index = JSON.parse(await baseKv.get("series:index"));
+    assert.equal(index.find((item) => item.playlistId === PLAYLIST_ID).episodeCount, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Batch 5: GET /series?provider=anime4up&episodeUrl= resolves One Piece from the w1 episode link (P2)", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    // الروابط العربية تصل مشفّرة بالمئة — تُطابَق بالمضيف والمسار لا بالنص الخام.
+    if (u.includes("w1.anime4up.rest/episode/")) {
+      // إعادة توجيه 301 إلى صفحة الحلقة على animee4up.com.
+      return {
+        ok: true, status: 200,
+        url: "https://animee4up.com/episode/انمي-ون-بيس-one-piece-الحلقة-1180-مترجمة/",
+        text: async () => '<a href="https://animee4up.com/anime/one-piece-gfjgfh/">جميع حلقات One Piece</a>',
+      };
+    }
+    if (u === "https://animee4up.com/anime/one-piece-gfjgfh/") {
+      return {
+        ok: true, status: 200, url: u,
+        text: async () => '<title>جميع حلقات انمي One Piece مترجمة اونلاين</title>' +
+          '<a href="/episode/انمي-ون-بيس-one-piece-الحلقة-1-مترجمة/">One Piece الحلقة 1</a>',
+      };
+    }
+    return new Response("gone", { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/series?provider=anime4up&episodeUrl=" + encodeURIComponent("https://w1.anime4up.rest/episode/انمي-ون-بيس-one-piece-الحلقة-1180-مترجمة/")),
+      env
+    );
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(html, /One Piece/);
+    assert.match(html, /كل الحلقات \(1\)/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
