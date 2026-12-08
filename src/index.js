@@ -157,7 +157,7 @@ export function sniffImageContentType(bytes) {
   return null;
 }
 
-const POSTER_FETCH_TIMEOUT_MS = 8000;
+const POSTER_FETCH_TIMEOUT_MS = 20000;
 const POSTER_MAX_BYTES = 2 * 1024 * 1024;
 
 /**
@@ -195,24 +195,36 @@ export async function handlePoster(env, url) {
       if (cached) return withSecurityHeaders(cached);
     } catch { /* تجاهل فشل الكاش */ }
   }
+  // محاولة ثانية للمصدر عند تعثّر عابر (مهلة/429): مضيف الصور بطيء
+  // ويخنق أحياناً في ساعات الذروة، فطلب واحد فاشل كان يترك البوستر
+  // بديلاً رغم أن إعادة المحاولة تنجح (تدقيق 2026-12-08).
   let response;
-  try {
-    response = await fetch(target, {
-      method: "GET",
-      redirect: "follow",
-      signal: AbortSignal.timeout(POSTER_FETCH_TIMEOUT_MS),
-      headers: {
-        Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-        "Accept-Language": "ar,en-US;q=0.9,en;q=0.8",
-        "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        Referer: "https://anidoa.zzeko339.workers.dev/",
-      },
-    });
-  } catch {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt > 0) {
+      try { await new Promise((res) => setTimeout(res, 500)); } catch { /* لا شيء */ }
+    }
+    try {
+      const attemptResponse = await fetch(target, {
+        method: "GET",
+        redirect: "follow",
+        signal: AbortSignal.timeout(POSTER_FETCH_TIMEOUT_MS),
+        headers: {
+          Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+          "Accept-Language": "ar,en-US;q=0.9,en;q=0.8",
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+          Referer: "https://anidoa.zzeko339.workers.dev/",
+        },
+      });
+      if (attemptResponse.ok) { response = attemptResponse; break; }
+      response = attemptResponse;
+    } catch (error) {
+      response = undefined;
+    }
+  }
+  if (!response || !response.ok) {
     return withSecurityHeaders(new Response("Not found", { status: 404 }));
   }
-  if (!response.ok) return withSecurityHeaders(new Response("Not found", { status: 404 }));
   let finalHost = "";
   try { finalHost = new URL(response.url || target).hostname; } catch { finalHost = parsed.hostname; }
   if (!isPosterHost(finalHost)) return withSecurityHeaders(new Response("Not found", { status: 404 }));

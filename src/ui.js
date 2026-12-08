@@ -44,16 +44,24 @@ const POSTER_URL_CLIENT_SCRIPT =
  * سقوط البوستر: مضيفا الصور بطيئان (~ثانيتين للصورة) بلا أي إعادة
  * محاولة في الصفحة، فأي تعثّر عابر يترك أيقونة صورة مكسورة للأبد
  * (مكتبة الأنمي في متصفح الهاتف 2026-12-08)؛ وملف webp واحد من
- * Shahiid بلا Content-Type أصلاً. الدالة تعيد المحاولة مرة واحدة
- * بمهلة، ثم تستبدل الصورة بتدرّج SVG مضمّن فلا تظهر أيقونة مكسورة أبداً.
+ * Shahiid بلا Content-Type أصلاً. الدالة تعيد المحاولة 3 مرات بمهل
+ * متزايدة (1ث/3ث/8ث) ثم تستبدل الصورة بتدرّج SVG مضمّن فلا تظهر
+ * أيقونة مكسورة أبداً. وحارس (watchdog) يفحص بعد التحميل كل صور
+ * البوسترات ويرسِل أي صورة اكتمل تحميلها بعرض صفر (فشل صامت لم
+ * يُطلق onerror) إلى مسار إعادة المحاولة نفسه — فشل العرض في
+ * متصفح حقيقي رغم نجاح الوكيل عبر curl كان يترك البدائل بلا
+ * أي محاولة إضافية (تدقيق 2026-12-08).
  */
 const POSTER_ERROR_SCRIPT =
   "<script id=\"anidoa-poster-fallback\">\n" +
   "function anidoaPosterError(img){try{\n" +
-  "if(!img.dataset.retried){img.dataset.retried=\"1\";var s=img.src;setTimeout(function(){img.src=s+(s.indexOf(\"?\")>=0?\"&\":\"?\")+\"anidoa-retry=1\";},800);return;}\n" +
+  "var n=parseInt(img.dataset.retries||\"0\",10)||0;\n" +
+  "if(n<3){img.dataset.retries=String(n+1);var s=img.src.replace(/[?&]anidoa-retry=\\d+/g,\"\");setTimeout(function(){if(img.isConnected){img.src=s+(s.indexOf(\"?\")>=0?\"&\":\"?\")+\"anidoa-retry=\"+(n+1);}},[1000,3000,8000][n]);return;}\n" +
   "var svg=\"<svg xmlns='http://www.w3.org/2000/svg' width='400' height='560'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#1C1539'/><stop offset='1' stop-color='#120E28'/></linearGradient></defs><rect width='400' height='560' fill='url(#g)'/><text x='200' y='290' font-size='72' text-anchor='middle'>🎬</text></svg>\";\n" +
   "img.onerror=null;img.src=\"data:image/svg+xml;utf8,\"+encodeURIComponent(svg);\n" +
   "}catch(e){}}\n" +
+  "function anidoaPosterWatchdog(){try{var imgs=document.querySelectorAll('img.thumb,img.poster,img.series-poster,img.catalog-poster');for(var i=0;i<imgs.length;i++){var im=imgs[i];if(im.complete&&im.naturalWidth===0&&im.src.indexOf('data:image/svg')!==0){anidoaPosterError(im);}}}catch(e){}}\n" +
+  "document.addEventListener('DOMContentLoaded',function(){setTimeout(anidoaPosterWatchdog,2500);setTimeout(anidoaPosterWatchdog,8000);});\n" +
   "</script>\n";
 
 export function escapeHtml(value) {
@@ -99,6 +107,9 @@ input,textarea,select{font-family:inherit}
 .container{max-width:1180px;margin:0 auto;padding:0 16px 56px}
 header.site{position:sticky;top:0;z-index:50;background:rgba(10,8,23,.86);backdrop-filter:blur(14px);border-bottom:1px solid rgba(139,92,246,.28)}
 .header-inner{max-width:1180px;margin:0 auto;padding:12px 16px;display:flex;align-items:center;gap:12px}
+.header-inner>*{min-width:0}
+.brand{flex-shrink:1;min-width:0}
+.brand .logo-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .brand{display:flex;align-items:center;gap:10px;font-weight:900;font-size:22px;letter-spacing:.2px}
 .brand small{display:block;font-size:12px;color:var(--muted);font-weight:600;line-height:1.2}
 .brand .logo-text{line-height:1.1}
@@ -123,6 +134,8 @@ h2{font-size:21px;margin:24px 0 12px;font-weight:800}
 .btn.small{padding:8px 12px;font-size:13px;border-radius:10px}
 .btn:disabled{opacity:.6;cursor:not-allowed}
 .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+.grid>*,.ep-grid>*,.rel-grid>*{min-width:0}
+.card{min-width:0}
 @media(min-width:700px){.grid{grid-template-columns:repeat(3,1fr)}}
 @media(min-width:1020px){.grid{grid-template-columns:repeat(4,1fr)}}
 .card{background:linear-gradient(160deg,#1C1539,#120E28);border:1px solid rgba(139,92,246,.26);border-radius:var(--radius);overflow:hidden;transition:transform .18s,border-color .18s,box-shadow .18s;position:relative}
@@ -136,7 +149,7 @@ h2{font-size:21px;margin:24px 0 12px;font-weight:800}
 .badge{display:inline-block;background:rgba(245,158,11,.14);color:var(--secondary-soft);border:1px solid rgba(245,158,11,.45);padding:2px 8px;border-radius:999px;font-size:12px;font-weight:800}
 .badge.green{background:rgba(16,185,129,.14);color:var(--success-soft);border-color:rgba(16,185,129,.45)}
 .card-actions{display:flex;gap:8px;margin-top:12px}
-.card-actions .btn{flex:1}
+.card-actions .btn{flex:1;min-width:0}
 .empty{background:rgba(23,18,46,.7);border:1px dashed rgba(139,92,246,.4);border-radius:var(--radius);padding:36px 20px;text-align:center;color:var(--muted)}
 .empty b{color:var(--text);font-size:18px;display:block;margin-bottom:6px}
 .panel{background:linear-gradient(145deg,rgba(30,24,56,.98),rgba(18,14,40,.98));border:1px solid rgba(139,92,246,.26);border-radius:var(--radius);padding:18px;margin-top:18px;box-shadow:0 15px 35px rgba(0,0,0,.18)}
@@ -216,7 +229,7 @@ header.site{background:rgba(10,8,23,.88);border-bottom-color:rgba(139,92,246,.30
 .searchbar input{background:rgba(23,18,46,.9);border-color:rgba(139,92,246,.30)}
 .searchbar input:focus,.field input:focus,.field textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(139,92,246,.18)}
 .catalog-actions{display:flex;gap:6px;flex-wrap:wrap}.catalog-actions .btn{flex:1}
-.catalog-results{display:grid;gap:8px;margin-top:12px}.catalog-result{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid var(--border);border-radius:14px;background:#14102E}.catalog-result:hover{border-color:var(--primary)}.catalog-result b{display:block}.catalog-result small{display:block;color:var(--muted);font-size:12px}.catalog-result>span:last-child{white-space:nowrap;color:var(--secondary-soft);font-size:13px;font-weight:700}.catalog-poster{width:48px;height:72px;object-fit:cover;border-radius:8px;flex-shrink:0;background:#14102E}.catalog-poster-fallback{display:flex;align-items:center;justify-content:center;font-size:22px}.catalog-result .catalog-title{flex:1;min-width:0}#catalogProvider{max-width:180px;background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:12px;padding:10px}
+.catalog-results{display:grid;gap:8px;margin-top:12px}.catalog-result{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:12px 14px;border:1px solid var(--border);border-radius:14px;background:#14102E}.catalog-result:hover{border-color:var(--primary)}.catalog-result b{display:block}.catalog-result small{display:block;color:var(--muted);font-size:12px}.catalog-result>span:last-child{white-space:nowrap;color:var(--secondary-soft);font-size:13px;font-weight:700}.catalog-poster{width:48px;height:72px;object-fit:cover;border-radius:8px;flex-shrink:0;background:#14102E}.catalog-poster-fallback{display:flex;align-items:center;justify-content:center;font-size:22px}.catalog-result .catalog-title{flex:1;min-width:0}#catalogProvider{max-width:180px;background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:12px;padding:10px}
 .panel{border-color:rgba(139,92,246,.28);background:linear-gradient(145deg,rgba(30,24,56,.98),rgba(18,14,40,.98));box-shadow:0 15px 35px rgba(0,0,0,.18)}
 .panel h2{font-size:21px}
 .card{border-color:rgba(139,92,246,.26);background:linear-gradient(155deg,#1C1539,#120E28)}
@@ -233,8 +246,8 @@ header.site{background:rgba(10,8,23,.88);border-bottom-color:rgba(139,92,246,.30
 .controls{border-color:rgba(139,92,246,.26)}
 .chip.active{box-shadow:0 0 18px rgba(139,92,246,.35)}
 footer{border-color:rgba(139,92,246,.25)}
-@media(max-width:720px){.home-hero{grid-template-columns:1fr;padding:28px 22px;min-height:0}.hero-seal{width:130px;height:130px;margin-top:12px}.hero-seal span{font-size:60px}.hero-seal small{font-size:7px}.hero-title{font-size:36px}.hero-metrics{justify-content:center;gap:22px}.hero-copy{text-align:center}.hero-kicker{justify-content:center}.hero-subtitle{margin-inline:auto}.hero-cta{justify-content:center}.nav{gap:5px}.nav a{padding:7px 10px;font-size:12px}.brand{font-size:19px}.brand small{display:none}.header-inner{flex-wrap:wrap}.nav{flex:1 1 100%;margin-inline-start:0}}
-@media(max-width:420px){.home-hero{padding:24px 16px}.hero-title{font-size:31px}.hero-metrics{gap:16px}}
+@media(max-width:720px){.home-hero{grid-template-columns:1fr;padding:28px 22px;min-height:0}.hero-seal{width:130px;height:130px;margin-top:12px}.hero-seal span{font-size:60px}.hero-seal small{font-size:7px}.hero-title{font-size:36px}.hero-metrics{justify-content:center;gap:22px}.hero-copy{text-align:center}.hero-kicker{justify-content:center}.hero-subtitle{margin-inline:auto}.hero-cta{justify-content:center}.nav{gap:5px}.nav a{padding:7px 10px;font-size:12px}.brand{font-size:19px}.brand small{display:none}.header-inner{flex-wrap:wrap}.nav{flex:1 1 100%;margin-inline-start:0;flex-wrap:wrap;overflow-x:visible}}
+@media(max-width:420px){.home-hero{padding:24px 16px}.hero-title{font-size:31px}.hero-metrics{gap:16px}.nav a{padding:6px 9px;font-size:11px}.nav{gap:4px}}
 .series-hero{display:grid;grid-template-columns:132px minmax(0,1fr);gap:18px;align-items:start;margin-top:18px;padding:18px;border:1px solid rgba(139,92,246,.28);border-radius:24px;background:linear-gradient(120deg,rgba(30,24,56,.9),rgba(16,12,38,.9));box-shadow:0 18px 45px rgba(0,0,0,.22)}
 .series-poster{width:132px;aspect-ratio:2/3;object-fit:cover;border-radius:16px;border:1px solid rgba(167,139,250,.45);background:#14102E;box-shadow:0 14px 34px rgba(0,0,0,.35)}
 .series-poster-fallback{width:132px;aspect-ratio:2/3;border-radius:16px;border:1px solid var(--border);background:#14102E;display:flex;align-items:center;justify-content:center;font-size:34px}
@@ -373,9 +386,9 @@ function swiperSectionHtml(trackId, title, note) {
 export function renderHome(seriesList) {
   const list = Array.isArray(seriesList) ? seriesList : [];
   const cardsHtml = list
-    .map((s) => {
+    .map((s, idx) => {
       const thumb = s.thumbnail
-        ? '<img class="thumb" src="' + escapeHtml(posterProxyUrl(s.thumbnail)) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="anidoaPosterError(this)">'
+        ? '<img class="thumb" src="' + escapeHtml(posterProxyUrl(s.thumbnail)) + '" alt="" loading="' + (idx < 4 ? "eager" : "lazy") + '" referrerpolicy="no-referrer" onerror="anidoaPosterError(this)">'
         : '<div class="thumb" style="aspect-ratio:16/9;background:#1B2438;display:flex;align-items:center;justify-content:center;font-size:32px">🎬</div>';
       return (
         '<article class="card" data-title="' + escapeHtml(decodeEntities(s.title || "").toLowerCase()) + '" data-playlist="' + escapeHtml(s.playlistId) + '">' +
@@ -426,8 +439,8 @@ export function renderHome(seriesList) {
     POSTER_URL_CLIENT_SCRIPT +
     "function normTitle(s){var t=String(s||'').toLowerCase().replace(/[أإآ]/g,'ا').replace(/[^a-z0-9\\u0600-\\u06ff]+/g,' ').replace(/\\s+/g,' ').trim();t=t.replace(/^(?:جميع حلقات(?: انمي)?|انمي|مسلسل)\\s+/,'').replace(/\\s+(?:مترجم(?:ة)?(?: اون\\s?لاين)?|اون\\s?لاين)\\s*$/,'').trim();return t;}\n" +
     "function alreadyAdded(item){\n  if(!item)return null;\n  var url=item.url||'';\n  for(var i=0;i<SERIES_INDEX.length;i++){\n    var e=SERIES_INDEX[i];\n    if(e.sourceUrl && url && e.sourceUrl===url)return e;\n    if(e.title && item.title && normTitle(e.title)===normTitle(item.title))return e;\n  }\n  return null;\n}\n" +
-    "function swiperCardHtml(card){\n" +
-    "  var thumb=card.thumbnail?'<img class=\"poster\" src=\"'+catalogEscape(posterUrl(card.thumbnail))+'\" alt=\"\" loading=\"lazy\" referrerpolicy=\"no-referrer\" onerror=\"anidoaPosterError(this)\">':'<div class=\"poster-fallback\">🎬</div>';\n" +
+    "function swiperCardHtml(card,idx){\n" +
+    "  var thumb=card.thumbnail?'<img class=\"poster\" src=\"'+catalogEscape(posterUrl(card.thumbnail))+'\" alt=\"\" loading=\"'+(idx<6?'eager':'lazy')+'\" referrerpolicy=\"no-referrer\" onerror=\"anidoaPosterError(this)\">':'<div class=\"poster-fallback\">🎬</div>';\n" +
     "  var badges='';\n" +
     "  if(card.rank)badges+='<span class=\"rank-badge\">#'+card.rank+'</span>';\n" +
     "  var meta=[];\n" +
@@ -441,7 +454,7 @@ export function renderHome(seriesList) {
     "  var track=document.getElementById(trackId);\n" +
     "  if(!track)return;\n" +
     "  if(!cards||!cards.length){track.innerHTML='<div class=\"swiper-empty\">'+catalogEscape(emptyText)+'</div>';return;}\n" +
-    "  track.innerHTML=cards.map(swiperCardHtml).join('');\n" +
+    "  track.innerHTML=cards.map(function(c,i){return swiperCardHtml(c,i);}).join('');\n" +
     "}\n" +
     "function swiperNav(trackId,dir){\n" +
     "  var track=document.getElementById(trackId);\n" +
@@ -456,7 +469,7 @@ export function renderHome(seriesList) {
     "  cards[target].scrollIntoView({behavior:'smooth',inline:'start',block:'nearest'});\n" +
     "}\n" +
     "document.querySelectorAll('.swiper-arrow').forEach(function(btn){btn.addEventListener('click',function(){swiperNav(btn.getAttribute('data-swiper'),parseInt(btn.getAttribute('data-dir'),10)||1);});});\n" +
-    "fetch(\"/api/catalog/latest\").then(function (r) { return r.json(); }).then(function (data) {\n  var syncEl = document.getElementById('syncStatus');\n  if (syncEl) {\n    if (data.sync && data.sync.ranAt) {\n      var syncDate = new Date(data.sync.ranAt);\n      var failed = (data.sync.catalog || []).filter(function (c) { return c.error; }).length;\n      syncEl.textContent = 'آخر تحديث: ' + syncDate.toLocaleString('ar-EG') + (failed ? ' — بعض المصادر غير متاحة حالياً' : ' — كل المصادر بخير');\n    } else { syncEl.textContent = 'لم يحدث تحديث مجدول بعد — جرّب زر «تحديث الآن».'; }\n  }\n  var anime = [];\n  var donghua = [];\n  (data.providers || []).forEach(function (provider) {\n    (provider.episodes || []).forEach(function (episode) {\n      var card = { title: episode.title, thumbnail: episode.thumbnail || '', href: '/series?provider=' + encodeURIComponent(provider.providerId) + '&episodeUrl=' + encodeURIComponent(episode.url), episodeLabel: (typeof episode.episodeNumber === 'number' ? 'الحلقة ' + episode.episodeNumber : ''), source: provider.providerName };\n      if (provider.providerId === 'animxin') donghua.push(card); else anime.push(card);\n    });\n  });\n  renderSwiper('swiperAnime', anime.slice(0, 30), 'لا توجد حلقات أنمي بعد — جرّب زر «تحديث الآن».');\n  renderSwiper('swiperDonghua', donghua.slice(0, 30), 'لا توجد حلقات دونغهوا بعد — جرّب زر «تحديث الآن».');\n  if (!anime.length && !donghua.length) {\n    var autoTried = null;\n    try { autoTried = sessionStorage.getItem('anidoa_auto_refresh'); } catch (e) {}\n    if (!autoTried && !(data.sync && data.sync.ranAt)) {\n      try { sessionStorage.setItem('anidoa_auto_refresh', '1'); } catch (e) {}\n      fetch('/api/catalog/refresh-latest', { method: 'POST' }).then(function () { window.location.reload(); }).catch(function () {});\n      return;\n    }\n  }\n}).catch(function () {\n  renderSwiper('swiperAnime', [], 'تعذّر تحميل أحدث الحلقات — جرّب زر «تحديث الآن».');\n  renderSwiper('swiperDonghua', [], 'تعذّر تحميل أحدث الحلقات — جرّب زر «تحديث الآن».');\n});\n" +
+    "function fetchLatest(attempt){fetch(\"/api/catalog/latest\").then(function (r) { if(!r.ok)throw new Error('latest '+r.status); return r.json(); }).then(function (data) {\n  var syncEl = document.getElementById('syncStatus');\n  if (syncEl) {\n    if (data.sync && data.sync.ranAt) {\n      var syncDate = new Date(data.sync.ranAt);\n      var failed = (data.sync.catalog || []).filter(function (c) { return c.error; }).length;\n      syncEl.textContent = 'آخر تحديث: ' + syncDate.toLocaleString('ar-EG') + (failed ? ' — بعض المصادر غير متاحة حالياً' : ' — كل المصادر بخير');\n    } else { syncEl.textContent = 'لم يحدث تحديث مجدول بعد — جرّب زر «تحديث الآن».'; }\n  }\n  var anime = [];\n  var donghua = [];\n  (data.providers || []).forEach(function (provider) {\n    (provider.episodes || []).forEach(function (episode) {\n      var card = { title: episode.title, thumbnail: episode.thumbnail || '', href: '/series?provider=' + encodeURIComponent(provider.providerId) + '&episodeUrl=' + encodeURIComponent(episode.url), episodeLabel: (typeof episode.episodeNumber === 'number' ? 'الحلقة ' + episode.episodeNumber : ''), source: provider.providerName };\n      if (provider.providerId === 'animxin') donghua.push(card); else anime.push(card);\n    });\n  });\n  renderSwiper('swiperAnime', anime.slice(0, 30), 'لا توجد حلقات أنمي بعد — جرّب زر «تحديث الآن».');\n  renderSwiper('swiperDonghua', donghua.slice(0, 30), 'لا توجد حلقات دونغهوا بعد — جرّب زر «تحديث الآن».');\n  if (!anime.length && !donghua.length) {\n    var autoTried = null;\n    try { autoTried = sessionStorage.getItem('anidoa_auto_refresh'); } catch (e) {}\n    if (!autoTried && !(data.sync && data.sync.ranAt)) {\n      try { sessionStorage.setItem('anidoa_auto_refresh', '1'); } catch (e) {}\n      fetch('/api/catalog/refresh-latest', { method: 'POST' }).then(function () { window.location.reload(); }).catch(function () {});\n      return;\n    }\n  }\n}).catch(function () {\n  if(attempt<1){setTimeout(function(){fetchLatest(attempt+1);},1000);return;}\n  renderSwiper('swiperAnime', [], 'تعذّر تحميل أحدث الحلقات — جرّب زر «تحديث الآن».');\n  renderSwiper('swiperDonghua', [], 'تعذّر تحميل أحدث الحلقات — جرّب زر «تحديث الآن».');\n});}\nfetchLatest(0);\n" +
     "fetch('/api/catalog/popular?provider=animxin').then(function (r) { return r.json(); }).then(function (data) {\n  var entries = (data && data.entries) || [];\n  var popular = entries.map(function (e, i) {\n    return { title: e.title, thumbnail: e.thumbnail || '', href: '/series?provider=animxin&url=' + encodeURIComponent(e.url), rank: e.rank || i + 1, source: 'AnimXin' };\n  });\n  renderSwiper('swiperPopular', popular, 'قائمة الرواج غير متاحة حالياً.');\n  var topRated = entries.filter(function (e) { return typeof e.rating === 'number'; }).sort(function (a, b) { return b.rating - a.rating; }).map(function (e) {\n    return { title: e.title, thumbnail: e.thumbnail || '', href: '/series?provider=animxin&url=' + encodeURIComponent(e.url), rating: e.rating, source: 'AnimXin' };\n  });\n  renderSwiper('swiperTopRated', topRated, 'لا توجد تقييمات متاحة حالياً.');\n}).catch(function () {\n  renderSwiper('swiperPopular', [], 'قائمة الرواج غير متاحة حالياً.');\n  renderSwiper('swiperTopRated', [], 'لا توجد تقييمات متاحة حالياً.');\n});\n" +
     "async function runCatalogSearch() {\n  var selectedProvider = document.getElementById(\"catalogProvider\").value;\n  var query = document.getElementById(\"catalogQuery\").value.trim();\n  var btn = document.getElementById(\"catalogBtn\");\n  var alert = document.getElementById(\"catalogAlert\");\n  var results = document.getElementById(\"catalogResults\");\n  btn.disabled = true;\n  btn.textContent = \"جارٍ البحث...\";\n  alert.className = \"alert show info\";\n  alert.textContent = \"جارٍ البحث في المصادر المختارة...\";\n  results.innerHTML = \"\";\n  try {\n    // مكالمة واحدة provider=all يدمجها الخادم: أربع مكالمات منفصلة\n    // كانت تفشل مستقلة (مكالمة Anime4Up البطيئة تُسقط نتائجها)\n    // فيعرض المتصفح نتائج ناقصة بلا Anime4Up رغم أن الـ API\n    // نفسه يرجعها.\n    var providerNames = { anime4up: \"Anime4Up\", witanime: \"WIT\", animxin: \"AnimXin / AnimeXin\", shahiid: \"Shahiid Anime\" };\n    var searchProvider = selectedProvider === \"all\" ? \"all\" : selectedProvider;\n    var data = null;\n    var searchError = null;\n    for (var attempt = 0; attempt < 2; attempt++) {\n      try {\n        var response = await fetch(\"/api/catalog/search?provider=\" + encodeURIComponent(searchProvider) + \"&q=\" + encodeURIComponent(query));\n        data = await response.json();\n        if (!response.ok) throw new Error(data.error || \"تعذر البحث\");\n        break;\n      } catch (error) {\n        searchError = error.message || \"فشل البحث\";\n        if (attempt === 0) { await new Promise(function (res) { setTimeout(res, 800); }); continue; }\n      }\n    }\n    if (!data || !Array.isArray(data.results)) { throw new Error(searchError || \"فشل البحث.\"); }\n    var found = data.results.map(function (item) { return { item: item, providerName: providerNames[item.providerId] || data.providerName || item.providerId, searchedMirror: data.searchedMirror }; });\n    var failed = 0;\n    // إزالة تكرار النتيجة نفسها من مصادر/مرايا متعددة: نفس العنوان\n    // المطبَّع ونفس النوع يُعرض مرة واحدة — يُفضَّل الإدخال الذي يحمل بوستراً.\n    var dedupedFound = [];\n    var seenFound = {};\n    found.forEach(function (entry) {\n      var key = normTitle(entry.item.title) + \"|\" + (entry.item.kind || \"\") + \"|\" + (entry.item.url || \"\");\n      var prev = seenFound[key];\n      if (!prev) { seenFound[key] = entry; dedupedFound.push(entry); return; }\n      if (!prev.item.thumbnail && entry.item.thumbnail) {\n        var at = dedupedFound.indexOf(prev);\n        if (at >= 0) dedupedFound[at] = entry;\n        seenFound[key] = entry;\n      }\n    });\n    found = dedupedFound;\n    if (!found.length) {\n      alert.className = \"alert show info\";\n      alert.textContent = \"لم تظهر نتائج في المصادر المتاحة.\" + (failed ? \" بعض المصادر غير متاحة حالياً.\" : \"\");\n      return;\n    }\n    alert.className = \"alert show success\";\n    var sourceCount = {}; found.forEach(function (e) { sourceCount[e.item.providerId] = 1; });\n    alert.textContent = \"تم العثور على \" + found.length + \" نتيجة من \" + Object.keys(sourceCount).length + \" مصدر.\" + (failed ? \" تعذّر البحث في بعض المصادر.\" : \"\");\n    results.innerHTML = found.map(function (entry) {\n      var item = entry.item;\n      var added = item.kind === \"series\" ? alreadyAdded(item) : null;\n      var action = item.kind === \"series\"\n        ? (added\n          ? '<span class=\"catalog-actions\"><a class=\"btn small ghost\" href=\"/series?provider=' + encodeURIComponent(item.providerId) + '&url=' + encodeURIComponent(item.url) + '\">عرض المسلسل</a><a class=\"btn small\" href=\"/series?playlist=' + encodeURIComponent(added.playlistId) + '\">في المكتبة ✓</a></span>'\n          : '<span class=\"catalog-actions\"><a class=\"btn small ghost\" href=\"/series?provider=' + encodeURIComponent(item.providerId) + '&url=' + encodeURIComponent(item.url) + '\">عرض المسلسل</a><button class=\"btn small catalog-import-series\" type=\"button\" data-provider=\"' + catalogEscape(item.providerId) + '\" data-url=\"' + catalogEscape(item.url) + '\">إضافة للمكتبة</button></span>')\n        : '<span class=\"subtitle\">حلقة من المصدر — أضف صفحة المسلسل للمكتبة لمشاهدتها داخل AniDoa</span>';\n      var poster = item.thumbnail ? '<img class=\"catalog-poster\" src=\"' + catalogEscape(posterUrl(item.thumbnail)) + '\" alt=\"\" loading=\"lazy\" referrerpolicy=\"no-referrer\" onerror=\"anidoaPosterError(this)\">' : '<div class=\"catalog-poster catalog-poster-fallback\">🎬</div>';\n      var seasonChips = (item.seasons && item.seasons.length > 1) ? '<span class=\"season-picker\">' + item.seasons.map(function (s) { var label = (typeof s.season === 'number') ? ((s.kind === 'part' ? 'الجزء ' : 'الموسم ') + s.season) : 'الصفحة الأساسية'; return '<a class=\"chip\" href=\"/series?provider=' + encodeURIComponent(s.providerId || item.providerId) + '&url=' + encodeURIComponent(s.url || '') + '\">' + catalogEscape(label) + '</a>'; }).join(' ') + '</span>' : '';\n      return '<div class=\"catalog-result\">' + poster + '<span class=\"catalog-title\"><b>' + catalogEscape(item.title) + '</b><small>' +\n        (item.kind === \"episode\" ? \"حلقة\" : \"صفحة مسلسل\") + \" · \" + catalogEscape(entry.providerName) +\n        '</small>' + seasonChips + '</span>' + action + '</div>';\n    }).join(\"\");\n  } catch (err) {\n    alert.className = \"alert show error\";\n    alert.textContent = err.message || \"فشل البحث.\";\n  } finally {\n    btn.disabled = false;\n    btn.textContent = \"بحث\";\n  }\n}\ndocument.getElementById(\"catalogSearch\").addEventListener(\"submit\", function (e) { e.preventDefault(); runCatalogSearch(); });\ndocument.getElementById(\"catalogResults\").addEventListener(\"click\", async function (e) {\n  var importButton = e.target.closest(\".catalog-import-series\");\n  if (importButton) {\n    importButton.disabled = true;\n    importButton.textContent = \"جارٍ الاستيراد...\";\n    try {\n      var imported = await fetch(\"/api/catalog/import\", {\n        method: \"POST\",\n        headers: { \"Content-Type\": \"application/json\" },\n        body: JSON.stringify({ providerId: importButton.dataset.provider, url: importButton.dataset.url })\n      });\n      var importData = await imported.json();\n      if (!imported.ok) throw new Error(importData.error || \"تعذر استيراد المسلسل.\");\n      if (importData.series) SERIES_INDEX.push(importData.series);\n      importButton.disabled = true;\n      importButton.textContent = \"في المكتبة ✓\";\n      importButton.classList.remove(\"catalog-import-series\");\n      document.getElementById(\"catalogAlert\").className = \"alert show success\";\n      document.getElementById(\"catalogAlert\").textContent = \"تمت إضافة \" + importData.series.title + \" إلى المكتبة.\";\n      setTimeout(function () { window.location.reload(); }, 900);\n    } catch (error) {\n      document.getElementById(\"catalogAlert\").className = \"alert show error\";\n      document.getElementById(\"catalogAlert\").textContent = error.message || \"فشل الاستيراد.\";\n      importButton.disabled = false;\n      importButton.textContent = \"إضافة للمكتبة\";\n    }\n    return;\n  }\n});\n" +
     "document.getElementById('refreshLatestBtn').addEventListener('click', async function () {\n  var btn = this; btn.disabled = true; btn.textContent = 'جارٍ التحديث...';\n  var syncEl = document.getElementById('syncStatus');\n  try {\n    var res = await fetch('/api/catalog/refresh-latest', { method: 'POST' });\n    var data = await res.json();\n    if (!res.ok) throw new Error((data && data.error) || 'فشل التحديث.');\n    window.location.reload();\n  } catch (err) {\n    if (syncEl) syncEl.textContent = 'فشل التحديث — جرّب لاحقاً.';\n    btn.disabled = false; btn.textContent = 'تحديث الآن';\n  }\n});\n" +
@@ -474,10 +487,13 @@ export function renderHome(seriesList) {
     // تأكيد داخل الصفحة بنقرتين بدل window.confirm: نوافذ التأكيد
     // الأصلية تُكتم صامتة في بعض متصفحات أندرويد فيفشل الحذف بلا أي
     // رد فعل (تدقيق 2026-12-08: 3 محاولات ولا شيء يحدث) — النقرة
-    // الأولى تحوّل الزر إلى "تأكيد الحذف؟" 5 ثوانٍ، والثانية تحذف.
+    // الأولى تحوّل الزر إلى "تأكيد الحذف؟" 30 ثانية، والثانية تحذف.
+    // النافذة 5 ثوانٍ كانت قصيرة مع النقرات البطيئة فكان التأكيد
+    // يرتد قبل النقرة الثانية؛ والنقر في أي مكان آخر يلغي التأكيد.
     "  if (btn.getAttribute('data-confirming') !== '1') {\n" +
     "    btn.setAttribute('data-confirming', '1'); btn.textContent = 'تأكيد الحذف؟';\n" +
-    "    setTimeout(function () { if (btn.isConnected) { btn.removeAttribute('data-confirming'); btn.textContent = 'حذف'; } }, 5000);\n" +
+    "    setTimeout(function () { if (btn.isConnected) { btn.removeAttribute('data-confirming'); btn.textContent = 'حذف'; } }, 30000);\n" +
+    "    setTimeout(function(){var clear=function(ev){if(!btn.contains(ev.target)){btn.removeAttribute('data-confirming');btn.textContent='حذف';document.removeEventListener('click',clear,true);}};document.addEventListener('click',clear,true);},0);\n" +
     "    return;\n" +
     "  }\n" +
     "  btn.disabled = true; btn.textContent = 'جارٍ الحذف...';\n" +
@@ -497,7 +513,7 @@ export function renderHome(seriesList) {
 
 function seriesHeroHtml(series, episode, episodes, currentIndex) {
   const thumb = series.thumbnail
-    ? '<img class="series-poster" src="' + escapeHtml(posterProxyUrl(series.thumbnail)) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="anidoaPosterError(this)">'
+    ? '<img class="series-poster" src="' + escapeHtml(posterProxyUrl(series.thumbnail)) + '" alt="" loading="eager" referrerpolicy="no-referrer" onerror="anidoaPosterError(this)">'
     : '<div class="series-poster-fallback">🎬</div>';
   const sourceLabel =
     series.sourceType === "provider"
@@ -748,9 +764,9 @@ export function renderLibraryPage(kind, browseResults, opts) {
     }
   }
   const cardsHtml = cards
-    .map((item) => {
+    .map((item, idx) => {
       const thumb = item.thumbnail
-        ? '<img class="thumb" src="' + escapeHtml(posterProxyUrl(item.thumbnail)) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="anidoaPosterError(this)">'
+        ? '<img class="thumb" src="' + escapeHtml(posterProxyUrl(item.thumbnail)) + '" alt="" loading="' + (idx < 8 ? "eager" : "lazy") + '" referrerpolicy="no-referrer" onerror="anidoaPosterError(this)">'
         : '<div class="thumb" style="aspect-ratio:16/9;background:#1B2438;display:flex;align-items:center;justify-content:center;font-size:32px">🎬</div>';
       const seriesUrl = "/series?provider=" + encodeURIComponent(item.providerId) + "&url=" + encodeURIComponent(item.url);
       // مواسم العمل نفسه (من دمج التصفح): بطاقة واحدة مع منتقي مواسم.
@@ -850,7 +866,7 @@ export function renderSeriesPage(series, episodes, options) {
   const playlistId = series.playlistId;
   const eps = Array.isArray(episodes) ? episodes : [];
   const thumb = series.thumbnail
-    ? '<img class="series-poster" src="' + escapeHtml(posterProxyUrl(series.thumbnail)) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="anidoaPosterError(this)">'
+    ? '<img class="series-poster" src="' + escapeHtml(posterProxyUrl(series.thumbnail)) + '" alt="" loading="eager" referrerpolicy="no-referrer" onerror="anidoaPosterError(this)">'
     : '<div class="series-poster-fallback">🎬</div>';
   const sourceLabel =
     series.sourceType === "provider"
@@ -939,7 +955,7 @@ export function renderSeriesPage(series, episodes, options) {
     "var addBtn = document.getElementById('addToLibraryBtn');\n" +
     "if (addBtn) { addBtn.addEventListener('click', function () { addBtn.disabled = true; addBtn.textContent = 'جارٍ الإضافة...'; importSeries().then(function (res) { if (!res.ok) throw new Error(res.data.error || 'تعذّر الاستيراد.'); showSeriesAlert('تمت إضافة ' + (res.data.series && res.data.series.title ? res.data.series.title : '') + ' إلى المكتبة.', 'success'); setTimeout(function () { window.location.reload(); }, 900); }).catch(function (err) { showSeriesAlert(err.message || 'فشل الاستيراد.', 'error'); addBtn.disabled = false; addBtn.textContent = 'إضافة إلى المكتبة'; }); }); }\n" +
     "var removeBtn = document.getElementById('removeFromLibraryBtn');\n" +
-    "if (removeBtn) { removeBtn.addEventListener('click', function () { if (removeBtn.getAttribute('data-confirming') !== '1') { removeBtn.setAttribute('data-confirming', '1'); removeBtn.textContent = 'تأكيد الحذف؟'; setTimeout(function () { if (removeBtn.isConnected) { removeBtn.removeAttribute('data-confirming'); removeBtn.textContent = 'حذف من المكتبة'; } }, 5000); return; } removeBtn.disabled = true; removeBtn.textContent = 'جارٍ الحذف...'; fetch('/api/series?playlistId=' + encodeURIComponent(PLAYLIST_ID), { method: 'DELETE' }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); }).then(function (res) { if (!res.ok) throw new Error(res.data.error || 'تعذّر الحذف.'); window.location.href = '/'; }).catch(function (err) { showSeriesAlert(err.message || 'فشل الحذف.', 'error'); removeBtn.disabled = false; removeBtn.removeAttribute('data-confirming'); removeBtn.textContent = 'حذف من المكتبة'; }); }); }\n" +
+    "if (removeBtn) { removeBtn.addEventListener('click', function () { if (removeBtn.getAttribute('data-confirming') !== '1') { removeBtn.setAttribute('data-confirming', '1'); removeBtn.textContent = 'تأكيد الحذف؟'; setTimeout(function () { if (removeBtn.isConnected) { removeBtn.removeAttribute('data-confirming'); removeBtn.textContent = 'حذف من المكتبة'; } }, 30000); setTimeout(function(){var clear=function(ev){if(!removeBtn.contains(ev.target)){removeBtn.removeAttribute('data-confirming');removeBtn.textContent='حذف من المكتبة';document.removeEventListener('click',clear,true);}};document.addEventListener('click',clear,true);},0); return; } removeBtn.disabled = true; removeBtn.textContent = 'جارٍ الحذف...'; fetch('/api/series?playlistId=' + encodeURIComponent(PLAYLIST_ID), { method: 'DELETE' }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); }).then(function (res) { if (!res.ok) throw new Error(res.data.error || 'تعذّر الحذف.'); window.location.href = '/'; }).catch(function (err) { showSeriesAlert(err.message || 'فشل الحذف.', 'error'); removeBtn.disabled = false; removeBtn.removeAttribute('data-confirming'); removeBtn.textContent = 'حذف من المكتبة'; }); }); }\n" +
     "if (!IN_LIBRARY) { document.querySelectorAll('.ep-num-btn').forEach(function (btn) { btn.addEventListener('click', function (e) { e.preventDefault(); var href = btn.getAttribute('href'); showSeriesAlert('جارٍ إضافة المسلسل إلى المكتبة أولاً...', 'info'); importSeries().then(function (res) { if (!res.ok) throw new Error(res.data.error || 'تعذّر الاستيراد.'); window.location.href = href; }).catch(function (err) { showSeriesAlert(err.message || 'فشل الاستيراد.', 'error'); }); }); }); }\n" +
     "</script>";
   return layout(series.title || "مسلسل", body, script, "");

@@ -999,7 +999,7 @@ describe("Batch 5: poster proxy + sandbox + honest player status + wrapped heade
   it("header wraps the nav onto its own row on narrow screens so the fourth pill is reachable", () => {
     const html = renderHome([SAMPLE_SERIES]);
     assert.ok(html.includes(".header-inner{flex-wrap:wrap}"), "header must wrap on narrow screens");
-    assert.ok(html.includes(".nav{flex:1 1 100%;margin-inline-start:0}"), "nav must take its own full-width row on narrow screens");
+    assert.ok(html.includes(".nav{flex:1 1 100%;margin-inline-start:0;flex-wrap:wrap;overflow-x:visible}"), "nav must take its own full-width row on narrow screens and wrap its pills (Batch C Push 2: scroll truncated the last pill)");
     assert.ok(html.includes(".nav{margin-inline-start:auto;display:flex;gap:8px;align-items:center;overflow-x:auto"), "nav must still scroll on very narrow screens");
   });
 });
@@ -1019,5 +1019,63 @@ describe("P1: library delete uses two-tap in-page confirmation, no native dialog
     const html = renderSeriesPage(series, SAMPLE_EPISODES, { inLibrary: true });
     assert.ok(html.includes("تأكيد الحذف؟"), "series-page delete must confirm in-page first");
     assert.ok(!html.includes("window.confirm("), "native confirm must not gate the series-page delete");
+  });
+});
+
+describe("Batch C Push 2: posters load in real browsers + mobile nav fits + delete window (2026-12-08)", () => {
+  it("poster error handler retries 3 times with backoff and the watchdog rescues silent failures", () => {
+    const html = renderHome([SAMPLE_SERIES]);
+    assert.ok(html.includes("function anidoaPosterError"), "poster error handler missing");
+    assert.ok(html.includes("dataset.retries"), "handler must count retries instead of a single retry");
+    assert.ok(html.includes("[1000,3000,8000]"), "retries must back off 1s/3s/8s");
+    assert.ok(html.includes("function anidoaPosterWatchdog"), "watchdog missing");
+    assert.ok(html.includes("naturalWidth===0"), "watchdog must catch images that completed with zero width");
+    assert.ok(html.includes("DOMContentLoaded"), "watchdog must be wired to run after load");
+  });
+
+  it("first-screen posters load eagerly instead of waiting for a lazy trigger", () => {
+    const many = Array.from({ length: 10 }, (_, i) => ({
+      providerId: "anime4up",
+      providerName: "Anime4Up",
+      series: [{ providerId: "anime4up", title: "S" + i, url: "https://animee4up.com/anime/s" + i + "/", thumbnail: "https://animee4up.com/p" + i + ".jpg", kind: "series" }],
+      fetchedAt: new Date().toISOString(),
+      error: null,
+    }));
+    const html = renderLibraryPage("anime", many);
+    assert.equal((html.match(/loading="eager"/g) || []).length, 8, "first 8 library posters must load eagerly");
+    assert.equal((html.match(/loading="lazy"/g) || []).length, 2, "posters below the fold must stay lazy");
+    const homeHtml = renderHome([SAMPLE_SERIES]);
+    assert.ok(homeHtml.includes('loading="eager"'), "home library posters must load eagerly");
+    assert.ok(homeHtml.includes("fetchLatest(0)"), "home latest fetch must be wrapped with a retry");
+  });
+
+  it("series hero poster loads eagerly", () => {
+    const html = renderSeriesPage(SAMPLE_SERIES, SAMPLE_EPISODES, { inLibrary: true });
+    assert.ok(html.includes('class="series-poster"'), "series poster missing");
+    assert.ok(html.includes('loading="eager"'), "series hero poster must not wait for a lazy trigger");
+  });
+
+  it("grid and search-result rows cannot force the page wider than the viewport", () => {
+    const html = renderHome([SAMPLE_SERIES]);
+    assert.ok(html.includes(".grid>*,.ep-grid>*,.rel-grid>*{min-width:0}"), "grid children must be allowed to shrink below content width");
+    assert.ok(html.includes(".card{min-width:0}"), "cards must be allowed to shrink");
+    assert.ok(html.includes("justify-content:space-between;flex-wrap:wrap;"), "search result rows must wrap instead of pushing actions off-screen");
+    assert.ok(html.includes(".header-inner>*{min-width:0}"), "header children must be allowed to shrink");
+  });
+
+  it("narrow-screen nav wraps its pills instead of truncating the last one", () => {
+    const html = renderHome([SAMPLE_SERIES]);
+    assert.ok(html.includes(".nav{flex:1 1 100%;margin-inline-start:0;flex-wrap:wrap;overflow-x:visible}"), "narrow nav must wrap pills onto a second row instead of scrolling them off the left edge");
+    assert.ok(html.includes(".nav a{padding:6px 9px;font-size:11px}"), "very narrow screens must shrink the pills");
+  });
+
+  it("delete confirm stays open 30s and clears when the user taps elsewhere", () => {
+    const homeHtml = renderHome([SAMPLE_SERIES]);
+    assert.ok(homeHtml.includes("30000"), "delete confirm window must be 30s, not 5s");
+    assert.ok(!homeHtml.includes("}, 5000)"), "no 5s delete timeout must remain");
+    assert.ok(homeHtml.includes("removeEventListener('click',clear,true)"), "tapping elsewhere must clear the confirm");
+    const series = { ...SAMPLE_SERIES, providerId: "animxin", sourceType: "provider", sourceUrl: "https://animexin.dev/test/" };
+    const seriesHtml = renderSeriesPage(series, SAMPLE_EPISODES, { inLibrary: true });
+    assert.ok(seriesHtml.includes("30000"), "series-page delete confirm must also be 30s");
   });
 });

@@ -2846,3 +2846,26 @@ test("GET /library/anime merges latest-feed counts into cards (P10b, Final batch
     globalThis.fetch = originalFetch;
   }
 });
+
+test("GET /poster retries the origin once on a transient failure (Batch C Push 2, 2026-12-08)", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    if (calls === 1) return new Response("slow", { status: 429 });
+    return new Response(jpeg, { status: 200, headers: { "Content-Type": "image/jpeg" } });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fanimee4up.com%2Fwp-content%2Fuploads%2F2026%2F01%2Fkuromukuro.jpg"),
+      env
+    );
+    assert.equal(response.status, 200);
+    assert.equal(calls, 2, "a transient 429 must be retried once");
+    assert.equal(response.headers.get("content-type"), "image/jpeg");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
