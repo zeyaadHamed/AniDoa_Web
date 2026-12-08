@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -1450,5 +1450,37 @@ describe("Batch 2: seasons — parseSeasonFromTitle / groupSeasonEntries (2026-1
     assert.equal(browse.series[0].title, "Martial Universe");
     assert.ok(Array.isArray(browse.series[0].seasons), "seasons list missing");
     assert.deepEqual(browse.series[0].seasons.map((s) => s.season), [null, 1, 7]);
+  });
+});
+
+describe("Batch 2: series episode pagination following (2026-12-08)", () => {
+  it("seriesEpisodePageCount reads the highest /page/N/ link for the series itself", () => {
+    const html =
+      '<a href="/anime/one-piece-gfjgfh/page/2/">2</a>' +
+      '<a href="/anime/one-piece-gfjgfh/page/26/">26</a>' +
+      '<a href="/anime/page/2/">other list page 2</a>' +
+      '<a href="/anime/one-piece-gfjgfh/?ep_order=asc">sort</a>';
+    assert.equal(seriesEpisodePageCount(html, "https://animee4up.com/anime/one-piece-gfjgfh/"), 26);
+    assert.equal(seriesEpisodePageCount('<a href="/anime/short/">Short</a>', "https://animee4up.com/anime/short/"), 1);
+    assert.equal(seriesEpisodePageCount("", "not-a-url"), 1);
+  });
+
+  it("fetchProviderSeries follows /page/N/ so a long series lists all its episodes", async () => {
+    const page1 =
+      "<title>Long Anime</title>" +
+      '<a href="/episode/long-anime-1/">Long Anime Episode 1</a>' +
+      '<a href="/episode/long-anime-2/">Long Anime Episode 2</a>' +
+      '<a href="/anime/long-anime/page/2/">2</a>' +
+      '<a href="/anime/long-anime/page/3/">3</a>';
+    const page2 =
+      '<a href="/episode/long-anime-3/">Long Anime Episode 3</a>' +
+      '<a href="/episode/long-anime-2/">Long Anime Episode 2</a>';
+    const series = await fetchProviderSeries("anime4up", "https://animee4up.com/anime/long-anime/", async (url) => {
+      if (String(url).includes("/page/2/")) return new Response(page2, { status: 200 });
+      if (String(url).includes("/page/3/")) return new Response("gone", { status: 404 });
+      return new Response(page1, { status: 200 });
+    });
+    assert.equal(series.episodeCount, 3, "page 2 episodes must merge, duplicates dropped, a dead page must not fail the list");
+    assert.deepEqual(series.episodes.map((e) => e.episodeNumber), [1, 2, 3]);
   });
 });

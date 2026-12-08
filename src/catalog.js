@@ -453,6 +453,41 @@ export function isPreviewLink(title, url) {
 }
 
 /**
+ * عدد صفحات ترقيم حلقات صفحة مسلسل: أعلى N في روابط
+ * "<مسار المسلسل>page/N/" داخل الصفحة نفسها (ترقيم ووردبريس، كما
+ * في Anime4Up). تُرجع 1 عند غياب أي رابط ترقيم — فلا تُجلب صفحات
+ * إضافية للمسلسلات القصيرة.
+ */
+export function seriesEpisodePageCount(html, pageUrl) {
+  let seriesPath = "";
+  try {
+    seriesPath = new URL(pageUrl).pathname || "/";
+  } catch {
+    return 1;
+  }
+  if (!seriesPath.endsWith("/")) seriesPath += "/";
+  let max = 1;
+  const hrefPattern = /href\s*=\s*(?:"([^"]+)"|'([^']+)')/gi;
+  let match;
+  while ((match = hrefPattern.exec(String(html || "")))) {
+    const raw = (match[1] || match[2] || "").trim();
+    if (!raw) continue;
+    let resolved;
+    try {
+      resolved = new URL(raw, pageUrl);
+    } catch {
+      continue;
+    }
+    if (!resolved.pathname.startsWith(seriesPath)) continue;
+    const pageMatch = resolved.pathname.match(/\/page\/(\d+)\/?$/);
+    if (!pageMatch) continue;
+    const n = Number.parseInt(pageMatch[1], 10);
+    if (Number.isFinite(n) && n > max) max = n;
+  }
+  return max;
+}
+
+/**
  * حلقات صفحة مسلسل من HTML: روابط الحلقات بلا روابط الفرز، مرتبة
  * زمنياً (الأقدم أولاً) حتى يطابق رقم البطاقة رقم الحلقة الحقيقي.
  */
@@ -848,6 +883,56 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
     } catch {
       // تُتجاهل — حلقات الصفحة الأولى كافية.
     }
+  }
+  // صفحات ترقيم الحلقات (/page/N/): المسلسلات الطويلة تعرض ~51 حلقة
+  // فقط في الصفحة الأولى (One Piece: 1202 حلقة معلنة، 51 رابطاً في
+  // الصفحة الأولى)، وبقية الحلقات في صفحات /page/2/ ... /page/N/ —
+  // تُجلب وتُدمج حتى تكتمل القائمة. بحد 40 صفحة و2000 حلقة، وأي فشل
+  // في صفحة لا يُسقط الصفحات الأخرى ولا الصفحة الأولى.
+  try {
+    const maxPage = seriesEpisodePageCount(html, finalUrl);
+    if (maxPage >= 2) {
+      const seenUrls = new Set(episodes.map((item) => item.url));
+      const pages = [];
+      for (let n = 2; n <= Math.min(maxPage, 40); n++) pages.push(n);
+      for (let i = 0; i < pages.length && episodes.length < 2000; i += 6) {
+        const batch = pages.slice(i, i + 6);
+        const results = await Promise.all(
+          batch.map(async (n) => {
+            try {
+              const pageUrl = new URL(finalUrl);
+              let path = pageUrl.pathname || "/";
+              if (!path.endsWith("/")) path += "/";
+              pageUrl.pathname = path + "page/" + n + "/";
+              pageUrl.search = "";
+              pageUrl.hash = "";
+              const pageResponse = await fetchImpl(pageUrl.toString(), catalogFetchOptions());
+              if (!pageResponse.ok) return [];
+              const pageHtml = await pageResponse.text();
+              return extractSeriesEpisodes(pageHtml, pageResponse.url || pageUrl.toString(), providerId);
+            } catch {
+              return [];
+            }
+          })
+        );
+        for (const list of results) {
+          for (const item of list) {
+            if (!seenUrls.has(item.url)) {
+              seenUrls.add(item.url);
+              episodes.push(item);
+            }
+          }
+        }
+      }
+      episodes.sort((a, b) => {
+        const an = typeof a.episodeNumber === "number" ? a.episodeNumber : Infinity;
+        const bn = typeof b.episodeNumber === "number" ? b.episodeNumber : Infinity;
+        return an - bn;
+      });
+      episodes.forEach((item, index) => { item.position = index; });
+    }
+  } catch {
+    // تُتجاهل — حلقات الصفحة الأولى كافية.
   }
   const synopsis = extractProviderSynopsis(html);
   const related = parseCatalogLinks(html, finalUrl, providerId, "", 100)
