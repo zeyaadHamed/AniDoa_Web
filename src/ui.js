@@ -529,7 +529,7 @@ function relationsLoaderScript() {
     "    renderRelSection('relNextSection','relNext',data.nextSeason);\n" +
     "    renderRelSection('relMoviesSection','relMovies',data.movies);\n" +
     "    if(data.recommendations&&data.recommendations.length){renderRelSection('relRecsSection','relRecs',data.recommendations);recsShown=true;}\n" +
-    "    if(data.related&&data.related.length){renderRelSection('relRelatedSection','relRelated',data.related);recsShown=true;}\n" +
+    "    renderRelSection('relRelatedSection','relRelated',data.related);\n" +
     "    }\n" +
     "    if(!recsShown)loadRelationsFallback();\n" +
     "  }).catch(function(){loadRelationsFallback();});\n" +

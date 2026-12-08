@@ -831,17 +831,14 @@ async function refreshImportedProviderSeries(env) {
  */
 
 /**
- * هل تحمل العلاقات أي عمل مقترح/مرتبط فعلاً؟ الموسم القادم أو فيلم
- * مرتبط وحده لا يكفي — قسم "اقتراحات مشابهة" يجب أن يظهر دائماً
- * (Batch 2)، فإن غابت التوصيات والأعمال المرتبطة معاً يُملأ القسم
- * من رواج/تصفح المصدر نفسه بدل تركه فارغاً.
+ * هل تحمل العلاقات توصيات فعلية في قسم "اقتراحات مشابهة"؟ أعمال
+ * مرتبطة وحدها لا تكفي — قسم التوصيات نفسه يجب أن يظهر دائماً
+ * (Batch 2)، فإن غابت التوصيات يُملأ القسم من رواج/تصفح المصدر
+ * نفسه بدل تركه فارغاً، حتى لو وُجدت أعمال مرتبطة.
  */
 function relationsHaveRecommendations(data) {
   if (!data || !data.matched) return false;
-  return (
-    (Array.isArray(data.recommendations) && data.recommendations.length > 0) ||
-    (Array.isArray(data.related) && data.related.length > 0)
-  );
+  return Array.isArray(data.recommendations) && data.recommendations.length > 0;
 }
 
 function isSameSeriesTitle(a, b) {
@@ -907,7 +904,7 @@ async function fetchFallbackRecommendations(env, providerId, seriesTitle) {
 
 /**
  * يضمن قسم توصيات غير فارغ: علاقات AniList/Jikan/المصدر أولاً،
- * فإن غابت التوصيات والأعمال المرتبطة يُملأ القسم من المصدر نفسه.
+ * فإن غابت التوصيات يُملأ القسم من المصدر نفسه (رواجه أو تصفحه).
  * لا يُخزَّن الاحتياطي في كاش العلاقات (7 أيام) حتى لا يحجب علاقات
  * حقيقية لاحقاً — رواج/تصفح المصدر مخزّن ساعة أصلاً.
  */

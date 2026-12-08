@@ -2324,3 +2324,55 @@ test("Batch 2: provider series page groups seasons with a picker and a viewed-se
     globalThis.fetch = originalFetch;
   }
 });
+
+test("Batch 2 fix: related works alone do not satisfy the recommendations section — it is still filled from popular (2026-12-08)", async () => {
+  const series = {
+    playlistId: PLAYLIST_ID,
+    providerId: "animxin",
+    sourceType: "provider",
+    sourceUrl: "https://animxin.asia/no-relations-show/",
+    title: "No Relations Show",
+    episodes: [{ videoId: VIDEO_ID, title: "No Relations Show Episode 1" }],
+  };
+  const env = { ANIDOA_KV: makeKv({ ["playlist:" + PLAYLIST_ID]: JSON.stringify(series) }) };
+  const popularWidget =
+    '<div class="serieslist pop wpop wpop-alltime"><ul>' +
+    '<li><div class="ctr">1</div><a class="series" href="https://animexin.dev/martial-master/"><img src="https://animexin.dev/mm.jpg" alt="Martial Master"></a><h4><a href="https://animexin.dev/martial-master/">Martial Master</a></h4><div class="numscore">9.5</div><span style="width:95%"></span></li>' +
+    '<li><div class="ctr">2</div><a class="series" href="https://animexin.dev/no-relations-show/"><img src="https://animexin.dev/nr.jpg" alt="No Relations Show"></a><h4><a href="https://animexin.dev/no-relations-show/">No Relations Show</a></h4><div class="numscore">9.0</div><span style="width:90%"></span></li>' +
+    '<li><div class="ctr">3</div><a class="series" href="https://animexin.dev/renegade-immortal/"><img src="https://animexin.dev/ri.jpg" alt="Renegade Immortal"></a><h4><a href="https://animexin.dev/renegade-immortal/">Renegade Immortal</a></h4><div class="numscore">8.8</div><span style="width:88%"></span></li>' +
+    "</ul></div>";
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("graphql.anilist.co") || url.includes("api.jikan.moe")) {
+      return new Response("blocked", { status: 500 });
+    }
+    if (url === "https://animxin.asia") return new Response(popularWidget, { status: 200 });
+    if (url.includes("/anime/no-relations-show/")) return new Response("gone", { status: 404 });
+    if (url.includes("no-relations-show")) {
+      return new Response(
+        "<title>No Relations Show</title>" +
+        '<a href="/anime/martial-master/">Martial Master</a>',
+        { status: 200 }
+      );
+    }
+    return new Response("<html></html>", { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/api/relations?playlist=" + PLAYLIST_ID),
+      env
+    );
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.matched, true);
+    assert.equal(body.source, "popular");
+    assert.equal(body.fallback, true);
+    assert.equal(body.related.length, 1, "provider related works must be kept");
+    assert.equal(body.related[0].title, "Martial Master");
+    assert.equal(body.recommendations.length, 2, "recommendations must be filled even when related exists");
+    assert.ok(!body.recommendations.some((r) => r.title === "No Relations Show"), "self must be excluded");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
