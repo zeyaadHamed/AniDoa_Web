@@ -210,6 +210,10 @@ export function cleanCatalogTitle(title) {
       if (tail) text = tail;
     }
   }
+  // "X (Anime) X" — الاسم مكرر ولاصقة النوع في المنتصف (بطاقة المصدر
+  // تضع الاسم مرتين داخل الرابط نفسه)، فلا يطابقها تكرار البداية الحرفي.
+  const midDup = text.match(/^(.+?)\s*\((?:anime|donghua|tv|ona|movie|series)\)\s+\1$/i);
+  if (midDup) text = midDup[1].trim();
   // عبارة مكررة حرفياً في البداية: "X X ..." ← "X ...".
   const repeated = text.match(/^(.+?)\s+\1(\s+.*)?$/);
   if (repeated) text = (repeated[1] + (repeated[2] || "")).trim();

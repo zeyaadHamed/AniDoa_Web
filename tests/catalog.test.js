@@ -590,6 +590,8 @@ describe("cleanCatalogTitle", () => {
   it("strips type disambiguation suffixes, fixes the provider Shrounding typo and drops FIX prefixes (2026-12-08)", () => {
     assert.equal(cleanCatalogTitle("A moment but forever (Anime)"), "A moment but forever");
     assert.equal(cleanCatalogTitle("A moment but forever (anime)"), "A moment but forever");
+    assert.equal(cleanCatalogTitle("A moment but forever (Anime) A moment but forever"), "A moment but forever");
+    assert.equal(cleanCatalogTitle("Some Series (Donghua) Some Series"), "Some Series");
     assert.equal(cleanCatalogTitle("Shrounding the Heavens Episode 192"), "Shrouding the Heavens Episode 192");
     assert.equal(cleanCatalogTitle("Shrounding the Heavens"), "Shrouding the Heavens");
     assert.equal(
