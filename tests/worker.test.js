@@ -1953,6 +1953,118 @@ test("series page serves a stale cached copy when the provider fails (2026-12-08
   }
 });
 
+test("D1: an empty series parse never overwrites a good cached entry", async () => {
+  const { createHash } = await import("node:crypto");
+  const key = "seriespage:v1:" + createHash("sha256").update("animxin:https://animxin.asia/anime/stale-test/").digest("hex").slice(0, 24);
+  const kv = makeKv({
+    "series:index": JSON.stringify([]),
+    [key]: JSON.stringify({
+      fetchedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+      found: {
+        providerId: "animxin",
+        providerName: "AnimXin",
+        title: "Stale Test",
+        thumbnail: "",
+        synopsis: "",
+        related: [],
+        sourceUrl: "https://animxin.asia/anime/stale-test/",
+        episodes: [
+          { kind: "episode", title: "Stale Test Episode 1", url: "https://animxin.asia/stale-test-episode-1/", episodeNumber: 1, position: 0 },
+        ],
+        episodeCount: 1,
+        fetchedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+      },
+    }),
+  });
+  const env = { ANIDOA_KV: kv };
+  const originalFetch = globalThis.fetch;
+  // المصدر يرد 200 بصفحة بلا حلقات (تحليل فارغ): كان يُكاشَج فوق
+  // الإدخال الصالح فيُسمّم الكاش 10 دقائق (تدقيق 2026-12-08).
+  globalThis.fetch = async () => new Response("<title>Empty</title><p>nothing here</p>", { status: 200 });
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/series?provider=animxin&url=" + encodeURIComponent("https://animxin.asia/anime/stale-test/")),
+      env
+    );
+    const text = await response.text();
+    assert.equal(response.status, 200);
+    assert.ok(text.includes("Stale Test"), "empty parse must fall back to the stale good entry");
+    assert.ok(text.includes("كل الحلقات (1)"), "stale entry must keep its episode");
+    const stillCached = JSON.parse(await kv.get(key));
+    assert.equal(stillCached.found.episodes.length, 1, "empty parse must not overwrite the good cached entry");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("D1: dead Arabic-slug Anime4Up URL resolves to the canonical series via the KV index", async () => {
+  const goodPage =
+    '<a href="/episode/%d8%a7%d9%86%d9%85%d9%8a-one-piece-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/" class="anime-first-ep">مشاهدة وتحميل الآن</a>' +
+    '<a href="/episode/x-one-piece-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-2/">الحلقة 2</a>';
+  const kv = makeKv({
+    "series:index": JSON.stringify([]),
+    "catalog:index:anime4up": JSON.stringify({
+      version: 1,
+      entries: {
+        "one piece": { url: "https://animee4up.com/anime/one-piece-gfjgfh/", title: "One Piece" },
+      },
+    }),
+  });
+  const env = { ANIDOA_KV: kv };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const href = String(url);
+    if (href.includes("one-piece-gfjgfh")) return new Response(goodPage, { status: 200 });
+    // السلَغ العربي ميت نهائياً عند الأصل (404 على كل المرايا).
+    return new Response("Page not found - Anime4up", { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/series?provider=anime4up&url=" + encodeURIComponent("https://animee4up.com/anime/ون-بيس-one-piece/")),
+      env
+    );
+    const text = await response.text();
+    assert.equal(response.status, 200, "dead Arabic slug must resolve via the index instead of 502");
+    assert.ok(text.includes("كل الحلقات (2)"), "canonical One Piece page must render its episodes");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("D1: latest-card episodeUrl resolves via the KV index when the derived slug is dead", async () => {
+  const goodPage =
+    '<a href="/episode/%d8%a7%d9%86%d9%85%d9%8a-one-piece-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/" class="anime-first-ep">مشاهدة وتحميل الآن</a>' +
+    '<a href="/episode/x-one-piece-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-2/">الحلقة 2</a>';
+  const kv = makeKv({
+    "series:index": JSON.stringify([]),
+    "catalog:index:anime4up": JSON.stringify({
+      version: 1,
+      entries: {
+        "one piece": { url: "https://animee4up.com/anime/one-piece-gfjgfh/", title: "One Piece" },
+      },
+    }),
+  });
+  const env = { ANIDOA_KV: kv };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const href = String(url);
+    if (href.includes("one-piece-gfjgfh")) return new Response(goodPage, { status: 200 });
+    return new Response("Page not found - Anime4up", { status: 404 });
+  };
+  try {
+    const episodeUrl = "https://w1.anime4up.rest/episode/انمي-ون-بيس-one-piece-الحلقة-1180-مترجمة/";
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/series?provider=anime4up&episodeUrl=" + encodeURIComponent(episodeUrl)),
+      env
+    );
+    const text = await response.text();
+    assert.equal(response.status, 200, "episodeUrl path must resolve via the index when w1/live search are down");
+    assert.ok(text.includes("كل الحلقات (2)"), "canonical One Piece page must render its episodes");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("GET /api/catalog/browse serves the last good list when a refresh returns nothing", async () => {
   const browse = {
     providerId: "anime4up",

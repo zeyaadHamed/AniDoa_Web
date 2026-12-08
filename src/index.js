@@ -1461,6 +1461,16 @@ async function fetchProviderSeriesCached(env, providerId, sourceUrl) {
   if (fresh) return cached.found;
   try {
     const found = await fetchProviderSeries(providerId, sourceUrl);
+    // D1 (تدقيق 2026-12-08): تحليل فارغ/خاطئ لا يُكاشَج أبداً — كان
+    // يُكتب فوق إدخال صالح فيُسمّم الكاش 10 دقائق، فيرى المتصفح
+    // «تعذر قراءة» عند كل إعادة تحميل بينما curl ينجح من كاش نظيف.
+    // بدلاً من ذلك يُقدَّم الإدخال القديم الصالح، أو يُرمى الخطأ.
+    if (!found || !Array.isArray(found.episodes) || found.episodes.length === 0) {
+      if (cached && cached.found && Array.isArray(cached.found.episodes) && cached.found.episodes.length > 0) {
+        return cached.found;
+      }
+      throw new Error("تعذر قراءة حلقات المسلسل");
+    }
     try {
       await kvPutJson(env, key, { fetchedAt: new Date().toISOString(), found });
     } catch (e) {
@@ -1472,6 +1482,71 @@ async function fetchProviderSeriesCached(env, providerId, sourceUrl) {
       return cached.found;
     }
     throw error;
+  }
+}
+
+/**
+ * D1 (تدقيق 2026-12-08): الجزء الإنجليزي الأخير من سلَغ مختلط
+ * (\"ون-بيس-one-piece\" ← \"one-piece\") — السلَغ العربي نفسه ميت عند
+ * الأصل (404 نهائي)، لكن الجزء الإنجليزي يطابق السلَغ القانوني.
+ */
+function englishTailOfSlug(slug) {
+  const tail = slug ? (String(slug).match(/[a-z0-9]+(?:-[a-z0-9]+)*$/i) || [null])[0] : null;
+  return tail || "";
+}
+
+/**
+ * D1: الرابط القانوني لمسلسل من فهرس KV المحلي، من سلَغه. يُبحث عن
+ * الجزء الإنجليزي من السلَغ في فهرس المصدر (catalog:index:<provider>)
+ * ويُفضَّل إدخال سلَغ رابطه يبدأ بذلك الجزء (one-piece-gfjgfh ←
+ * one-piece). يعمل حتى عندما تكون مرايا المصدر والبحث الحي معطّلتين،
+ * لأن الفهرس محلي في KV. يُرجع null إن لم يوجد إدخال أو كان هو الرابط
+ * نفسه المطلوب أصلاً.
+ */
+async function findCanonicalSeriesUrlBySlug(env, providerId, slug) {
+  try {
+    const tail = englishTailOfSlug(slug);
+    if (!tail) return null;
+    const query = tail.replace(/-/g, " ");
+    const entries = await loadCatalogIndex(env, providerId);
+    const hits = searchCatalogIndex(entries, query, 10).filter((hit) => hit && hit.kind === "series" && hit.url);
+    if (!hits.length) return null;
+    const bySlug = hits.find((hit) => {
+      try {
+        const hitParts = new URL(hit.url).pathname.split("/").filter(Boolean);
+        const hitSlug = hitParts.length ? decodeURIComponent(hitParts[hitParts.length - 1]) : "";
+        return hitSlug.toLowerCase().startsWith(tail.toLowerCase());
+      } catch {
+        return false;
+      }
+    });
+    const hit = bySlug || hits[0];
+    return hit && hit.url ? hit.url : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * D1: الرابط القانوني لمسلسل من فهرس KV المحلي، من رابط مسلسل مطلوب
+ * قد يكون ميتاً (سلَغ عربي 404). يُرجع null إن لم يوجد بديل قانوني.
+ */
+async function findCanonicalSeriesUrlFromIndex(env, providerId, sourceUrl) {
+  try {
+    let slug = "";
+    try {
+      const parts = new URL(sourceUrl).pathname.split("/").filter(Boolean);
+      slug = parts.length ? decodeURIComponent(parts[parts.length - 1]) : "";
+    } catch {
+      return null;
+    }
+    const canonical = await findCanonicalSeriesUrlBySlug(env, providerId, slug);
+    if (!canonical) return null;
+    const normalizedRequested = normalizeProviderSeriesUrl(sourceUrl).replace(/\/+$/, "");
+    if (normalizeProviderSeriesUrl(canonical).replace(/\/+$/, "") === normalizedRequested) return null;
+    return canonical;
+  } catch {
+    return null;
   }
 }
 
@@ -1659,7 +1734,15 @@ async function handleSeries(env, url) {
   try {
     let found = null;
     if (sourceUrl) {
-      found = await fetchProviderSeriesCached(env, providerId, sourceUrl);
+      try {
+        found = await fetchProviderSeriesCached(env, providerId, sourceUrl);
+      } catch (sourceError) {
+        // D1: الرابط المطلوب ميت (404 نهائي من الأصل — سلَغ عربي مثل
+        // ون-بيس-one-piece): جرّب الرابط القانوني من فهرس KV قبل 502.
+        const canonicalUrl = await findCanonicalSeriesUrlFromIndex(env, providerId, sourceUrl);
+        if (!canonicalUrl) throw sourceError;
+        found = await fetchProviderSeriesCached(env, providerId, canonicalUrl);
+      }
     } else if (episodeUrl) {
       const candidates = deriveSeriesUrlCandidates(providerId, episodeUrl);
       try {
@@ -1667,20 +1750,29 @@ async function handleSeries(env, url) {
       } catch (candidateError) {
         // سلَغ الحلقة قد لا يطابق سلَغ المسلسل (One Piece: الحلقة
         // "ون-بيس-one-piece" بينما صفحة المسلسل "one-piece-gfjgfh"):
-        // يُحلّ الرابط من صفحة الحلقة نفسها ("جميع حلقات ...")، فإن
-        // تعذّر يُبحث عن الجزء الإنجليزي من السلَغ في المصدر.
-        const resolvedUrl = await resolveSeriesUrlFromEpisodePage(providerId, episodeUrl);
-        if (resolvedUrl) {
-          found = await fetchProviderSeriesCached(env, providerId, resolvedUrl);
+        // D1: أولاً فهرس KV المحلي (يعمل حتى عندما تكون w1 والبحث
+        // الحي معطّلين)، ثم صفحة الحلقة نفسها ("جميع حلقات ...")،
+        // فإن تعذّر يُبحث عن الجزء الإنجليزي من السلَغ في المصدر.
+        const epSlug = seriesSlugFromEpisodeUrl(providerId, episodeUrl);
+        const indexUrl = epSlug ? await findCanonicalSeriesUrlBySlug(env, providerId, epSlug) : null;
+        const firstCandidate = deriveSeriesUrlCandidates(providerId, episodeUrl)[0] || "";
+        const firstCandidateNorm = firstCandidate ? normalizeProviderSeriesUrl(firstCandidate).replace(/\/+$/, "") : "";
+        if (indexUrl && normalizeProviderSeriesUrl(indexUrl).replace(/\/+$/, "") !== firstCandidateNorm) {
+          found = await fetchProviderSeriesCached(env, providerId, indexUrl);
         } else {
-          const slug = seriesSlugFromEpisodeUrl(providerId, episodeUrl);
-          const englishPart = slug ? (slug.match(/[a-z0-9]+(?:-[a-z0-9]+)*$/i) || [null])[0] : null;
-          const searchQuery = englishPart ? englishPart.replace(/-/g, " ") : "";
-          if (!searchQuery) throw candidateError;
-          const search = await searchProviderCatalog(providerId, searchQuery);
-          const seriesHit = (search.results || []).find((item) => item && item.kind === "series" && item.url);
-          if (!seriesHit) throw candidateError;
-          found = await fetchProviderSeries(providerId, seriesHit.url);
+          const resolvedUrl = await resolveSeriesUrlFromEpisodePage(providerId, episodeUrl);
+          if (resolvedUrl) {
+            found = await fetchProviderSeriesCached(env, providerId, resolvedUrl);
+          } else {
+            const slug = epSlug;
+            const englishPart = slug ? (slug.match(/[a-z0-9]+(?:-[a-z0-9]+)*$/i) || [null])[0] : null;
+            const searchQuery = englishPart ? englishPart.replace(/-/g, " ") : "";
+            if (!searchQuery) throw candidateError;
+            const search = await searchProviderCatalog(providerId, searchQuery);
+            const seriesHit = (search.results || []).find((item) => item && item.kind === "series" && item.url);
+            if (!seriesHit) throw candidateError;
+            found = await fetchProviderSeries(providerId, seriesHit.url);
+          }
         }
       }
     } else {
