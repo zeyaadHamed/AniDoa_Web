@@ -1874,3 +1874,33 @@ test("series page serves a stale cached copy when the provider fails (2026-12-08
     globalThis.fetch = originalFetch;
   }
 });
+
+test("GET /api/catalog/browse serves the last good list when a refresh returns nothing", async () => {
+  const browse = {
+    providerId: "anime4up",
+    providerName: "Anime4Up",
+    kind: "anime",
+    series: [
+      { providerId: "anime4up", title: "Black Clover", url: "https://animee4up.com/anime/black-clover-2nd-season/", thumbnail: "https://animee4up.com/poster.jpg", kind: "series" },
+    ],
+    fetchedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+    error: null,
+  };
+  const env = { ANIDOA_KV: makeKv({ "browse:anime4up": JSON.stringify(browse) }) };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("gone", { status: 404 });
+  try {
+    const response = await worker.fetch(new Request("https://anidoa.test/api/catalog/browse?provider=anime4up"), env);
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.series.length, 1);
+    assert.equal(body.series[0].title, "Black Clover");
+    assert.ok(body.error, "expected the refresh error to be reported on the stale list");
+    // The empty refresh must not overwrite the good cache.
+    const stillCached = JSON.parse(env.ANIDOA_KV.store.get("browse:anime4up"));
+    assert.equal(stillCached.series.length, 1);
+    assert.equal(stillCached.series[0].title, "Black Clover");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

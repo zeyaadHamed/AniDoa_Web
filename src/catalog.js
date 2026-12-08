@@ -1197,7 +1197,7 @@ export async function fetchProviderBrowse(providerId, fetchImpl = fetch) {
         const finalUrl = response.url || pageUrl;
         const finalHost = new URL(finalUrl).hostname;
         if (!isAllowedProviderHost(provider, finalHost)) {
-          errors.push(origin + browsePath + " redirected outside configured mirrors");
+          errors.push(origin + browsePath + " redirected outside configured mirrors (" + finalHost + ")");
           continue;
         }
         const html = await response.text();
@@ -1343,6 +1343,12 @@ export async function fetchDmSubtitleLanguages(dailymotionVideoId, fetchImpl = f
  * التحقق من المشغلات المستخرجة قبل عرضها:
  * - فيديو Dailymotion يُفحص عبر oEmbed العام: 404 تعني أن الفيديو محذوف
  *   فيُحذف من القائمة؛ أي خطأ شبكي آخر يُبقي المشغل (قد يكون الحجب مؤقتاً).
+ * - فيديو Dailymotion يُفحص أيضاً عبر واجهة Dailymotion العامة
+ *   (?fields=private,status): فيديو خاص (private) لا يعمل في التضمين
+ *   إطلاقاً — المشغّل يفتح لكنه يرد "Unable to play media" — وفيديو
+ *   محذوف/مقيّد (404/403 أو status غير published) يُحذف كذلك. oEmbed
+ *   وحدها لا تكفي: ترجع 200 حتى للفيديوهات الخاصة. أي خطأ شبكي في هذا
+ *   الفحص يُبقي المشغل (قد يكون الحجب مؤقتاً).
  * - لكل فيديو Dailymotion تُفحص لغات ترجمته عبر واجهة Dailymotion العامة:
  *   المشغل الذي يحمل مساراً عربياً (hasArabicTrack) يُقدَّم على غيره،
  *   لأن ترجمته التلقائية مضبوطة على الفيديو نفسه (لا إزاحة توقيت).
@@ -1357,7 +1363,7 @@ export async function validatePlayers(players, fetchImpl = fetch) {
         // Videa has no public existence endpoint: keep it, marked unverified.
         return player ? { ...player, verified: false, subtitleLanguages: [], hasArabicTrack: false } : null;
       }
-      const [oembed, languages] = await Promise.all([
+      const [oembed, languages, dmAccess] = await Promise.all([
         (async () => {
           try {
             const response = await fetchImpl(
@@ -1372,8 +1378,27 @@ export async function validatePlayers(players, fetchImpl = fetch) {
           }
         })(),
         fetchDmSubtitleLanguages(player.dailymotionVideoId, fetchImpl),
+        // واجهة الفيديو العامة: خاص/محذوف/مقيّد يُحذف حتماً؛ خطأ شبكي
+        // يُبقي المشغل (fail-open) كما في فحص oEmbed.
+        (async () => {
+          try {
+            const response = await fetchImpl(
+              "https://api.dailymotion.com/video/" + encodeURIComponent(player.dailymotionVideoId) + "?fields=private,status",
+              { method: "GET", redirect: "follow", signal: AbortSignal.timeout(4000) }
+            );
+            if (response.status === 404 || response.status === 403) return null;
+            if (!response.ok) return { restricted: false };
+            let data = {};
+            try { data = await response.json(); } catch { data = {}; }
+            if (data && data.private === true) return null;
+            if (data && typeof data.status === "string" && data.status !== "published") return null;
+            return { restricted: false };
+          } catch {
+            return { restricted: false };
+          }
+        })(),
       ]);
-      if (oembed === null) return null;
+      if (oembed === null || dmAccess === null) return null;
       return {
         ...player,
         verified: oembed.verified,
@@ -1502,6 +1527,105 @@ export function extractMirrorSelectPlayers(html, finalUrl, maxPlayers = 8) {
   return players.slice(0, maxPlayers);
 }
 
+/**
+ * خوادم Anime4Up في صفحة حلقة (A4SL 1.2): كل <li data-watch="<هاش 64
+ * حرفاً>"> يحمل اسم خادم في <bdi class="watch-server-name">، ويُحلّ
+ * الخادم بنفس طلب POST الذي يستخدمه مشغّل الموقع نفسه
+ * (?a4sl_media=1, ep=<episodeId>&kind=watch&id=<hash>) فيُرجع JSON
+ * فيه play = رابط الـ iframe. تُقبَل فقط الروابط المدعومة أصلاً
+ * (Videa وDailymotion)؛ بقية الخوادم (voe, Dood, mp4upload…) لا
+ * مشغّل لها في AniDoa فتُتجاهل بعد حلّها.
+ */
+const ANIME4UP_SERVER_PREFERENCE = ["videa", "anime4up1", "anime4up2", "megamax", "megamax 2"];
+const ANIME4UP_RESOLVE_ATTEMPTS = 6;
+const ANIME4UP_RESOLVE_MAX_PLAYERS = 3;
+
+export function parseAnime4UpServers(html) {
+  const text = String(html || "");
+  const episodeMatch = text.match(/episodeId\s*=\s*(\d{1,12})/);
+  const episodeId = episodeMatch ? episodeMatch[1] : "";
+  const servers = [];
+  const liPattern = /<li\b[^>]*\bdata-watch\s*=\s*(?:"([a-f0-9]{64})"|'([a-f0-9]{64})')[^>]*>([\s\S]*?)<\/li>/gi;
+  let liMatch;
+  while ((liMatch = liPattern.exec(text))) {
+    const hash = liMatch[1] || liMatch[2] || "";
+    const nameMatch = liMatch[3].match(/<bdi\b[^>]*class\s*=\s*(?:"[^"]*watch-server-name[^"]*"|'[^']*watch-server-name[^']*')[^>]*>([^<]*)<\/bdi>/i);
+    const name = decodeEntities(nameMatch ? nameMatch[1] : "").trim();
+    servers.push({ hash, name: name || "unknown" });
+  }
+  return { episodeId, servers };
+}
+
+function anime4UpServerRank(name) {
+  const rank = ANIME4UP_SERVER_PREFERENCE.findIndex(
+    (preferred) => preferred.toLowerCase() === String(name || "").trim().toLowerCase()
+  );
+  return rank === -1 ? ANIME4UP_SERVER_PREFERENCE.length : rank;
+}
+
+export async function resolveAnime4UpServerPlayers(html, finalUrl, fetchImpl = fetch) {
+  const { episodeId, servers } = parseAnime4UpServers(html);
+  if (!episodeId || servers.length === 0) return [];
+  const playerIdMatch = String(html || "").match(/geo\.dailymotion\.com\/player\/([A-Za-z0-9_-]+)\.html/);
+  const playerIdFallback = playerIdMatch ? playerIdMatch[1] : "xhojl";
+  const ordered = servers
+    .map((server, index) => ({ ...server, order: index }))
+    .sort((a, b) => anime4UpServerRank(a.name) - anime4UpServerRank(b.name) || a.order - b.order)
+    .slice(0, ANIME4UP_RESOLVE_ATTEMPTS);
+  let resolveUrl;
+  try {
+    resolveUrl = new URL(finalUrl);
+    resolveUrl.hash = "";
+    resolveUrl.searchParams.set("a4sl_media", "1");
+  } catch {
+    return [];
+  }
+  const attempts = await Promise.all(
+    ordered.map(async (server) => {
+      try {
+        const body = new URLSearchParams({ ep: episodeId, kind: "watch", id: server.hash });
+        const response = await fetchImpl(resolveUrl.toString(), {
+          method: "POST",
+          redirect: "error",
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+          headers: {
+            ...CATALOG_HEADERS,
+            Accept: "application/json",
+            "Content-Type": "application/x-www-form-urlencoded",
+            Referer: finalUrl,
+          },
+          body: body.toString(),
+        });
+        if (!response.ok) return null;
+        let data;
+        try {
+          data = await response.json();
+        } catch {
+          return null;
+        }
+        const play = data && typeof data.play === "string" ? data.play.trim() : "";
+        if (!play) return null;
+        const player = playerFromEmbedUrl(play, finalUrl, playerIdFallback);
+        if (!player) return null;
+        return { ...player, serverName: server.name };
+      } catch {
+        return null;
+      }
+    })
+  );
+  const players = [];
+  const seen = new Set();
+  for (const player of attempts) {
+    if (!player) continue;
+    const videoKey = player.playerType + ":" + (player.dailymotionVideoId || player.videaVideoId || "");
+    if (seen.has(videoKey)) continue;
+    seen.add(videoKey);
+    players.push(player);
+    if (players.length >= ANIME4UP_RESOLVE_MAX_PLAYERS) break;
+  }
+  return players;
+}
+
 export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = fetch) {
   const provider = safeProvider(providerId);
   if (!provider) throw new Error("مصدر الحلقة غير معروف.");
@@ -1518,6 +1642,9 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
     ...provider.mirrors.filter((mirror) => new URL(mirror).hostname !== requested.hostname),
   ];
   const failures = [];
+  // A4SL تُحلّ مرة واحدة لأول صفحة حلقة تُجلب بنجاح: الصفحة نفسها
+  // على كل المرايا، فإعادة الحلّ على كل مرآة مضيعة طلبات.
+  let anime4UpResolved = false;
   for (const origin of orderedMirrors) {
     const candidate = new URL(requested.pathname + requested.search + requested.hash, origin);
     try {
@@ -1580,6 +1707,18 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
           if (seen.has(videoKey)) continue;
           seen.add(videoKey);
           players.push(mirrorPlayer);
+        }
+      }
+      // Anime4Up: صفحات الحلقات بلا <iframe> ولا قائمة مرايا — الخوادم
+      // تُحلّ عبر نقطة A4SL الخاصة بالموقع (POST ?a4sl_media=1)،
+      // ويُفضَّل videa لأنه مدعوم أصلاً في AniDoa.
+      if (players.length < 8 && providerId === "anime4up" && !anime4UpResolved) {
+        anime4UpResolved = true;
+        for (const serverPlayer of await resolveAnime4UpServerPlayers(html, finalUrl, fetchImpl)) {
+          const videoKey = serverPlayer.playerType + ":" + (serverPlayer.dailymotionVideoId || serverPlayer.videaVideoId || "");
+          if (seen.has(videoKey)) continue;
+          seen.add(videoKey);
+          players.push(serverPlayer);
         }
       }
       if (players.length) {

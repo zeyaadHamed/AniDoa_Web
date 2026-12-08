@@ -12,6 +12,11 @@
  *   still serves some episode links, so it stays as a failover host.
  *   Episode pages are JS-driven (li[data-watch] hashes, no static iframe),
  *   so Anime4Up playback is not extractable by static parsing.
+ *   2026-12-08: the anime list page /قائمة-الأنمي/ 404s on EVERY mirror
+ *   (the site removed it), which emptied /library/anime once the browse
+ *   cache expired. Browse now uses the type archives (/anime-type/tv2/ for
+ *   TV, movie-3 for movies, ona1 for ONA — 24 series + posters each, page
+ *   1), with the homepage as a last fallback.
  * - WIT: witanime.site is the real catalog (Blogger-style search
  *   /search?q=, series /anime/<slug>, episodes /watch/<slug>/<n>).
  *   witanime.net / www.witanime.net are now marketing landing pages with
@@ -33,7 +38,7 @@ export const PROVIDERS = [
     kind: "anime",
     mirrors: ["https://animee4up.com", "https://w1.anime4up.rest", "https://anime4up.bond", "https://anime4up.moe", "https://anime4up.rest", "https://anime4up.com"],
     searchTemplate: "/?s={q}",
-    browseUrls: ["/%D9%82%D8%A7%D8%A6%D9%85%D8%A9-%D8%A7%D9%84%D8%A3%D9%86%D9%85%D9%8A/", "/"],
+    browseUrls: ["/anime-type/tv2/", "/anime-type/movie-3/", "/anime-type/ona1/", "/"],
   },
   {
     id: "witanime",

@@ -904,6 +904,13 @@ async function getBrowseData(env, providerId, forceRefresh) {
   }
   try {
     const fresh = await fetchProviderBrowse(providerId);
+    // لا تُستبدل قائمة محفوظة صالحة بنتيجة فارغة: إن فشل التصفح الكامل
+    // (كل المسارات 404 — كما حدث لقائمة Anime4Up في 2026-12-08) كانت
+    // النتيجة الفارغة تُحفظ فوق القائمة الجيدة فتفرغ المكتبة حتى إصلاح
+    // المصدر. تُعرض آخر نسخة محفوظة مع ملاحظة الخطأ بدل صفحة فارغة.
+    if ((!fresh.series || fresh.series.length === 0) && cached && Array.isArray(cached.series) && cached.series.length > 0) {
+      return { ...cached, error: (fresh && fresh.error) || "تعذر تحديث القائمة — تُعرض آخر نسخة محفوظة." };
+    }
     try {
       await kvPutJson(env, key, fresh);
     } catch (e) {

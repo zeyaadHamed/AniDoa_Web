@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, resolveCanonicalSeries } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -974,5 +974,160 @@ describe("stale series URL canonicalization (2026-12-08)", () => {
     const series = await fetchProviderSeries("anime4up", "https://animee4up.com/anime/one-piece-gfjgfh/", fetchImpl);
     assert.equal(series.episodeCount, 1);
     assert.equal(searches, 0);
+  });
+});
+
+describe("Anime4Up browse archives + A4SL server resolution + private DM rejection (2026-12-08)", () => {
+  const VIDEA_HASH = "b".repeat(64);
+  const VOE_HASH = "a".repeat(64);
+  const DOOD_HASH = "c".repeat(64);
+  const A4SL_HTML =
+    '<script>const episodeId = 118182; const episodeData = "118182";</script>' +
+    '<li class="watch-server-item" data-watch="' + VOE_HASH + '"><bdi class="watch-server-name">voe.sx</bdi></li>' +
+    '<li class="watch-server-item" data-watch="' + VIDEA_HASH + '"><bdi class="watch-server-name">videa</bdi></li>' +
+    '<li class="watch-server-item" data-watch="' + DOOD_HASH + '"><bdi class="watch-server-name">DoodStream</bdi></li>';
+
+  it("parses Anime4Up server hashes, names and episodeId from an episode page", () => {
+    const parsed = parseAnime4UpServers(A4SL_HTML);
+    assert.equal(parsed.episodeId, "118182");
+    assert.equal(parsed.servers.length, 3);
+    assert.deepEqual(parsed.servers.map((s) => s.name), ["voe.sx", "videa", "DoodStream"]);
+    assert.equal(parsed.servers[1].hash, VIDEA_HASH);
+  });
+
+  it("returns no servers and no episodeId for a page without the A4SL block", () => {
+    const parsed = parseAnime4UpServers("<html><body>no players here</body></html>");
+    assert.equal(parsed.episodeId, "");
+    assert.deepEqual(parsed.servers, []);
+  });
+
+  it("resolves the videa server first and skips unsupported or empty resolves", async () => {
+    const calls = [];
+    const players = await resolveAnime4UpServerPlayers(A4SL_HTML, "https://animee4up.com/episode/one-piece-1158/", async (url, init) => {
+      calls.push({ url: String(url), method: init && init.method, body: String((init && init.body) || "") });
+      if (init && init.method === "POST") {
+        if (String(init.body || "").includes("id=" + VIDEA_HASH)) {
+          return new Response(JSON.stringify({ play: "https://videa.hu/player?v=AbCdEf1234567890" }), { status: 200 });
+        }
+        if (String(init.body || "").includes("id=" + VOE_HASH)) {
+          return new Response(JSON.stringify({ play: "https://voe.sx/e/abc123" }), { status: 200 });
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      }
+      return new Response("{}", { status: 200 });
+    });
+    assert.equal(calls.filter((c) => c.method === "POST").length, 3);
+    assert.ok(calls.some((c) => c.url.includes("a4sl_media=1")), "expected the A4SL resolve query");
+    assert.ok(calls.every((c) => !c.url.includes("#")), "resolve URL must not carry a hash");
+    assert.equal(players.length, 1);
+    assert.equal(players[0].playerType, "videa");
+    assert.equal(players[0].videaVideoId, "AbCdEf1234567890");
+    assert.equal(players[0].serverName, "videa");
+  });
+
+  it("resolves a Dailymotion embed from an Anime4Up server", async () => {
+    const players = await resolveAnime4UpServerPlayers(A4SL_HTML, "https://animee4up.com/episode/one-piece-1158/", async (url, init) => {
+      if (init && init.method === "POST" && String(init.body || "").includes("id=" + VIDEA_HASH)) {
+        return new Response(JSON.stringify({ play: "https://www.dailymotion.com/embed/video/k7eni3msyGj23aNgt3s" }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+    assert.equal(players.length, 1);
+    assert.equal(players[0].playerType, "dailymotion");
+    assert.equal(players[0].dailymotionVideoId, "k7eni3msyGj23aNgt3s");
+    assert.equal(players[0].playerId, "xhojl");
+  });
+
+  it("returns no players when the episode page has no episodeId", async () => {
+    let posts = 0;
+    const players = await resolveAnime4UpServerPlayers(A4SL_HTML.replace("const episodeId = 118182;", ""), "https://animee4up.com/episode/one-piece-1158/", async (url, init) => {
+      if (init && init.method === "POST") posts++;
+      return new Response("{}", { status: 200 });
+    });
+    assert.equal(posts, 0);
+    assert.deepEqual(players, []);
+  });
+
+  it("extracts a Videa player from an Anime4Up episode page end to end", async () => {
+    const result = await fetchProviderEpisode("anime4up", "https://animee4up.com/episode/one-piece-1158/", async (url, init) => {
+      if (init && init.method === "POST" && String(init.body || "").includes("id=" + VIDEA_HASH)) {
+        return new Response(JSON.stringify({ play: "https://videa.hu/player?v=AbCdEf1234567890" }), { status: 200 });
+      }
+      if (init && init.method === "POST") return new Response(JSON.stringify({}), { status: 200 });
+      return new Response(A4SL_HTML, { status: 200 });
+    });
+    assert.equal(result.players.length, 1);
+    assert.equal(result.players[0].playerType, "videa");
+    assert.equal(result.players[0].videaVideoId, "AbCdEf1234567890");
+  });
+
+  it("drops private or deleted Dailymotion videos but keeps players when the access check fails", async () => {
+    const players = [
+      { playerType: "dailymotion", playerId: "xhojl", dailymotionVideoId: "private111", embedUrl: "https://geo.dailymotion.com/player/xhojl.html?video=private111", label: "Dailymotion" },
+      { playerType: "dailymotion", playerId: "xhojl", dailymotionVideoId: "gone22222", embedUrl: "https://geo.dailymotion.com/player/xhojl.html?video=gone22222", label: "Dailymotion" },
+      { playerType: "dailymotion", playerId: "xhojl", dailymotionVideoId: "public333", embedUrl: "https://geo.dailymotion.com/player/xhojl.html?video=public333", label: "Dailymotion" },
+      { playerType: "dailymotion", playerId: "xhojl", dailymotionVideoId: "flaky4444", embedUrl: "https://geo.dailymotion.com/player/xhojl.html?video=flaky4444", label: "Dailymotion" },
+    ];
+    const validated = await validatePlayers(players, async (url) => {
+      const u = String(url);
+      if (u.includes("api.dailymotion.com/video/private111?fields=private,status")) {
+        return new Response(JSON.stringify({ private: true, status: "published" }), { status: 200 });
+      }
+      if (u.includes("api.dailymotion.com/video/gone22222?fields=private,status")) {
+        return new Response("gone", { status: 404 });
+      }
+      if (u.includes("api.dailymotion.com/video/public333?fields=private,status")) {
+        return new Response(JSON.stringify({ private: false, status: "published" }), { status: 200 });
+      }
+      if (u.includes("api.dailymotion.com/video/flaky4444?fields=private,status")) {
+        throw new Error("boom");
+      }
+      if (u.includes("/subtitles")) return new Response(JSON.stringify({ list: [] }), { status: 200 });
+      return new Response("{}", { status: 200 });
+    });
+    assert.equal(validated.length, 2);
+    assert.ok(validated.some((p) => p.dailymotionVideoId === "public333"));
+    // The access check throwing keeps the player (fail-open); only the
+    // oEmbed check decides "verified" here, and it succeeded.
+    assert.ok(validated.some((p) => p.dailymotionVideoId === "flaky4444"));
+  });
+
+  it("browses the Anime4Up type archives instead of the removed list page", async () => {
+    const requested = [];
+    const archiveHtml = (titles) =>
+      titles.map((t) => '<a href="https://animee4up.com/anime/' + t.slug + '/"><img src="https://animee4up.com/wp-content/uploads/' + t.slug + '.jpg">' + t.title + "</a>").join("");
+    const browse = await fetchProviderBrowse("anime4up", async (url) => {
+      requested.push(String(url));
+      const u = String(url);
+      if (u.includes("/anime-type/tv2/")) {
+        return new Response(archiveHtml([
+          { slug: "black-clover-2nd-season", title: "Black Clover 2nd Season" },
+          { slug: "bleach-sennen-kessen-hen", title: "Bleach" },
+        ]), { status: 200 });
+      }
+      if (u.includes("/anime-type/movie-3/")) {
+        return new Response(archiveHtml([
+          { slug: "one-piece-film-red", title: "One Piece Film Red" },
+        ]), { status: 200 });
+      }
+      if (u.includes("/anime-type/ona1/")) {
+        return new Response(archiveHtml([
+          { slug: "detective-conan-ona", title: "Detective Conan ONA" },
+        ]), { status: 200 });
+      }
+      if (u.includes("/anime/")) {
+        return new Response(
+          '<meta property="og:image" content="https://animee4up.com/wp-content/uploads/poster.jpg" />' +
+          '<a href="/episode/one-piece-1180/">One Piece 1180</a>',
+          { status: 200 }
+        );
+      }
+      return new Response("", { status: 200 });
+    });
+    assert.ok(!requested.some((u) => u.includes("%D9%82") || u.includes("قائمة")), "must not request the removed list page");
+    assert.ok(requested.some((u) => u.includes("/anime-type/tv2/")), "expected the TV archive to be fetched");
+    assert.ok(browse.series.length >= 4, "expected series from all three archives, got " + browse.series.length);
+    assert.ok(browse.series.some((item) => item.title.includes("Black Clover")));
+    assert.ok(browse.series.every((item) => item.thumbnail && item.thumbnail.startsWith("https://animee4up.com/")));
   });
 });
