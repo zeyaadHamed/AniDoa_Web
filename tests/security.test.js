@@ -93,6 +93,29 @@ describe("securityHeaders", () => {
     assert.ok(headers["Strict-Transport-Security"].includes("max-age=31536000"));
   });
 
+  it("img-src allows every live poster host, including the Anime4Up mirror (2026-12-08)", () => {
+    const headers = securityHeaders();
+    const csp = headers["Content-Security-Policy"];
+    const imgSrc = csp.split(";").find((d) => d.trim().startsWith("img-src")) || "";
+    // Live audit: Anime4Up browse 60/60 + latest 30/30 posters live on animee4up.com,
+    // AnimXin 57/57 + 28/28 on animxin.asia, Dailymotion thumbs on *.dmcdn.net.
+    // animee4up.com was missing here, so every real browser blocked all 60 anime
+    // posters even though the HTML contained correct <img> tags.
+    for (const host of [
+      "https://animee4up.com",
+      "https://*.animee4up.com",
+      "https://animxin.asia",
+      "https://*.dmcdn.net",
+    ]) {
+      assert.ok(imgSrc.includes(host), `img-src must allow poster host ${host}`);
+    }
+    // Sibling Anime4Up mirrors and the WIT www mirror: pages fetched from them
+    // resolve thumbnails against their own host, so they must be allowed too.
+    for (const host of ["https://w1.anime4up.rest", "https://anime4up.bond", "https://*.witanime.net"]) {
+      assert.ok(imgSrc.includes(host), `img-src must allow mirror host ${host}`);
+    }
+  });
+
   it("withSecurityHeaders merges headers into a new Response", async () => {
     const original = new Response("hello", {
       status: 200,

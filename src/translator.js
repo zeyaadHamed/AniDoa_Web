@@ -54,6 +54,8 @@ export const DONGHUA_GLOSSARY = {
   "God King": "ملك الآلهة",
   "Dark Night King": "ملك الليل المظلم",
   "Purple Mountain": "الجبل الأرجواني",
+  // الترجمات الإنجليزية الآلية تنطق الجبل باسمه الصوتي Wangshan لا Purple Mountain.
+  "Wangshan": "الجبل الأرجواني",
 };
 
 /**
@@ -311,7 +313,7 @@ export function buildPrompt(chunk, contextCues) {
     "   Foundation Establishment = تأسيس الأساس | Divine Sense = الإحساس الإلهي\n" +
     "   Spiritual Energy = الطاقة الروحية | Inner Disciple = تلميذ داخلي | Outer Disciple = تلميذ خارجي\n" +
     "   Sect Master = زعيم الطائفة | Grand Elder = الشيخ الأكبر\n" +
-    "   God King = ملك الآلهة | Dark Night King = ملك الليل المظلم | Purple Mountain = الجبل الأرجواني\n" +
+    "   God King = ملك الآلهة | Dark Night King = ملك الليل المظلم | Purple Mountain = الجبل الأرجواني | Wangshan = الجبل الأرجواني\n" +
     "\n" +
     "4) أسماء الشخصيات والأماكن: انقلها صوتياً بالعربية (Transliteration) وحافظ على نفس الكتابة في كل الدفعة.\n" +
     "   لا تترك أي كلمة إنجليزية في النص المترجم إلا أسماء الأعلام عند الضرورة القصوى.\n" +
