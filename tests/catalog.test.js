@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, normalizeProviderSeriesUrl, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isSynopsisBoilerplate, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks, shahiidSeasonLinkScore, shahiidSeasonSlugCandidates, stripSlugGibberishSuffix, humanizeSlug, fixBareEpisodeTitles } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, normalizeProviderSeriesUrl, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isSynopsisBoilerplate, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks, shahiidSeasonLinkScore, shahiidSeasonSlugCandidates, stripSlugGibberishSuffix, humanizeSlug, fixBareEpisodeTitles, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -2661,5 +2661,173 @@ describe("Batch C Push 3: Shahiid wrong-series + blocked embeds + player order +
   it("humanizeSlug drops the random suffix when deriving a title from a slug", () => {
     assert.equal(humanizeSlug("naruto-shippuuden-sgtfr"), "Naruto Shippuuden");
     assert.equal(humanizeSlug("one-piece-gfjgfh"), "One Piece");
+  });
+});
+
+describe("Batch D Push 2: Shahiid import mis-resolution (2026-12-08)", () => {
+  it("shahiidImportTitleKey folds double letters and drops qualifiers that do not change the work", () => {
+    assert.equal(shahiidImportTitleKey("أنمي Naruto: Shippuuden مترجم"), "naruto shipuden");
+    assert.equal(shahiidImportTitleKey("Naruto: Shippuden مترجم"), "naruto shipuden", "one p vs two p is the same work");
+    assert.equal(shahiidImportTitleKey("Dragon Ball Z kai مدبلج"), "dragon bal z", "double Latin letters fold on both sides — ball and bal are the same key");
+    assert.equal(shahiidImportTitleKey("أونا Cyberpunk: Edgerunners مترجمة"), "cyberpunk edgeruners", "nn folds like pp — both sides fold, so matching is unaffected");
+    assert.equal(shahiidImportTitleKey("أنمي One Piece ون بيس مترجم"), "one piece ون بيس");
+  });
+
+  it("shahiidTitlesMatch separates Naruto from Naruto Shippuuden but accepts the dubbed Kai season as Dragon Ball Z", () => {
+    assert.equal(shahiidTitlesMatch("Naruto: Shippuuden مترجم", "أنمي Naruto مترجم"), false, "the reported wrong import direction");
+    assert.equal(shahiidTitlesMatch("أنمي Naruto مترجم", "Naruto: Shippuuden مترجم"), false);
+    assert.equal(shahiidTitlesMatch("Dragon Ball Z", "Dragon Ball Z kai مدبلج"), true);
+    assert.equal(shahiidTitlesMatch("", "أنمي Naruto مترجم"), true, "no expected title means no verification");
+    assert.equal(shahiidTitlesMatch("One Piece", "أنمي One Piece ون بيس مترجم"), false, "Arabic tail is part of the Shahiid title key");
+  });
+
+  it("isShahiidArchiveTitle only matches the seasons archive title", () => {
+    assert.equal(isShahiidArchiveTitle("مواسم الأنمي Archive – Shahiid Anime"), true);
+    assert.equal(isShahiidArchiveTitle("أنمي Naruto مترجم"), false);
+    assert.equal(isShahiidArchiveTitle(""), false);
+  });
+
+  // خادم Shahiid وهمي مشترك: /series/naruto/ يعيد توجيهاً إلى أرشيف
+  // serie=37298 وفيه رابط موسم واحد (شيبودن)؛ /seasons/naruto/ يعيد
+  // توجيهاً إلى ناروتو الأصلي.
+  function shahiidNarutoFetch(archiveLinks) {
+    return async (input) => {
+      const url = decodeURIComponent(String(input));
+      if (url === "https://shahiid-anime.net/series/naruto/") {
+        return {
+          ok: true, status: 200, url: "https://shahiid-anime.net/seasons/?serie=37298",
+          text: async () => '<html><head><title>مواسم الأنمي Archive – Shahiid Anime</title></head><body>' +
+            archiveLinks + '</body></html>',
+        };
+      }
+      if (url === "https://shahiid-anime.net/seasons/naruto/") {
+        return {
+          ok: true, status: 200, url: "https://shahiid-anime.net/seasons/naruto-مترجم/",
+          text: async () => '<html><head><meta property="og:title" content="أنمي Naruto مترجم" /></head><body>' +
+            '<a href="/episodes/naruto-1/">Naruto الحلقة 1</a>' +
+            '<a href="/episodes/naruto-2/">Naruto الحلقة 2</a>' +
+            '</body></html>',
+        };
+      }
+      if (url === "https://shahiid-anime.net/seasons/naruto-مترجم/") {
+        return {
+          ok: true, status: 200, url,
+          text: async () => '<html><head><meta property="og:title" content="أنمي Naruto مترجم" /></head><body>' +
+            '<a href="/episodes/naruto-1/">Naruto الحلقة 1</a>' +
+            '<a href="/episodes/naruto-2/">Naruto الحلقة 2</a>' +
+            '</body></html>',
+        };
+      }
+      if (url === "https://shahiid-anime.net/seasons/جميع-حلقات-ناروتو-شيبودن/") {
+        return {
+          ok: true, status: 200, url,
+          text: async () => '<html><head><meta property="og:title" content="أنمي Naruto: Shippuuden مترجم" /></head><body>' +
+            '<a href="/episodes/naruto-shippuuden-1/">Naruto: Shippuuden الحلقة 1</a>' +
+            '<a href="/episodes/naruto-shippuuden-2/">Naruto: Shippuuden الحلقة 2</a>' +
+            '</body></html>',
+        };
+      }
+      return { ok: false, status: 404, url, text: async () => "not found" };
+    };
+  }
+
+  it("single-link archive merges the only season and stores the season URL, not the archive URL", async () => {
+    const series = await fetchProviderSeries("shahiid", "https://shahiid-anime.net/series/naruto/",
+      shahiidNarutoFetch('<a href="/seasons/جميع-حلقات-ناروتو-شيبودن/">أنمي Naruto: Shippuuden مترجم</a>'));
+    assert.equal(series.episodeCount, 2);
+    assert.match(series.title, /Shippuuden/);
+    assert.ok(series.sourceUrl.includes("شيبودن"), "sourceUrl must be the season page: " + series.sourceUrl);
+    assert.ok(!series.sourceUrl.includes("serie="), "the archive URL must never be stored: " + series.sourceUrl);
+    assert.ok(series.episodes.every((ep) => ep.url.includes("shippuuden")));
+  });
+
+  it("expectedTitle 'Naruto: Shippuuden' imports Shippuuden, expectedTitle 'Naruto' imports the original", async () => {
+    const links = '<a href="/seasons/جميع-حلقات-ناروتو-شيبودن/">أنمي Naruto: Shippuuden مترجم</a>' +
+      '<a href="/seasons/naruto-مترجم/">أنمي Naruto مترجم</a>';
+    const shippuuden = await fetchProviderSeries("shahiid", "https://shahiid-anime.net/series/naruto/",
+      shahiidNarutoFetch(links), true, { expectedTitle: "Naruto: Shippuuden مترجم" });
+    assert.equal(shippuuden.episodeCount, 2);
+    assert.match(shippuuden.title, /Shippuuden/);
+    assert.ok(shippuuden.episodes.every((ep) => ep.url.includes("shippuuden")));
+    const original = await fetchProviderSeries("shahiid", "https://shahiid-anime.net/series/naruto/",
+      shahiidNarutoFetch(links), true, { expectedTitle: "أنمي Naruto مترجم" });
+    assert.equal(original.episodeCount, 2);
+    assert.match(original.title, /^أنمي Naruto مترجم$/);
+    assert.ok(original.episodes.every((ep) => ep.url.includes("/episodes/naruto-")));
+  });
+
+  it("an archive with no resolvable season throws instead of returning the archive as a series", async () => {
+    const fetchImpl = async (input) => {
+      const url = decodeURIComponent(String(input));
+      if (url === "https://shahiid-anime.net/series/cyberpunk-edgerunners/") {
+        return {
+          ok: true, status: 200, url: "https://shahiid-anime.net/seasons/?serie=98998",
+          text: async () => '<html><head><title>مواسم الأنمي Archive – Shahiid Anime</title></head><body>' +
+            '<a href="/seasons/cyberpunk-edgerunners/">Cyberpunk: Edgerunners</a>' +
+            '<a href="/seasons/cyberpunk-edgerunners-2/">Cyberpunk: Edgerunners 2</a>' +
+            '</body></html>',
+        };
+      }
+      return { ok: false, status: 404, url, text: async () => "not found" };
+    };
+    await assert.rejects(
+      fetchProviderSeries("shahiid", "https://shahiid-anime.net/series/cyberpunk-edgerunners/", fetchImpl),
+      /أرشيف مواسم/
+    );
+  });
+
+  it("DBZ Kai is found via the Arabic slug candidate when the expected title is Dragon Ball Z", async () => {
+    const fetchImpl = async (input) => {
+      const url = decodeURIComponent(String(input));
+      if (url === "https://shahiid-anime.net/series/dragon-ball-z-دراغون-بول-زد/") {
+        return {
+          ok: true, status: 200, url: "https://shahiid-anime.net/seasons/?serie=37349",
+          text: async () => '<html><head><title>مواسم الأنمي Archive – Shahiid Anime</title></head><body>' +
+            '<a href="/seasons/dragon-ball-z-special-1/">Dragon Ball Z Special 1</a>' +
+            '<a href="/seasons/dragon-ball-z-atsumare/">Dragon Ball Z Atsumare</a>' +
+            '</body></html>',
+        };
+      }
+      if (url === "https://shahiid-anime.net/seasons/dragon-ball-z/") {
+        return {
+          ok: true, status: 200, url: "https://shahiid-anime.net/seasons/dragon-ball-z-special-1/",
+          text: async () => '<html><head><meta property="og:title" content="Dragon Ball Z Special 1 مترجم" /></head><body>' +
+            '<a href="/episodes/dragon-ball-z-special-1-1/">Dragon Ball Z Special 1 الحلقة 1</a>' +
+            '</body></html>',
+        };
+      }
+      if (url === "https://shahiid-anime.net/seasons/دراغون-بول-زد/") {
+        return {
+          ok: true, status: 200, url,
+          text: async () => '<html><head><meta property="og:title" content="Dragon Ball Z kai مدبلج" /></head><body>' +
+            '<a href="/episodes/dragon-ball-z-kai-1/">Dragon Ball Z الحلقة 1</a>' +
+            '<a href="/episodes/dragon-ball-z-kai-2/">Dragon Ball Z الحلقة 2</a>' +
+            '</body></html>',
+        };
+      }
+      if (url === "https://shahiid-anime.net/seasons/dragon-ball-z-special-1/") {
+        return {
+          ok: true, status: 200, url,
+          text: async () => '<html><head><meta property="og:title" content="Dragon Ball Z Special 1 مترجم" /></head><body>' +
+            '<a href="/episodes/dragon-ball-z-special-1-1/">Dragon Ball Z Special 1 الحلقة 1</a>' +
+            '</body></html>',
+        };
+      }
+      if (url === "https://shahiid-anime.net/seasons/dragon-ball-z-atsumare/") {
+        return {
+          ok: true, status: 200, url,
+          text: async () => '<html><head><meta property="og:title" content="Dragon Ball Z Atsumare مترجم" /></head><body>' +
+            '<a href="/episodes/dragon-ball-z-atsumare-1/">Dragon Ball Z Atsumare الحلقة 1</a>' +
+            '</body></html>',
+        };
+      }
+      return { ok: false, status: 404, url, text: async () => "not found" };
+    };
+    const series = await fetchProviderSeries("shahiid", "https://shahiid-anime.net/series/dragon-ball-z-دراغون-بول-زد/",
+      fetchImpl, true, { expectedTitle: "Dragon Ball Z" });
+    assert.equal(series.episodeCount, 2);
+    assert.match(series.title, /Dragon Ball Z kai/);
+    assert.ok(series.sourceUrl.includes("دراغون-بول-زد"), "Kai season URL must be stored: " + series.sourceUrl);
+    assert.ok(series.episodes.every((ep) => ep.url.includes("kai")));
   });
 });

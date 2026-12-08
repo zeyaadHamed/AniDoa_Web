@@ -2981,3 +2981,121 @@ test("GET /poster retries the origin once on a transient failure (Batch C Push 2
     globalThis.fetch = originalFetch;
   }
 });
+
+test("POST /api/catalog/import rejects a Shahiid title mismatch instead of importing the wrong series (Batch D Push 2, 2026-12-08)", async () => {
+  const kv = makeKv({ "series:index": JSON.stringify([]) });
+  const env = { ANIDOA_KV: kv };
+  const originalFetch = globalThis.fetch;
+  // المصدر نفسه يربط "Naruto: Shippuuden" بأرشيف فيه موسم واحد فقط —
+  // ناروتو الأصلي: العنوان المتوقع شيبودن والمسترجع الأصلي.
+  globalThis.fetch = async (input) => {
+    const url = decodeURIComponent(String(input));
+    if (url === "https://shahiid-anime.net/series/naruto/") {
+      return new Response(
+        '<html><head><title>مواسم الأنمي Archive – Shahiid Anime</title></head><body>' +
+          '<a href="/seasons/naruto-مترجم/">أنمي Naruto مترجم</a></body></html>',
+        { status: 200, headers: { "Content-Type": "text/html" } }
+      );
+    }
+    if (url.includes("/seasons/naruto")) {
+      return new Response(
+        '<html><head><meta property="og:title" content="أنمي Naruto مترجم" /></head><body>' +
+          '<a href="/episodes/naruto-1/">Naruto الحلقة 1</a></body></html>',
+        { status: 200, headers: { "Content-Type": "text/html" } }
+      );
+    }
+    return new Response("not found", { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(
+      jsonRequest("https://anidoa.test/api/catalog/import", "POST", {
+        providerId: "shahiid",
+        url: "https://shahiid-anime.net/series/naruto/",
+        expectedTitle: "Naruto: Shippuuden مترجم",
+      }),
+      env
+    );
+    const body = await response.json();
+    assert.equal(response.status, 422, "mismatch must be refused: " + JSON.stringify(body));
+    assert.match(body.error, /لا يطابق/);
+    assert.deepEqual(JSON.parse(await kv.get("series:index")), [], "nothing must be imported on mismatch");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("POST /api/catalog/import refuses a Shahiid seasons archive as a series (Batch D Push 2, 2026-12-08)", async () => {
+  const kv = makeKv({ "series:index": JSON.stringify([]) });
+  const env = { ANIDOA_KV: kv };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = decodeURIComponent(String(input));
+    if (url.includes("serie=98998")) {
+      return new Response(
+        '<html><head><title>مواسم الأنمي Archive – Shahiid Anime</title></head><body>' +
+          '<a href="/seasons/cyberpunk-edgerunners/">Cyberpunk: Edgerunners</a></body></html>',
+        { status: 200, headers: { "Content-Type": "text/html" } }
+      );
+    }
+    return new Response("not found", { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(
+      jsonRequest("https://anidoa.test/api/catalog/import", "POST", {
+        providerId: "shahiid",
+        url: "https://shahiid-anime.net/seasons/?serie=98998",
+      }),
+      env
+    );
+    const body = await response.json();
+    assert.equal(response.status, 422, "archive must be refused: " + JSON.stringify(body));
+    assert.match(body.error, /أرشيف مواسم/);
+    assert.deepEqual(JSON.parse(await kv.get("series:index")), [], "the archive must not enter the library");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("POST /api/catalog/import keeps an index entry written concurrently during the fetch (Batch D Push 2 D5, 2026-12-08)", async () => {
+  const concurrent = {
+    playlistId: "SRC_" + "c".repeat(24),
+    providerId: "animxin",
+    sourceType: "provider",
+    sourceUrl: "https://animxin.asia/concurrent-series/",
+    title: "Concurrent Series",
+    thumbnail: "",
+    episodeCount: 3,
+    truncated: false,
+    fetchedAt: "2026-12-08T00:00:00.000Z",
+    addedAt: "2026-12-08T00:00:00.000Z",
+  };
+  const kv = makeKv({ "series:index": JSON.stringify([]) });
+  const env = { ANIDOA_KV: kv };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    // طلب آخر يكتب في الفهرس أثناء جلب هذه الصفحة — قراءة قديمة ثم
+    // حفظ كانت ستمحو إدخاله.
+    await kv.put("series:index", JSON.stringify([concurrent]));
+    return new Response(
+      '<title>Test Donghua</title><a href="/test-donghua-episode-1/">Test Donghua Episode 1</a>',
+      { status: 200 }
+    );
+  };
+  try {
+    const response = await worker.fetch(
+      jsonRequest("https://anidoa.test/api/catalog/import", "POST", {
+        providerId: "animxin",
+        url: "https://animexin.dev/anime/test-donghua/",
+      }),
+      env
+    );
+    const body = await response.json();
+    assert.equal(response.status, 200, "import must succeed: " + JSON.stringify(body));
+    const index = JSON.parse(await kv.get("series:index"));
+    assert.equal(index.length, 2, "the concurrent entry must survive the import");
+    assert.ok(index.some((e) => e.playlistId === concurrent.playlistId), "concurrent entry kept");
+    assert.ok(index.some((e) => e.title === "Test Donghua"), "imported series kept");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

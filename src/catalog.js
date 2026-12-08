@@ -1109,6 +1109,40 @@ export function shahiidBaseTitle(title) {
   return normalizeSeriesName(stripped);
 }
 
+/**
+ * D2 (2026-12-08): مفتاح مقارنة عناوين Shahiid للتحقق من الاستيراد —
+ * الاسم الأساسي بعد طيّ الحروف اللاتينية المكررة ("Shippuuden" و
+ * "Shippuden" ← "shipuden") وحذف مؤهلات لا تغيّر العمل ("kai"،
+ * "مدبلج"، "dubbed"، "أونا"، "أوفا"). بهذا يطابق "Dragon Ball Z kai
+ * مدبلج" العنوانَ المتوقع "Dragon Ball Z"، لكن "Naruto" لا يطابق
+ * أبداً "Naruto Shippuuden" — الاتجاه الذي استورد الخطأ (نقرة
+ * "Naruto: Shippuuden" أضافت "أنمي Naruto مترجم" + "Akuyaku
+ * Reijou Tensei Ojisan").
+ */
+export function shahiidImportTitleKey(title) {
+  const base = shahiidBaseTitle(title);
+  if (!base) return "";
+  const tokens = base.split(" ").filter(Boolean);
+  const dropLeading = new Set(["اونا", "اوفا", "فيلم"]);
+  while (tokens.length > 1 && dropLeading.has(tokens[0])) tokens.shift();
+  const dropTrailing = new Set(["kai", "مدبلج", "مدبلجة", "dubbed", "subbed"]);
+  while (tokens.length > 1 && dropTrailing.has(tokens[tokens.length - 1])) tokens.pop();
+  // طيّ الحروف اللاتينية المكررة: Shahiid تكتب "Shippuuden" والبحث
+  // يكتب "Shippuden" أحياناً — كلاهما "shipuden" بعد الطيّ.
+  return tokens.join(" ").replace(/([a-z])\1+/g, "$1").trim();
+}
+
+export function shahiidTitlesMatch(expectedTitle, fetchedTitle) {
+  const expected = shahiidImportTitleKey(expectedTitle);
+  const fetched = shahiidImportTitleKey(fetchedTitle);
+  if (!expected || !fetched) return true;
+  return expected === fetched;
+}
+
+export function isShahiidArchiveTitle(title) {
+  return /مواسم الأنمي/.test(String(title || ""));
+}
+
 function shahiidSlugTokens(slug) {
   const cleaned = String(slug || "")
     .replace(/(?:الموسم|الجزء|season)\s*-?\s*\d{1,2}\b/gi, " ")
@@ -1190,7 +1224,7 @@ export function compareSeasonedEpisodes(a, b) {
   return an - bn;
 }
 
-export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fetch, allowCanonicalize = true) {
+export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fetch, allowCanonicalize = true, options = {}) {
   const provider = safeProvider(providerId);
   if (!provider) throw new Error("مصدر المسلسل غير معروف.");
   let requested;
@@ -1352,18 +1386,29 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
     // «أحدث الحلقات») لا تنتمي لهذا المسلسل — تُلغى قبل دمج المواسم.
     if (isSerieArchive) episodes = [];
     let mergedShahiidBaseTitle = "";
+    // D2: روابط صفحات المواسم المدمجة فعلاً — تُستخدم كمصدر مخزّن
+    // (لا رابط الأرشيف، فهو يستورد 0 حلقة عند إعادة الجلب).
+    const mergedSeasonUrls = [];
     // دمج موسم واحد من رابط /seasons/<slug>/ (يُستخدم للمرشّحات ثم
     // لروابط الأرشيف): يجلب الصفحة ويستخرج حلقاتها ويقبلها فقط إن
     // طابقت قاعدة الاسم الأساسي لأول موسم دُمج بعد تجريد علامات الموسم.
-    const mergeShahiidSeason = async (seasonUrl, expectedSlug) => {
+    // titleKey (D2): عنوان متوقع من نتيجة البحث — تُقبل الصفحة فقط
+    // إن طابق عنوانها العنوان المتوقع بعد التطبيع؛ السلَغ وحده لا
+    // يكفي لأن /seasons/naruto/ يعيد توجيهاً إلى ناروتو الأصلي بينما
+    // المطلوب شيبودن. عندها يُتجاهل فحص السلَغ (العنوان هو الحَكم).
+    const mergeShahiidSeason = async (seasonUrl, expectedSlug, titleKey) => {
       try {
         const seasonResponse = await fetchImpl(seasonUrl, catalogFetchOptions());
         if (!seasonResponse.ok) return false;
+        const seasonFinalUrl = seasonResponse.url || seasonUrl;
+        // الصفحة نفسها دُمجت من قبل (مرشّح وروابط أرشيف تصل للصفحة
+        // نفسها عبر إعادة توجيه) — تُحسب مدمجة دون تكرار حلقاتها.
+        if (mergedSeasonUrls.includes(seasonFinalUrl)) return true;
         // مرشّح /seasons/: إن أعاد المصدر توجيهاً لموسم آخر (السلَغ
         // اللاتيني "dragon-ball-z" يعيد توجيهاً إلى Special 1) فالمرشّح
         // نفسه غير موجود — لا يُدمج الموسم المُعاد توجيهه إليه كأنه
         // المرشّح، وإلا حجب المرشّح العربي الصحيح (Kai).
-        if (expectedSlug) {
+        if (!titleKey && expectedSlug) {
           const finalSlug = seriesSlugFromUrl(providerId, seasonResponse.url || seasonUrl);
           if (normalizeSeriesName(finalSlug) !== normalizeSeriesName(expectedSlug)) return false;
         }
@@ -1371,10 +1416,15 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
         const seasonEpisodes = extractSeriesEpisodes(seasonHtml, seasonResponse.url || seasonUrl, providerId);
         if (!seasonEpisodes.length) return false;
         const seasonTitleMatch = seasonHtml.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i);
-        const seasonBase = seasonTitleMatch && seasonTitleMatch[1] ? shahiidBaseTitle(seasonTitleMatch[1]) : "";
+        const seasonTitle = seasonTitleMatch && seasonTitleMatch[1] ? cleanCatalogTitle(stripTags(seasonTitleMatch[1])) : "";
+        if (titleKey) {
+          if (!seasonTitle || shahiidImportTitleKey(seasonTitle) !== titleKey) return false;
+        }
+        const seasonBase = seasonTitle ? shahiidBaseTitle(seasonTitle) : "";
         if (mergedShahiidBaseTitle && seasonBase && seasonBase !== mergedShahiidBaseTitle) return false;
         if (!mergedShahiidBaseTitle && seasonBase) mergedShahiidBaseTitle = seasonBase;
         shahiidSeasonsMerged = true;
+        mergedSeasonUrls.push(seasonFinalUrl);
         // وسم حلقات هذا الموسم برقمه حتى لا تتداخل أرقام الحلقات بين
         // المواسم في القائمة المدمجة (حلقتا "الحلقة 1" لموسمين مختلفين).
         const seasonNumber = parseShahiidSeasonNumber(seasonHtml, seasonResponse.url || seasonUrl);
@@ -1401,21 +1451,59 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
         return false;
       }
     };
-    // لا رابط موسم مطابق تماماً في الأرشيف؟ جرّب صفحات /seasons/
-    // المرشّحة من السلَغ نفسه قبل قبول مواسم قريبة الاسم — الموسم
-    // الحقيقي قد يحمل سلَغاً بلغة واحدة (DBZ: /seasons/دراغون-بول-زد/).
-    const hasExactArchiveMatch = rankedSeasonLinks.some((u) => shahiidSeasonLinkScore(u, requestedSlug) === 0);
-    if (!hasExactArchiveMatch) {
-      for (const candidate of shahiidSeasonSlugCandidates(requestedSlug)) {
-        const candidateUrl = "https://shahiid-anime.net/seasons/" + encodeURIComponent(candidate) + "/";
-        if (await mergeShahiidSeason(candidateUrl, candidate)) break;
+    // D2: ثلاث مراحل بالترتيب، تتوقف الأولى التي تدمج شيئاً.
+    // (أ) عنوان متوقع من نتيجة البحث — تُدمج فقط المواسم التي يطابق
+    // عنوانها العنوان المتوقع بعد التطبيع (مرشحات السلَغ أولاً ثم
+    // روابط الأرشيف كلها، لا أول 3 فقط). هذا يفصل "Naruto" عن
+    // "Naruto Shippuuden" رغم أن المصدر نفسه يربطهما بنفس الرابط.
+    const expectedTitleKey = options.expectedTitle ? shahiidImportTitleKey(options.expectedTitle) : "";
+    let mergedAny = false;
+    if (expectedTitleKey) {
+      const exactCandidates = [
+        ...shahiidSeasonSlugCandidates(requestedSlug).map((c) => "https://shahiid-anime.net/seasons/" + encodeURIComponent(c) + "/"),
+        ...rankShahiidSeasonLinks(seasonLinks, requestedSlug),
+      ];
+      for (const candidateUrl of exactCandidates) {
+        if (await mergeShahiidSeason(candidateUrl, null, expectedTitleKey)) mergedAny = true;
       }
     }
-    // روابط الأرشيف: تُدمج فقط مواسم العائلة نفسها (درجة 0/1) — رابط
-    // بلا أي صلة (Cyberpunk في صفحة Dragon Ball Z) لا يُدمج أبداً.
-    for (const seasonUrl of rankedSeasonLinks) {
-      if (shahiidSeasonLinkScore(seasonUrl, requestedSlug) === 2) continue;
-      await mergeShahiidSeason(seasonUrl);
+    // (ب) أرشيف فيه موسم واحد فقط — هو موسم المسلسل نفسه ولو لم
+    // يطابق السلَغ عبر اللغتين (ناروتو شيبودن: السلَغ اللاتيني
+    // "naruto" لا يطابق العنوان العربي، فكان المرشّح اللاتيني يدمج
+    // ناروتو الأصلي بدل شيبودن).
+    if (!mergedAny && seasonLinks.length === 1) {
+      mergedAny = await mergeShahiidSeason(seasonLinks[0]);
+    }
+    // (ج) المسار الاحتياطي القديم — مرشحات السلَغ ثم روابط الأرشيف
+    // من العائلة نفسها (درجة 0/1) فقط. لا رابط موسم مطابق تماماً في
+    // الأرشيف؟ جرّب صفحات /seasons/ المرشّحة من السلَغ نفسه قبل قبول
+    // مواسم قريبة الاسم — الموسم الحقيقي قد يحمل سلَغاً بلغة واحدة
+    // (DBZ: /seasons/دراغون-بول-زد/).
+    if (!mergedAny) {
+      const hasExactArchiveMatch = rankedSeasonLinks.some((u) => shahiidSeasonLinkScore(u, requestedSlug) === 0);
+      if (!hasExactArchiveMatch) {
+        for (const candidate of shahiidSeasonSlugCandidates(requestedSlug)) {
+          const candidateUrl = "https://shahiid-anime.net/seasons/" + encodeURIComponent(candidate) + "/";
+          if (await mergeShahiidSeason(candidateUrl, candidate)) { mergedAny = true; break; }
+        }
+      }
+      // روابط الأرشيف: تُدمج فقط مواسم العائلة نفسها (درجة 0/1) — رابط
+      // بلا أي صلة (Cyberpunk في صفحة Dragon Ball Z) لا يُدمج أبداً.
+      for (const seasonUrl of rankedSeasonLinks) {
+        if (shahiidSeasonLinkScore(seasonUrl, requestedSlug) === 2) continue;
+        if (await mergeShahiidSeason(seasonUrl)) mergedAny = true;
+      }
+    }
+    // D2: مصدر المسلسل المخزّن — موسم واحد مدمج: رابط صفحة الموسم
+    // نفسها (لا رابط الأرشيف، فهو يستورد 0 حلقة عند إعادة الجلب)؛
+    // مواسم متعددة من /series/<slug>/: رابط /series/ نفسه حتى يعيد
+    // التحديث الحلّ عبر الأرشيف؛ وإن طُلب الأرشيف مباشرة: أول موسم.
+    if (shahiidSeasonsMerged && mergedSeasonUrls.length === 1) {
+      finalUrl = mergedSeasonUrls[0];
+    } else if (shahiidSeasonsMerged && mergedSeasonUrls.length > 1 && !hasShahiidSerieParam(seriesUrl)) {
+      finalUrl = normalizedSeriesUrl;
+    } else if (shahiidSeasonsMerged && mergedSeasonUrls.length > 1) {
+      finalUrl = mergedSeasonUrls[0];
     }
     // صفحة الموسم الأول بلا لاحقة رقم (عنوان بلا "الموسم" وسلَغ بلا
     // رقم) — إن دُمج أكثر من موسم ولم يُعرف موسم 1، فالبلا رقم هو 1.
@@ -1432,6 +1520,13 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
         }
       }
     }
+  }
+  // D2: عنوان أرشيف مواسم ليس مسلسلاً — يُرفض بدل إرجاع "مواسم
+  // الأنمي Archive" كمسلسل (73 حلقة مختلطة في فحص 2026-12-08).
+  // يُرمى هنا لا في الاستيراد فقط حتى لا تعرض صفحة المسلسل ولا
+  // التحديث الساعي إدخال أرشيف كعمل.
+  if (providerId === "shahiid" && isShahiidArchiveTitle(seriesTitle)) {
+    throw new Error("صفحة أرشيف مواسم Shahiid لا مسلسل — افتح صفحة الموسم نفسها أو ابحث عن المسلسل باسمه.");
   }
   // صفحات ترقيم الحلقات (/page/N/): المسلسلات الطويلة تعرض ~51 حلقة
   // فقط في الصفحة الأولى (One Piece: 1202 حلقة معلنة، 51 رابطاً في

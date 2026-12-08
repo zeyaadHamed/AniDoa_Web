@@ -40,7 +40,7 @@
 
 import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT, createSubtitleDebug, filterGarbageCues, fetchDmArabicCues, computeCaptionOffset, SUB_CACHE_VERSION, normalizeCueTimings } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
-import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, normalizeProviderSeriesUrl, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists, latestEpisodeSeriesTitle, cleanCatalogTitle, stripSlugGibberishSuffix } from "./catalog.js";
+import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, normalizeProviderSeriesUrl, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists, latestEpisodeSeriesTitle, cleanCatalogTitle, stripSlugGibberishSuffix, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
 import {
   stepCatalogIndex,
@@ -271,8 +271,13 @@ async function syncSeriesIndexCount(env, playlistId, episodeCount) {
     // حُذف — يُتحقق من وجود السجل طازجاً قبل الكتابة.
     const stillThere = await kvGetJson(env, "playlist:" + playlistId);
     if (!stillThere) return false;
-    index[at] = { ...index[at], episodeCount, fetchedAt: new Date().toISOString() };
-    await saveSeriesIndex(env, index);
+    // D5: إعادة قراءة الفهرس طازجاً قبل الكتابة — القراءة الأولى قد
+    // تكون قديمة بعد جلب صفحة المسلسل.
+    const fresh = await listSeriesIndex(env);
+    const freshAt = fresh.findIndex((item) => item.playlistId === playlistId);
+    if (freshAt < 0 || fresh[freshAt].episodeCount === episodeCount) return false;
+    fresh[freshAt] = { ...fresh[freshAt], episodeCount, fetchedAt: new Date().toISOString() };
+    await saveSeriesIndex(env, fresh);
     return true;
   } catch (e) {
     console.error("[AniDoa] Sync index count failed:", playlistId, e && e.message);
@@ -409,13 +414,27 @@ async function saveSeriesIndex(env, index) {
   await kvPutJson(env, "series:index", index);
 }
 
+/**
+ * D5 (2026-12-08): حفظ الفهرس بعد إعادة قراءته طازجاً مباشرة قبل
+ * الكتابة — قراءة قديمة ثم حفظ كانت تُحيي مسلسلاً محذوفاً (حذف ثم
+ * استيراد فوري: القراءة القديمة تحوي المحذوف فتُكتب فوق الحذف).
+ * ليست مقارنة-وتبديل ذرية (KV بلا CAS) لكنها تضيّق نافذة السباق من
+ * ثوانٍ/دقائق إلى أجزاء من الثانية.
+ */
+async function saveSeriesIndexFresh(env, mutate) {
+  const fresh = await listSeriesIndex(env);
+  const next = mutate(fresh) || fresh;
+  await saveSeriesIndex(env, next);
+  return next;
+}
+
 async function handleDeleteSeries(request, env, url) {
   const playlistId = url.searchParams.get("playlistId");
   if (!playlistId) return errorResponse("حدد playlistId للحذف.", 400);
   await kvDelete(env, "playlist:" + playlistId);
-  const index = await listSeriesIndex(env);
-  const next = index.filter((s) => s.playlistId !== playlistId);
-  await saveSeriesIndex(env, next);
+  // D5: إعادة قراءة الفهرس طازجاً قبل الحفظ — استيراد بدأ قبل الحذف
+  // وكتب بعده كان يُحيي المحذوف.
+  await saveSeriesIndexFresh(env, (fresh) => fresh.filter((s) => s.playlistId !== playlistId));
   return jsonResponse({ ok: true, message: "تم حذف المسلسل." });
 }
 
@@ -751,11 +770,12 @@ async function migrateSeriesPlaylistId(env, series, legacyPlaylistId, canonicalP
   const migrated = { ...series, playlistId: canonicalPlaylistId };
   await kvPutJson(env, "playlist:" + canonicalPlaylistId, migrated);
   await kvDelete(env, "playlist:" + legacyPlaylistId);
-  const index = await listSeriesIndex(env);
-  const at = index.findIndex((item) => item.playlistId === legacyPlaylistId);
+  // D5: إعادة قراءة الفهرس طازجاً قبل الكتابة.
+  const fresh = await listSeriesIndex(env);
+  const at = fresh.findIndex((item) => item.playlistId === legacyPlaylistId);
   if (at >= 0) {
-    index[at] = { ...index[at], playlistId: canonicalPlaylistId };
-    await saveSeriesIndex(env, index);
+    fresh[at] = { ...fresh[at], playlistId: canonicalPlaylistId };
+    await saveSeriesIndex(env, fresh);
   }
   return migrated;
 }
@@ -766,9 +786,33 @@ async function handleImportProviderSeries(request, env) {
   const body = parsed.value || {};
   const providerId = typeof body.providerId === "string" ? body.providerId : "";
   const sourceUrl = typeof body.url === "string" ? body.url : "";
+  // D2: العنوان كما ظهر في نتيجة البحث — يُمرَّر للجلب فيتحقق من
+  // أن المسلسل المسترجع هو المطلوب فعلاً (Shahiid تربط "Naruto:
+  // Shippuuden" برابط ناروتو الأصلي نفسه).
+  const expectedTitle = typeof body.expectedTitle === "string" ? body.expectedTitle : "";
+  let found;
   try {
-    const found = await fetchProviderSeries(providerId, sourceUrl);
+    found = await fetchProviderSeries(providerId, sourceUrl, fetch, true, { expectedTitle });
+  } catch (error) {
+    // D2: رفض الأرشيف خطأ إدخال (422) لا عطل خادم (502) — الرسالة
+    // نفسها تُعرض للمستخدم.
+    if (error && error.message && String(error.message).includes("أرشيف مواسم")) {
+      return errorResponse(error.message, 422);
+    }
+    console.error("[AniDoa] Provider import failed:", error && error.message);
+    return errorResponse(error && error.message ? error.message : "فشل استيراد المسلسل.", 502);
+  }
+  try {
     if (!found.episodes.length) return errorResponse("لم أجد حلقات قابلة للاستيراد في صفحة المسلسل.", 422);
+    // D2: أرشيف مواسم ليس مسلسلاً، وعنوان مسترجع لا يطابق العنوان
+    // المطلوب ليس المسلسل المطلوب — يُرفض الاستيراد بدل إضافة عمل
+    // خاطئ إلى المكتبة (ناروتو الأصلي بدل شيبودن، أرشيف 73 حلقة).
+    if (providerId === "shahiid" && isShahiidArchiveTitle(found.title)) {
+      return errorResponse("هذه صفحة أرشيف مواسم لا مسلسل — افتح صفحة الموسم نفسها وأضفها.", 422);
+    }
+    if (providerId === "shahiid" && expectedTitle && !shahiidTitlesMatch(expectedTitle, found.title)) {
+      return errorResponse("العنوان المسترجع «" + found.title + "» لا يطابق «" + expectedTitle + "» — لم يُستورد حتى لا يُضاف مسلسل خاطئ. جرّب فتح صفحة المسلسل نفسها.", 422);
+    }
     const playlistId = await canonicalSeriesId(providerId, found.sourceUrl);
     // ترحيل إدخال إرث: نفس المسلسل مخزّن تحت معرّف مرآة قديم — يُحذف
     // المفتاح القديم من الفهرس حتى لا يتكرر المسلسل، ثم يُستورد من جديد
@@ -776,12 +820,12 @@ async function handleImportProviderSeries(request, env) {
     const legacy = await findSeriesByCanonicalOrLegacy(env, providerId, found.sourceUrl);
     if (legacy.series && legacy.legacyPlaylistId) {
       await kvDelete(env, "playlist:" + legacy.legacyPlaylistId);
-      const staleIndex = await listSeriesIndex(env);
-      const staleAt = staleIndex.findIndex((item) => item.playlistId === legacy.legacyPlaylistId);
-      if (staleAt >= 0) {
-        staleIndex.splice(staleAt, 1);
-        await saveSeriesIndex(env, staleIndex);
-      }
+      // D5: إعادة قراءة الفهرس طازجاً قبل الحفظ.
+      await saveSeriesIndexFresh(env, (fresh) => {
+        const at = fresh.findIndex((item) => item.playlistId === legacy.legacyPlaylistId);
+        if (at >= 0) fresh.splice(at, 1);
+        return fresh;
+      });
     }
     // مطابقة بالعنوان كملاذ أخير (سلَغ المصدر نفسه مخطئ الإملاء):
     // إدخال مخزّن بالاسم نفسه تحت معرّف مختلف يُحذف حتى لا يتكرر
@@ -789,12 +833,12 @@ async function handleImportProviderSeries(request, env) {
     const titleEntry = await findSeriesByTitle(env, providerId, found.title);
     if (titleEntry && titleEntry.playlistId !== playlistId) {
       await kvDelete(env, "playlist:" + titleEntry.playlistId);
-      const staleIndex = await listSeriesIndex(env);
-      const staleAt = staleIndex.findIndex((item) => item.playlistId === titleEntry.playlistId);
-      if (staleAt >= 0) {
-        staleIndex.splice(staleAt, 1);
-        await saveSeriesIndex(env, staleIndex);
-      }
+      // D5: إعادة قراءة الفهرس طازجاً قبل الحفظ.
+      await saveSeriesIndexFresh(env, (fresh) => {
+        const at = fresh.findIndex((item) => item.playlistId === titleEntry.playlistId);
+        if (at >= 0) fresh.splice(at, 1);
+        return fresh;
+      });
     }
     const episodes = await Promise.all(found.episodes.map(async (episode) => ({
       videoId: await canonicalVideoId(providerId, episode.url),
@@ -827,8 +871,10 @@ async function handleImportProviderSeries(request, env) {
       totalAvailable: found.episodeCount,
     };
     await kvPutJson(env, "playlist:" + playlistId, series);
-    const index = await listSeriesIndex(env);
-    const existingAt = index.findIndex((item) => item.playlistId === playlistId);
+    // D5: إعادة قراءة الفهرس طازجاً قبل الحفظ — الجلب استغرق وقتاً
+    // فالقراءة الأولى قديمة (انظر saveSeriesIndexFresh).
+    const freshIndex = await listSeriesIndex(env);
+    const existingAt = freshIndex.findIndex((item) => item.playlistId === playlistId);
     const entry = {
       playlistId,
       providerId,
@@ -839,11 +885,11 @@ async function handleImportProviderSeries(request, env) {
       episodeCount: episodes.length,
       truncated: series.truncated,
       fetchedAt: series.fetchedAt,
-      addedAt: existingAt >= 0 ? index[existingAt].addedAt : new Date().toISOString(),
+      addedAt: existingAt >= 0 ? freshIndex[existingAt].addedAt : new Date().toISOString(),
     };
-    if (existingAt >= 0) index[existingAt] = entry;
-    else index.unshift(entry);
-    await saveSeriesIndex(env, index);
+    if (existingAt >= 0) freshIndex[existingAt] = entry;
+    else freshIndex.unshift(entry);
+    await saveSeriesIndex(env, freshIndex);
     return jsonResponse({ ok: true, message: "تمت إضافة المسلسل إلى مكتبة AniDoa.", series: entry });
   } catch (error) {
     console.error("[AniDoa] Provider import failed:", error && error.message);
@@ -958,6 +1004,9 @@ async function refreshImportedProviderSeries(env) {
   for (let i = 0; i < Math.min(5, ordered.length); i++) {
     candidates.push(ordered[(start + i) % ordered.length]);
   }
+  // D5: تحديثات الفهرس تُجمع هنا وتُطبَّق على قراءة طازجة في النهاية
+  // (لا على قراءة بداية التشغيل — التحديث الساعي طويل فهي قديمة).
+  const indexPatches = new Map();
   const outcomes = await Promise.all(candidates.map(async (entry) => {
     const existing = await kvGetJson(env, "playlist:" + entry.playlistId);
     if (!existing || !existing.sourceUrl || !existing.providerId) return { playlistId: entry.playlistId, skipped: true };
@@ -996,15 +1045,24 @@ async function refreshImportedProviderSeries(env) {
         totalAvailable: fresh.episodeCount,
       };
       await kvPutJson(env, "playlist:" + entry.playlistId, updated);
-      const at = index.findIndex((item) => item.playlistId === entry.playlistId);
-      if (at >= 0) index[at] = { ...index[at], title: updated.title, thumbnail: updated.thumbnail, episodeCount: episodes.length, truncated: updated.truncated, fetchedAt: updated.fetchedAt };
+      indexPatches.set(entry.playlistId, { title: updated.title, thumbnail: updated.thumbnail, episodeCount: episodes.length, truncated: updated.truncated, fetchedAt: updated.fetchedAt });
       return { playlistId: entry.playlistId, episodeCount: episodes.length };
     } catch (error) {
       console.error("[AniDoa] Provider series refresh failed:", entry.playlistId, error && error.message);
       return { playlistId: entry.playlistId, error: error && error.message };
     }
   }));
-  await saveSeriesIndex(env, index);
+  // D5: تُطبَّق تحديثات الفهرس على قراءة طازجة قبل الحفظ — التحديث
+  // الساعي طويل (جلب 5 مسلسلات) فقراءته الأولى قديمة حتماً، وكتابتها
+  // كانت تُحيي مسلسلاً حُذف أثناء التشغيل.
+  if (indexPatches.size) {
+    const fresh = await listSeriesIndex(env);
+    for (const [playlistId, patch] of indexPatches) {
+      const at = fresh.findIndex((item) => item.playlistId === playlistId);
+      if (at >= 0) fresh[at] = { ...fresh[at], ...patch };
+    }
+    await saveSeriesIndex(env, fresh);
+  }
   if (candidates.length) {
     try {
       await kvPutJson(env, SYNC_CURSOR_KEY, { lastPlaylistId: candidates[candidates.length - 1].playlistId });
@@ -1676,11 +1734,12 @@ async function persistMergedSeriesEpisodes(env, series, episodes) {
   if (!stillThere) return series;
   const updated = { ...series, episodes, fetchedAt: new Date().toISOString() };
   await kvPutJson(env, "playlist:" + series.playlistId, updated);
-  const index = await listSeriesIndex(env);
-  const at = index.findIndex((item) => item.playlistId === series.playlistId);
+  // D5: إعادة قراءة الفهرس طازجاً قبل الكتابة.
+  const fresh = await listSeriesIndex(env);
+  const at = fresh.findIndex((item) => item.playlistId === series.playlistId);
   if (at >= 0) {
-    index[at] = { ...index[at], episodeCount: episodes.length, fetchedAt: updated.fetchedAt };
-    await saveSeriesIndex(env, index);
+    fresh[at] = { ...fresh[at], episodeCount: episodes.length, fetchedAt: updated.fetchedAt };
+    await saveSeriesIndex(env, fresh);
   }
   return updated;
 }
