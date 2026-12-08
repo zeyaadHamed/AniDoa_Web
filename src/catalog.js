@@ -1120,7 +1120,11 @@ export function shahiidBaseTitle(title) {
  * Reijou Tensei Ojisan").
  */
 export function shahiidImportTitleKey(title) {
-  const base = shahiidBaseTitle(title);
+  // لاحقة اسم الموقع في og:title ("– Shahiid Anime") ليست جزءاً من
+  // العمل — نتائج البحث لا تحملها، فتُجرَّد قبل المقارنة وإلا رُفض
+  // استيراد صحيح (ناروتو شيبودن الحي: 422 خطأً في 2026-12-08).
+  const withoutSite = String(title || "").replace(/\s*[–—\-|]\s*shahiid anime\s*$/i, "");
+  const base = shahiidBaseTitle(withoutSite);
   if (!base) return "";
   const tokens = base.split(" ").filter(Boolean);
   const dropLeading = new Set(["اونا", "اوفا", "فيلم"]);

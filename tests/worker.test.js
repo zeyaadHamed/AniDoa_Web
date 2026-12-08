@@ -2999,7 +2999,7 @@ test("POST /api/catalog/import rejects a Shahiid title mismatch instead of impor
     }
     if (url.includes("/seasons/naruto")) {
       return new Response(
-        '<html><head><meta property="og:title" content="أنمي Naruto مترجم" /></head><body>' +
+        '<html><head><meta property="og:title" content="أنمي Naruto مترجم – Shahiid Anime" /></head><body>' +
           '<a href="/episodes/naruto-1/">Naruto الحلقة 1</a></body></html>',
         { status: 200, headers: { "Content-Type": "text/html" } }
       );

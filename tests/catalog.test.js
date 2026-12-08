@@ -2578,7 +2578,7 @@ describe("Batch C Push 3: Shahiid wrong-series + blocked embeds + player order +
       if (url === "https://shahiid-anime.net/seasons/دراغون-بول-زد/") {
         return {
           ok: true, status: 200, url,
-          text: async () => '<html><head><meta property="og:title" content="Dragon Ball Z kai مدبلج" /></head><body>' +
+          text: async () => '<html><head><meta property="og:title" content="Dragon Ball Z kai مدبلج – Shahiid Anime" /></head><body>' +
             '<a href="/episodes/dragon-ball-z-kai-1/">Dragon Ball Z kai الحلقة 1</a>' +
             '<a href="/episodes/dragon-ball-z-kai-2/">Dragon Ball Z kai الحلقة 2</a>' +
             '</body></html>',
@@ -2671,12 +2671,15 @@ describe("Batch D Push 2: Shahiid import mis-resolution (2026-12-08)", () => {
     assert.equal(shahiidImportTitleKey("Dragon Ball Z kai مدبلج"), "dragon bal z", "double Latin letters fold on both sides — ball and bal are the same key");
     assert.equal(shahiidImportTitleKey("أونا Cyberpunk: Edgerunners مترجمة"), "cyberpunk edgeruners", "nn folds like pp — both sides fold, so matching is unaffected");
     assert.equal(shahiidImportTitleKey("أنمي One Piece ون بيس مترجم"), "one piece ون بيس");
+    assert.equal(shahiidImportTitleKey("أنمي Naruto: Shippuuden مترجم – Shahiid Anime"), "naruto shipuden", "the og:title site suffix is not part of the work");
+    assert.equal(shahiidImportTitleKey("Dragon Ball Z kai مدبلج – Shahiid Anime"), "dragon bal z");
   });
 
   it("shahiidTitlesMatch separates Naruto from Naruto Shippuuden but accepts the dubbed Kai season as Dragon Ball Z", () => {
     assert.equal(shahiidTitlesMatch("Naruto: Shippuuden مترجم", "أنمي Naruto مترجم"), false, "the reported wrong import direction");
     assert.equal(shahiidTitlesMatch("أنمي Naruto مترجم", "Naruto: Shippuuden مترجم"), false);
     assert.equal(shahiidTitlesMatch("Dragon Ball Z", "Dragon Ball Z kai مدبلج"), true);
+    assert.equal(shahiidTitlesMatch("Naruto: Shippuuden مترجم", "أنمي Naruto: Shippuuden مترجم – Shahiid Anime"), true, "search title has no site suffix, fetched title does");
     assert.equal(shahiidTitlesMatch("", "أنمي Naruto مترجم"), true, "no expected title means no verification");
     assert.equal(shahiidTitlesMatch("One Piece", "أنمي One Piece ون بيس مترجم"), false, "Arabic tail is part of the Shahiid title key");
   });
@@ -2703,7 +2706,7 @@ describe("Batch D Push 2: Shahiid import mis-resolution (2026-12-08)", () => {
       if (url === "https://shahiid-anime.net/seasons/naruto/") {
         return {
           ok: true, status: 200, url: "https://shahiid-anime.net/seasons/naruto-مترجم/",
-          text: async () => '<html><head><meta property="og:title" content="أنمي Naruto مترجم" /></head><body>' +
+          text: async () => '<html><head><meta property="og:title" content="أنمي Naruto مترجم – Shahiid Anime" /></head><body>' +
             '<a href="/episodes/naruto-1/">Naruto الحلقة 1</a>' +
             '<a href="/episodes/naruto-2/">Naruto الحلقة 2</a>' +
             '</body></html>',
@@ -2712,7 +2715,7 @@ describe("Batch D Push 2: Shahiid import mis-resolution (2026-12-08)", () => {
       if (url === "https://shahiid-anime.net/seasons/naruto-مترجم/") {
         return {
           ok: true, status: 200, url,
-          text: async () => '<html><head><meta property="og:title" content="أنمي Naruto مترجم" /></head><body>' +
+          text: async () => '<html><head><meta property="og:title" content="أنمي Naruto مترجم – Shahiid Anime" /></head><body>' +
             '<a href="/episodes/naruto-1/">Naruto الحلقة 1</a>' +
             '<a href="/episodes/naruto-2/">Naruto الحلقة 2</a>' +
             '</body></html>',
@@ -2721,7 +2724,7 @@ describe("Batch D Push 2: Shahiid import mis-resolution (2026-12-08)", () => {
       if (url === "https://shahiid-anime.net/seasons/جميع-حلقات-ناروتو-شيبودن/") {
         return {
           ok: true, status: 200, url,
-          text: async () => '<html><head><meta property="og:title" content="أنمي Naruto: Shippuuden مترجم" /></head><body>' +
+          text: async () => '<html><head><meta property="og:title" content="أنمي Naruto: Shippuuden مترجم – Shahiid Anime" /></head><body>' +
             '<a href="/episodes/naruto-shippuuden-1/">Naruto: Shippuuden الحلقة 1</a>' +
             '<a href="/episodes/naruto-shippuuden-2/">Naruto: Shippuuden الحلقة 2</a>' +
             '</body></html>',
@@ -2752,7 +2755,7 @@ describe("Batch D Push 2: Shahiid import mis-resolution (2026-12-08)", () => {
     const original = await fetchProviderSeries("shahiid", "https://shahiid-anime.net/series/naruto/",
       shahiidNarutoFetch(links), true, { expectedTitle: "أنمي Naruto مترجم" });
     assert.equal(original.episodeCount, 2);
-    assert.match(original.title, /^أنمي Naruto مترجم$/);
+    assert.match(original.title, /^أنمي Naruto مترجم – Shahiid Anime$/);
     assert.ok(original.episodes.every((ep) => ep.url.includes("/episodes/naruto-")));
   });
 
@@ -2799,7 +2802,7 @@ describe("Batch D Push 2: Shahiid import mis-resolution (2026-12-08)", () => {
       if (url === "https://shahiid-anime.net/seasons/دراغون-بول-زد/") {
         return {
           ok: true, status: 200, url,
-          text: async () => '<html><head><meta property="og:title" content="Dragon Ball Z kai مدبلج" /></head><body>' +
+          text: async () => '<html><head><meta property="og:title" content="Dragon Ball Z kai مدبلج – Shahiid Anime" /></head><body>' +
             '<a href="/episodes/dragon-ball-z-kai-1/">Dragon Ball Z الحلقة 1</a>' +
             '<a href="/episodes/dragon-ball-z-kai-2/">Dragon Ball Z الحلقة 2</a>' +
             '</body></html>',
