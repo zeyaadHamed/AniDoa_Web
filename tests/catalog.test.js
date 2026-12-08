@@ -1340,3 +1340,34 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
     assert.equal(alternatives.reason, "no-episode-number");
   });
 });
+
+describe("Batch 1 fix: A4SL diagnostics are not repeated (2026-12-08)", () => {
+  it("names each unsupported host once per mirror, without the English duplicate", async () => {
+    const VOE_HASH = "a".repeat(64);
+    const DOOD_HASH = "d".repeat(64);
+    const html =
+      '<script>const episodeId = 145206;</script>' +
+      '<li data-watch="' + VOE_HASH + '"><bdi class="watch-server-name">voe.sx</bdi></li>' +
+      '<li data-watch="' + DOOD_HASH + '"><bdi class="watch-server-name">DoodStream</bdi></li>';
+    let message = "";
+    try {
+      await fetchProviderEpisode("anime4up", "https://animee4up.com/episode/one-piece-1180/", async (url, init) => {
+        if (init && init.method === "POST") {
+          if (String(init.body || "").includes("id=" + VOE_HASH)) {
+            return new Response(JSON.stringify({ play: "https://voe.sx/e/abc123" }), { status: 200 });
+          }
+          return new Response(JSON.stringify({ play: "https://doodstream.com/e/abc123" }), { status: 200 });
+        }
+        return new Response(html, { status: 200 });
+      });
+    } catch (error) {
+      message = error.message;
+    }
+    assert.ok(message, "expected the episode fetch to fail");
+    assert.ok(!message.includes("unsupported host"), "no English duplicate line");
+    // One Arabic line per tried mirror page (3 pages max): the host must
+    // not be repeated twice within a single mirror's diagnostics.
+    assert.equal(message.split("خادم غير قابل للتضمين داخل AniDoa (voe.sx)").length - 1, 3, "voe.sx once per tried mirror, got: " + message);
+    assert.ok(message.includes("خادم غير قابل للتضمين داخل AniDoa (doodstream.com)"));
+  });
+});

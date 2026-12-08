@@ -1968,15 +1968,22 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
       // تُحلّ عبر نقطة A4SL الخاصة بالموقع (POST ?a4sl_media=1)،
       // ويُفضَّل videa لأنه مدعوم أصلاً في AniDoa. يُعاد الحلّ على
       // صفحة مرآة أخرى إن فشل على الأولى، حتى 3 صفحات.
+      let newDiagnostics = [];
       if (players.length < 8 && providerId === "anime4up" && !a4slFoundPlayers && a4slMirrorAttempts < 3) {
         a4slMirrorAttempts++;
+        const diagnosticsBefore = a4slDiagnostics.length;
         const detailed = await resolveAnime4UpServerPlayersDetailed(html, finalUrl, fetchImpl, { cookies: cookieHeader });
         for (const attempt of detailed.attempts) {
-          if (attempt.error) a4slDiagnostics.push(origin + " A4SL " + attempt.name + ": " + attempt.error);
+          // الخادم غير القابل للتضمين يُسجَّل مرة واحدة بالصيغة العربية
+          // أدناه — لا تُكرَّر صيغة "unsupported host" الإنجليزية معها.
+          if (attempt.error && !attempt.error.startsWith("unsupported host")) {
+            a4slDiagnostics.push(origin + " A4SL " + attempt.name + ": " + attempt.error);
+          }
         }
         for (const unsupported of detailed.unsupported) {
           a4slDiagnostics.push(origin + " A4SL " + unsupported.serverName + ": خادم غير قابل للتضمين داخل AniDoa (" + unsupported.host + ")");
         }
+        newDiagnostics = a4slDiagnostics.slice(diagnosticsBefore);
         for (const serverPlayer of detailed.players) {
           const videoKey = serverPlayer.playerType + ":" + (serverPlayer.dailymotionVideoId || serverPlayer.videaVideoId || "");
           if (seen.has(videoKey)) continue;
@@ -1996,10 +2003,10 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
             ...validated[0],
           };
         }
-        failures.push(origin + " all extracted players failed validation" + (a4slDiagnostics.length ? " [" + a4slDiagnostics.join("; ") + "]" : ""));
+        failures.push(origin + " all extracted players failed validation" + (newDiagnostics.length ? " [" + newDiagnostics.join("; ") + "]" : ""));
         continue;
       }
-      failures.push(origin + " no supported public embed found" + (a4slDiagnostics.length ? " [" + a4slDiagnostics.join("; ") + "]" : ""));
+      failures.push(origin + " no supported public embed found" + (newDiagnostics.length ? " [" + newDiagnostics.join("; ") + "]" : ""));
     } catch (error) {
       failures.push(origin + " " + (error && error.name === "TimeoutError" ? "timeout" : "unreachable"));
     }
