@@ -36,6 +36,41 @@ const CSP_DIRECTIVES = [
 /**
  * ترويسات الأمان المطبقة على كل رد من الـ Worker.
  */
+/**
+ * مضيفات صور البوسترات المسموح لوكيل البوسترات (/poster) بجلبها:
+ * نفس مضيفي img-src في CSP أعلاه — أي مضيف يُضاف هنا يجب أن يُضاف
+ * إلى CSP أيضاً. يُستخدم كقائمة واحدة في index.js (الفحص) و ui.js
+ * (بناء الرابط) فلا تنشأ قائمتان منفصلتان تتباعدان مع الوقت.
+ */
+export const POSTER_PROXY_HOSTS = [
+  "animee4up.com",
+  "anime4up.com",
+  "anime4up.moe",
+  "anime4up.rest",
+  "shahiid-anime.net",
+  "animxin.asia",
+  "animexin.dev",
+  "animexin.xyz",
+  "animexin.vip",
+  "witanime.net",
+  "witanime.site",
+  "witanime.rest",
+  "witanime.xyz",
+  "witanime.onl",
+];
+
+/**
+ * هل هذا المضيف مسموح كصورة بوستر (مطابق تماماً، أو نطاق فرعي من
+ * animee4up.com / dmcdn.net)؟ يُستخدم في وكيل البوسترات وفي بناء
+ * روابطه — لا يُجلب أي مضيف خارج هذه القائمة أبداً (لا SSRF).
+ */
+export function isPosterHost(hostname) {
+  const host = String(hostname || "").toLowerCase();
+  if (!host) return false;
+  if (POSTER_PROXY_HOSTS.includes(host)) return true;
+  return host.endsWith(".animee4up.com") || host.endsWith(".dmcdn.net");
+}
+
 export function securityHeaders() {
   return {
     "Content-Security-Policy": CSP_DIRECTIVES,

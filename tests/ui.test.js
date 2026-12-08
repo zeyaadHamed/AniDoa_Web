@@ -436,7 +436,7 @@ describe("renderLibraryPage", () => {
     assert.ok(html.includes("مكتبة الدونغهوا"), "library title missing");
     assert.ok(html.includes("Renegade Immortal"), "series title missing");
     assert.ok(html.includes("/series?provider=animxin&amp;url=https%3A%2F%2Fanimexin.dev%2Frenegade-immortal%2F") || html.includes("/series?provider=animxin&url=https%3A%2F%2Fanimexin.dev%2Frenegade-immortal%2F"), "series page link missing");
-    assert.ok(html.includes("https://animexin.dev/poster.jpg"), "poster missing");
+    assert.ok(html.includes("/poster?u=https%3A%2F%2Fanimexin.dev%2Fposter.jpg"), "poster must go through the same-origin poster proxy");
     assert.ok(html.includes('id="libraryFilter"'), "library filter missing");
     assert.ok(html.includes('href="/library/anime"'), "anime library nav missing");
   });
@@ -469,7 +469,7 @@ describe("renderSeriesPage", () => {
     const episodes = SAMPLE_EPISODES.map((ep, i) => ({ ...ep, episodeNumber: i + 1, sourceUrl: "https://animexin.dev/ep-" + (i + 1) + "/" }));
     const html = renderSeriesPage(series, episodes, { inLibrary: false });
     assert.ok(html.includes("Renegade Immortal"), "series title missing");
-    assert.ok(html.includes("https://animexin.dev/poster.jpg"), "poster missing");
+    assert.ok(html.includes("/poster?u=https%3A%2F%2Fanimexin.dev%2Fposter.jpg"), "poster must go through the same-origin poster proxy");
     assert.ok(html.includes("كل الحلقات (2)"), "episode grid heading missing");
     assert.ok(html.includes("/watch?playlist=" + SAMPLE_SERIES.playlistId), "episode watch link missing");
     assert.ok(html.includes('id="addToLibraryBtn"'), "add-to-library button missing for non-library series");
@@ -901,5 +901,97 @@ describe("Batch 4: poster retry/fallback + mobile overflow (2026-12-08)", () => 
   it("does not add season headers for a single-season list", () => {
     const html = renderSeriesPage(SAMPLE_SERIES, SAMPLE_EPISODES, { inLibrary: true });
     assert.ok(!html.includes('class="season-group-head"'), "single-season lists must render exactly as before");
+  });
+});
+
+describe("Batch 5: poster proxy + sandbox + honest player status + wrapped header (2026-12-08)", () => {
+  it("posterProxyUrl routes allowlisted poster hosts through /poster and leaves other hosts alone", async () => {
+    const { posterProxyUrl } = await import("../src/ui.js");
+    assert.equal(posterProxyUrl("https://animee4up.com/wp-content/uploads/2026/01/kuromukuro.jpg"), "/poster?u=https%3A%2F%2Fanimee4up.com%2Fwp-content%2Fuploads%2F2026%2F01%2Fkuromukuro.jpg");
+    assert.equal(posterProxyUrl("https://shahiid-anime.net/wp-content/uploads/2025/11/dreamland.jpg"), "/poster?u=https%3A%2F%2Fshahiid-anime.net%2Fwp-content%2Fuploads%2F2025%2F11%2Fdreamland.jpg");
+    assert.equal(posterProxyUrl("https://example.com/poster.jpg"), "https://example.com/poster.jpg");
+    assert.equal(posterProxyUrl("http://animee4up.com/poster.jpg"), "http://animee4up.com/poster.jpg");
+    assert.equal(posterProxyUrl(""), "");
+  });
+
+  it("library cards use the poster proxy and decode literal title entities", () => {
+    const html = renderLibraryPage("anime", [
+      {
+        providerId: "anime4up",
+        providerName: "Anime4Up",
+        series: [
+          { providerId: "anime4up", title: "Kuromukuro", url: "https://animee4up.com/anime/kuromukuro/", thumbnail: "https://animee4up.com/wp-content/uploads/2026/01/kuromukuro.jpg", kind: "series" },
+          { providerId: "shahiid", title: "Demons&#039; Crest", url: "https://shahiid-anime.net/series/demons-crest/", thumbnail: "https://shahiid-anime.net/wp-content/uploads/2025/11/demons-crest.jpg", kind: "series" },
+        ],
+        fetchedAt: new Date().toISOString(),
+        error: null,
+      },
+    ]);
+    assert.ok(html.includes('/poster?u=https%3A%2F%2Fanimee4up.com%2Fwp-content%2Fuploads%2F2026%2F01%2Fkuromukuro.jpg'), "Anime4Up poster must go through the same-origin proxy");
+    assert.ok(html.includes("Demons&#39; Crest"), "entity must be decoded then re-escaped, not shown literally");
+    assert.ok(!html.includes("Demons&amp;#039; Crest"), "literal entity must not survive into the card");
+  });
+
+  it("client-rendered posters (swipers, search) go through posterUrl", () => {
+    const html = renderHome([SAMPLE_SERIES]);
+    assert.ok(html.includes("function posterUrl(u)"), "posterUrl helper must be in the home script");
+    assert.ok(html.includes("posterUrl(card.thumbnail)"), "swiper cards must proxy their posters");
+    assert.ok(html.includes("posterUrl(item.thumbnail)"), "catalog search results must proxy their posters");
+  });
+
+  it("generic player iframes are sandboxed without top navigation, and only a verified player says it is ready", () => {
+    const series = {
+      playlistId: "SRC_" + "a".repeat(24),
+      title: "Cyberpunk: Edgerunners",
+      providerId: "shahiid",
+      thumbnail: "https://example.com/poster.jpg",
+    };
+    const episodes = [{ videoId: "DM_" + "e".repeat(24), title: "Episode 1", position: 0 }];
+    const okruPlayer = {
+      playerType: "okru",
+      okruVideoId: "16741369842228",
+      embedUrl: "https://ok.ru/videoembed/16741369842228",
+      label: "Ok.ru",
+      sourceProviderId: "shahiid",
+      sourceProviderName: "Shahiid Anime",
+    };
+    const verifiedHtml = renderExternalWatchPage(series, episodes[0], episodes, {
+      players: [{ ...okruPlayer, verified: true }],
+      selectedPlayerIndex: 0,
+    });
+    assert.ok(verifiedHtml.includes('sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"'), "generic iframe must be sandboxed");
+    assert.ok(!verifiedHtml.includes("allow-top-navigation"), "sandbox must never allow top navigation");
+    assert.ok(verifiedHtml.includes("المشغل جاهز — يُعرض فيديو المصدر داخل AniDoa."), "verified player may say it is ready");
+    const unverifiedHtml = renderExternalWatchPage(series, episodes[0], episodes, {
+      players: [{ ...okruPlayer, verified: false }],
+      selectedPlayerIndex: 0,
+    });
+    assert.ok(!unverifiedHtml.includes("المشغل جاهز — يُعرض فيديو المصدر داخل AniDoa."), "unverified player must not claim to be ready");
+    assert.ok(unverifiedHtml.includes("لم يُتحقَّق منه"), "unverified player must say so plainly");
+  });
+
+  it("header wraps the nav onto its own row on narrow screens so the fourth pill is reachable", () => {
+    const html = renderHome([SAMPLE_SERIES]);
+    assert.ok(html.includes(".header-inner{flex-wrap:wrap}"), "header must wrap on narrow screens");
+    assert.ok(html.includes(".nav{flex:1 1 100%;margin-inline-start:0}"), "nav must take its own full-width row on narrow screens");
+    assert.ok(html.includes(".nav{margin-inline-start:auto;display:flex;gap:8px;align-items:center;overflow-x:auto"), "nav must still scroll on very narrow screens");
+  });
+});
+
+describe("P1: library delete uses two-tap in-page confirmation, no native dialogs (2026-12-08)", () => {
+  it("home delete button confirms in-page on first tap and deletes on second", () => {
+    const html = renderHome([SAMPLE_SERIES]);
+    assert.ok(html.includes("تأكيد الحذف؟"), "first tap must turn the button into an in-page confirm");
+    assert.ok(html.includes("data-confirming"), "confirm state must be tracked on the button");
+    assert.ok(html.includes("فشل الحذف — حاول مجدداً"), "a failed delete must say so on the button itself");
+    assert.ok(!html.includes("window.confirm("), "native confirm must not gate the delete");
+    assert.ok(!html.includes("window.alert("), "native alert must not be the error path");
+  });
+
+  it("series-page delete button confirms in-page on first tap and deletes on second", () => {
+    const series = { ...SAMPLE_SERIES, providerId: "animxin", sourceType: "provider", sourceUrl: "https://animexin.dev/test/" };
+    const html = renderSeriesPage(series, SAMPLE_EPISODES, { inLibrary: true });
+    assert.ok(html.includes("تأكيد الحذف؟"), "series-page delete must confirm in-page first");
+    assert.ok(!html.includes("window.confirm("), "native confirm must not gate the series-page delete");
   });
 });

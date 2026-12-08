@@ -140,7 +140,7 @@ export function sanitizeStoredEpisodes(episodes) {
   return cleaned;
 }
 
-function decodeEntities(value) {
+export function decodeEntities(value) {
   return String(value || "")
     .replace(/&amp;/gi, "&")
     .replace(/&quot;/gi, '"')
@@ -171,7 +171,9 @@ function safeProvider(providerId) {
  * Heavens: The Imperial Path". لا يُخترع شيء — فقط تُزال الزوائد.
  */
 export function cleanCatalogTitle(title) {
-  let text = String(title || "").replace(/\s+/g, " ").trim();
+  // عناوين المصادر تصل أحياناً بكيانات HTML حرفية ("Demons&#039; Crest")
+  // فتُعرض كما هي في البطاقات — فكّها هنا أولاً فينظف كل مسار تمرير.
+  let text = decodeEntities(String(title || "")).replace(/\s+/g, " ").trim();
   if (!text) return "";
   // أخطاء إملائية في سلَغ/عناوين المصدر نفسه (AnimXin يكتب
   // "Shrounding the Heavens" في روابطه) — تُصحَّح قبل أي تنظيف آخر
@@ -1843,32 +1845,45 @@ export async function fetchSeriesMeta(providerId, seriesUrl, fetchImpl = fetch) 
     requested.origin,
     ...provider.mirrors.filter((mirror) => new URL(mirror).hostname !== requested.hostname),
   ];
-  for (const origin of orderedMirrors) {
-    const candidate = new URL(requested.pathname + requested.search + requested.hash, origin);
-    try {
-      const response = await fetchImpl(candidate.toString(), catalogFetchOptions());
-      if (!response.ok) continue;
-      const finalUrl = response.url || candidate.toString();
-      if (!isAllowedProviderHost(provider, new URL(finalUrl).hostname)) continue;
-      const html = await response.text();
-      const imageMatch =
-        html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i) ||
-        html.match(/<meta[^>]+property=["']twitter:image["'][^>]+content=["']([^"']+)/i);
-      const raw = decodeEntities(imageMatch && imageMatch[1] || "").trim();
-      let thumbnail = "";
-      if (raw) {
-        try {
-          const resolved = new URL(raw, finalUrl);
-          if (resolved.protocol === "https:") thumbnail = resolved.href;
-        } catch { /* بلا بوستر */ }
+  // Shahiid: صفحة /series/<slug>/ تُعيد توجيهاً إلى أرشيف /seasons/
+  // العام بلا og:image للمسلسل — صفحة /seasons/<slug>/ نفسها تحمل
+  // البوستر الصحيح، فتُجرَّب كمرشح ثانٍ قبل إعلان غياب البوستر
+  // (العناوين الستة الناقصة في مكتبة الأنمي 2026-12-08).
+  const candidatePaths = [requested.pathname + requested.search + requested.hash];
+  if (providerId === "shahiid") {
+    const seriesSlug = requested.pathname.match(/^\/series\/([^/]+)\/?$/);
+    if (seriesSlug) candidatePaths.push("/seasons/" + seriesSlug[1] + "/");
+  }
+  let bestEpisodeCount = 0;
+  for (const path of candidatePaths) {
+    for (const origin of orderedMirrors) {
+      const candidate = new URL(path, origin);
+      try {
+        const response = await fetchImpl(candidate.toString(), catalogFetchOptions());
+        if (!response.ok) continue;
+        const finalUrl = response.url || candidate.toString();
+        if (!isAllowedProviderHost(provider, new URL(finalUrl).hostname)) continue;
+        const html = await response.text();
+        const imageMatch =
+          html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i) ||
+          html.match(/<meta[^>]+property=["']twitter:image["'][^>]+content=["']([^"']+)/i);
+        const raw = decodeEntities(imageMatch && imageMatch[1] || "").trim();
+        let thumbnail = "";
+        if (raw) {
+          try {
+            const resolved = new URL(raw, finalUrl);
+            if (resolved.protocol === "https:") thumbnail = resolved.href;
+          } catch { /* بلا بوستر */ }
+        }
+        const episodeCount = extractSeriesEpisodes(html, finalUrl, providerId).length;
+        if (episodeCount > bestEpisodeCount) bestEpisodeCount = episodeCount;
+        if (thumbnail) return { thumbnail, episodeCount };
+      } catch {
+        continue;
       }
-      const episodeCount = extractSeriesEpisodes(html, finalUrl, providerId).length;
-      return { thumbnail, episodeCount };
-    } catch {
-      continue;
     }
   }
-  return { thumbnail: "", episodeCount: 0 };
+  return { thumbnail: "", episodeCount: bestEpisodeCount };
 }
 
 export async function fetchProviderBrowse(providerId, fetchImpl = fetch) {
@@ -2466,6 +2481,101 @@ export function extractServerListPlayers(html, finalUrl, maxPlayers = 8) {
 }
 
 /**
+ * تبويبات خوادم Shahiid في صفحة حلقة (.buttosn): كل تبويب يحمل
+ * data-server-id و data-post و data-serv، ويُحلّ بطلب GET إلى
+ * admin-ajax.php الخاص بالموقع نفسه
+ * (?action=codecanal_ajax_request&post=<post>&server_id=<id>&serv=<serv>)
+ * فيُرجع HTML فيه <iframe> بالمشغل الفعلي. الصفحة تعرض 6 خوادم
+ * (مثلاً Ok.ru و Videa و Share4Max) — استخراج الأول وحده (Share4Max)
+ * كان يترك الحلقة بلا بديل حين يخطف Share4Max نقرة التشغيل إلى
+ * إعلانات خارجية (asiafilm.org) بدل تشغيل الفيديو.
+ */
+export function parseShahiidServers(html) {
+  const text = String(html || "");
+  const servers = [];
+  const anchorPattern = /<a\b[^>]*\bclass\s*=\s*(?:"[^"]*\bbuttosn\b[^"]*"|'[^']*\bbuttosn\b[^']*')[^>]*>([\s\S]*?)<\/a>/gi;
+  let match;
+  while ((match = anchorPattern.exec(text))) {
+    const tag = match[0];
+    const idMatch = tag.match(/\bdata-server-id\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
+    const postMatch = tag.match(/\bdata-post\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
+    const servMatch = tag.match(/\bdata-serv\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
+    const serverId = idMatch ? (idMatch[1] || idMatch[2] || "") : "";
+    const post = postMatch ? (postMatch[1] || postMatch[2] || "") : "";
+    const serv = servMatch ? (servMatch[1] || servMatch[2] || "") : "";
+    if (!serverId || !post) continue;
+    const name = stripTags(match[1] || "").trim() || "server";
+    servers.push({ serverId, post, serv, name });
+  }
+  return servers;
+}
+
+const SHAHIID_RESOLVE_MAX_SERVERS = 4;
+const SHAHIID_RESOLVE_TIMEOUT_MS = 15000;
+
+/**
+ * حلّ خوادم Shahiid مع تشخيص كامل لكل محاولة (نسخة مفصّلة): تُرجع
+ * { players, attempts } حيث attempts سجل لكل خادم { name, error }.
+ * يُحلّ أول 4 خوادم من الصفحة (بالترتيب الظاهر فيها)؛ كل خادم يُحلّ
+ * إلى iframe واحد مدعوم (ok.ru / Videa / Odysee / Rumble /
+ * Dailymotion / Share4Max) أو يُسجَّل سبب فشله. النسخة المختصرة
+ * resolveShahiidServerPlayers تُرجع المشغلات فقط.
+ */
+export async function resolveShahiidServerPlayersDetailed(html, finalUrl, fetchImpl = fetch, options = {}) {
+  const servers = parseShahiidServers(html);
+  const players = [];
+  const attempts = [];
+  let origin = "";
+  try { origin = new URL(finalUrl).origin; } catch { return { players, attempts }; }
+  const ajaxBase = origin + "/wp-admin/admin-ajax.php";
+  const seen = new Set();
+  const playerIdFallback = (options && options.playerIdFallback) || "xhojl";
+  for (const server of servers.slice(0, SHAHIID_RESOLVE_MAX_SERVERS)) {
+    try {
+      const params = new URLSearchParams({
+        action: "codecanal_ajax_request",
+        post: server.post,
+        server_id: server.serverId,
+      });
+      if (server.serv) params.set("serv", server.serv);
+      const response = await fetchImpl(ajaxBase + "?" + params.toString(), {
+        method: "GET",
+        redirect: "follow",
+        signal: AbortSignal.timeout(SHAHIID_RESOLVE_TIMEOUT_MS),
+        headers: { ...CATALOG_HEADERS, Referer: finalUrl },
+      });
+      if (!response.ok) {
+        attempts.push({ name: server.name, error: "HTTP " + response.status });
+        continue;
+      }
+      const body = await response.text();
+      const iframePattern = /<iframe\b[^>]*?src\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>/gi;
+      let found = 0;
+      let iframeMatch;
+      while ((iframeMatch = iframePattern.exec(body))) {
+        const src = decodeEntities(iframeMatch[1] || iframeMatch[2] || iframeMatch[3] || "").trim();
+        const player = playerFromEmbedUrl(src, finalUrl, playerIdFallback);
+        if (!player) continue;
+        const videoKey = playerVideoKey(player);
+        if (seen.has(videoKey)) continue;
+        seen.add(videoKey);
+        players.push({ ...player, sourceServerName: server.name });
+        found++;
+      }
+      if (!found) attempts.push({ name: server.name, error: "no supported embed" });
+    } catch (error) {
+      attempts.push({ name: server.name, error: error && error.name === "TimeoutError" ? "timeout" : "unreachable" });
+    }
+  }
+  return { players, attempts };
+}
+
+export async function resolveShahiidServerPlayers(html, finalUrl, fetchImpl = fetch, options = {}) {
+  const detailed = await resolveShahiidServerPlayersDetailed(html, finalUrl, fetchImpl, options);
+  return detailed.players;
+}
+
+/**
  * خوادم Anime4Up في صفحة حلقة (A4SL 1.2): كل <li data-watch="<هاش 64
  * حرفاً>"> يحمل اسم خادم في <bdi class="watch-server-name">، ويُحلّ
  * الخادم بنفس طلب POST الذي يستخدمه مشغّل الموقع نفسه
@@ -2630,6 +2740,7 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
   let a4slMirrorAttempts = 0;
   let a4slFoundPlayers = false;
   const a4slDiagnostics = [];
+  let shahiidResolved = false;
   for (const origin of orderedMirrors) {
     const candidate = new URL(requested.pathname + requested.search + requested.hash, origin);
     try {
@@ -2737,6 +2848,23 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
         }
         if (detailed.players.length) a4slFoundPlayers = true;
       }
+      // Shahiid: تبويبات خوادم الحلقة (.buttosn) تُحلّ عبر admin-ajax
+      // الخاص بالموقع — الافتراضي Share4Max وحده يخطف نقرة التشغيل
+      // إلى إعلانات خارجية (asiafilm.org)؛ Ok.ru و Videa بدائل تعمل.
+      // يُحلّ مرة واحدة لكل حلقة حتى لو نجح iframe الافتراضي.
+      if (players.length < 8 && providerId === "shahiid" && !shahiidResolved) {
+        shahiidResolved = true;
+        const detailed = await resolveShahiidServerPlayersDetailed(html, finalUrl, fetchImpl, { playerIdFallback });
+        for (const attempt of detailed.attempts) {
+          newDiagnostics.push(origin + " Shahiid " + attempt.name + ": " + attempt.error);
+        }
+        for (const serverPlayer of detailed.players) {
+          const videoKey = playerVideoKey(serverPlayer);
+          if (seen.has(videoKey)) continue;
+          seen.add(videoKey);
+          players.push(serverPlayer);
+        }
+      }
       // Yandex Disk: إن حملت صفحة الحلقة رابطاً عاماً (yadi.sk/d/ ...)
       // يُحلّ إلى رابط مباشر ويُفحص — يُعرض فقط عند نجاح الفحص.
       // لا روابط مخترعة: لا رابط عام في الصفحة = لا مشغل Yandex.
@@ -2756,6 +2884,14 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
           }
           if (players.length >= 8) break;
         }
+      }
+      // Shahiid: ترتيب المشغلات يقدّم Ok.ru و Videa على Share4Max —
+      // Share4Max آخر بديل لأنه يخطف نقرة التشغيل إلى إعلانات خارجية.
+      // (التحقق اللاحق يقدّم المتحقَّق منه أولاً مع الحفاظ على هذا
+      // الترتيب داخل كل مجموعة، فلا يُكسر الترتيب هنا.)
+      if (providerId === "shahiid" && players.length > 1) {
+        const rank = { okru: 0, videa: 1, odysee: 2, rumble: 3, dailymotion: 4, share4max: 5, yandex: 6 };
+        players.sort((a, b) => (rank[a.playerType] ?? 9) - (rank[b.playerType] ?? 9));
       }
       if (players.length) {
         const detailed = await validatePlayersDetailed(players, fetchImpl);

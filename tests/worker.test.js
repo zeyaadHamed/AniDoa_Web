@@ -1077,7 +1077,7 @@ test("GET /api/catalog/browse returns a provider list and caches it", async () =
     assert.equal(firstBody.series[0].title, "Martial Master");
     const second = await worker.fetch(new Request("https://anidoa.test/api/catalog/browse?provider=animxin"), env);
     assert.equal(second.status, 200);
-    assert.equal(calls, 3, "browse should fetch the two list pages once, plus one poster backfill for the poster-less entry, then serve from cache");
+    assert.equal(calls, 4, "browse should fetch the two list pages once, plus one poster backfill attempt per mirror for the poster-less entry, then serve from cache");
     const bad = await worker.fetch(new Request("https://anidoa.test/api/catalog/browse?provider=nope"), env);
     assert.equal(bad.status, 400);
   } finally {
@@ -2512,6 +2512,67 @@ test("Batch 4.1: provider series page keeps Shahiid season tags through render (
     assert.ok(html.includes('class="season-group-head">الموسم 1<'), "season 1 header must survive the render mapping");
     assert.ok(html.includes('class="season-group-head">الموسم 2<'), "season 2 header must survive the render mapping");
     assert.equal((html.match(/>1<\/a>/g) || []).length, 2, "each season keeps its own episode 1 button");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("GET /poster proxies an allowlisted poster image as same-origin bytes (Batch 5, 2026-12-08)", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
+  globalThis.fetch = async (input) => {
+    assert.equal(String(input), "https://animee4up.com/wp-content/uploads/2026/01/kuromukuro.jpg");
+    return new Response(jpeg, { status: 200, headers: { "Content-Type": "image/jpeg" } });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fanimee4up.com%2Fwp-content%2Fuploads%2F2026%2F01%2Fkuromukuro.jpg"),
+      env
+    );
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "image/jpeg");
+    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), jpeg);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("GET /poster sniffs the image type when the origin sends no Content-Type (Batch 5, 2026-12-08)", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  const webp = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50]);
+  globalThis.fetch = async () => new Response(webp, { status: 200 });
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fshahiid-anime.net%2Fposter.webp"),
+      env
+    );
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "image/webp");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("GET /poster rejects disallowed hosts without fetching, non-images, and a missing url (Batch 5, 2026-12-08)", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return new Response("<html>not an image</html>", { status: 200, headers: { "Content-Type": "text/html" } });
+  };
+  try {
+    const evil = await worker.fetch(new Request("https://anidoa.test/poster?u=https%3A%2F%2Fevil.example%2Fx.jpg"), env);
+    assert.equal(evil.status, 404);
+    assert.equal(calls, 0, "disallowed host must not be fetched at all");
+    const notImage = await worker.fetch(new Request("https://anidoa.test/poster?u=https%3A%2Fanimee4up.com%2Fx.jpg"), env);
+    assert.equal(notImage.status, 404);
+    const missing = await worker.fetch(new Request("https://anidoa.test/poster"), env);
+    assert.equal(missing.status, 404);
+    const http = await worker.fetch(new Request("https://anidoa.test/poster?u=http%3A%2F%2Fanimee4up.com%2Fx.jpg"), env);
+    assert.equal(http.status, 404, "plain http must be rejected");
   } finally {
     globalThis.fetch = originalFetch;
   }

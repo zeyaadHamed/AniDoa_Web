@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -2026,5 +2026,102 @@ describe("Batch 4.1: season tags survive sanitizing (2026-12-08)", () => {
       sourceUrl: "https://animxin.asia/ep-" + n + "/",
     }));
     assert.deepEqual(sanitizeStoredEpisodes(eps).map((e) => e.episodeNumber), [1, 2, 3]);
+  });
+});
+
+describe("Batch 5: Shahiid all-servers resolution + entity titles + seasons poster fallback (2026-12-08)", () => {
+  // صفحة حلقة Shahiid حقيقية الشكل (Cyberpunk: Edgerunners ep 1):
+  // iframe افتراضي Share4Max + 6 تبويبات خوادم، أولها Ok.ru.
+  const SHAHIID_EPISODE_HTML =
+    '<html><body>' +
+    '<iframe src="https://share4max.com/iframe/VnjFsoOYPadOD" width="640" height="360" frameborder="0" allowfullscreen></iframe>' +
+    '<div class="nav nav-tabs" id="ep-tab"><ul>' +
+    '<li><a class="buttosn" data-serv="_server_movie_41363" data-server-id="41363" data-post="99002">ok.ru</a></li>' +
+    '<li><a class="buttosn" data-serv="_server_movie_41364" data-server-id="41364" data-post="99002">Share4Max</a></li>' +
+    '<li><a class="buttosn" data-serv="_server_movie_41365" data-server-id="41365" data-post="99002">Videa</a></li>' +
+    '</ul></div></body></html>';
+
+  it("parseShahiidServers reads every server tab with its post/serv ids", () => {
+    const servers = parseShahiidServers(SHAHIID_EPISODE_HTML);
+    assert.equal(servers.length, 3);
+    assert.deepEqual(servers[0], { serverId: "41363", post: "99002", serv: "_server_movie_41363", name: "ok.ru" });
+    assert.equal(servers[1].name, "Share4Max");
+    assert.equal(servers[2].name, "Videa");
+  });
+
+  it("resolveShahiidServerPlayers calls the site admin-ajax with the tab ids and returns every supported embed", async () => {
+    const seen = [];
+    const fetchImpl = async (input) => {
+      const url = String(input);
+      seen.push(url);
+      if (url.includes("server_id=41363")) return new Response('<iframe src="https://ok.ru/videoembed/16741369842228"></iframe>', { status: 200 });
+      if (url.includes("server_id=41364")) return new Response('<iframe src="https://share4max.com/iframe/VnjFsoOYPadOD"></iframe>', { status: 200 });
+      if (url.includes("server_id=41365")) return new Response('<iframe src="https://videa.hu/player?v=AbCdEf1234567890"></iframe>', { status: 200 });
+      return new Response("not found", { status: 404 });
+    };
+    const players = await resolveShahiidServerPlayers(SHAHIID_EPISODE_HTML, "https://shahiid-anime.net/episodes/cyberpunk-edgerunners-ep-1/", fetchImpl);
+    assert.equal(players.length, 3);
+    assert.deepEqual(players.map((p) => p.playerType), ["okru", "share4max", "videa"]);
+    assert.ok(seen.every((u) => u.includes("action=codecanal_ajax_request") && u.includes("post=99002")), "ajax must carry the action and post id");
+    assert.ok(seen.some((u) => u.includes("serv=_server_movie_41363")), "ajax must carry the serv value");
+  });
+
+  it("resolveShahiidServerPlayersDetailed records a failed server instead of swallowing it", async () => {
+    const fetchImpl = async (input) => {
+      const url = String(input);
+      if (url.includes("server_id=41363")) return new Response("server error", { status: 500 });
+      if (url.includes("server_id=41365")) return new Response('<iframe src="https://videa.hu/player?v=AbCdEf1234567890"></iframe>', { status: 200 });
+      return new Response('<iframe src="https://share4max.com/iframe/VnjFsoOYPadOD"></iframe>', { status: 200 });
+    };
+    const detailed = await resolveShahiidServerPlayersDetailed(SHAHIID_EPISODE_HTML, "https://shahiid-anime.net/episodes/cyberpunk-edgerunners-ep-1/", fetchImpl);
+    assert.equal(detailed.players.length, 2);
+    assert.equal(detailed.attempts.length, 1);
+    assert.equal(detailed.attempts[0].name, "ok.ru");
+    assert.equal(detailed.attempts[0].error, "HTTP 500");
+  });
+
+  it("fetchProviderEpisode puts a resolved Ok.ru player before the default Share4Max iframe (Shahiid, 2026-12-08)", async () => {
+    const fetchImpl = async (input) => {
+      const url = String(input);
+      if (url.includes("admin-ajax.php")) {
+        if (url.includes("server_id=41363")) return new Response('<iframe src="https://ok.ru/videoembed/16741369842228"></iframe>', { status: 200 });
+        if (url.includes("server_id=41364")) return new Response('<iframe src="https://share4max.com/iframe/VnjFsoOYPadOD"></iframe>', { status: 200 });
+        if (url.includes("server_id=41365")) return new Response('<iframe src="https://videa.hu/player?v=AbCdEf1234567890"></iframe>', { status: 200 });
+        return new Response("no embed", { status: 200 });
+      }
+      if (url.startsWith("https://ok.ru/") || url.startsWith("https://share4max.")) {
+        return new Response("", { status: 200 });
+      }
+      if (url.includes("shahiid-anime.net")) return new Response(SHAHIID_EPISODE_HTML, { status: 200 });
+      return new Response("not found", { status: 404 });
+    };
+    const result = await fetchProviderEpisode("shahiid", "https://shahiid-anime.net/episodes/cyberpunk-edgerunners-ep-1/", fetchImpl);
+    assert.deepEqual(result.players.map((p) => p.playerType).sort(), ["okru", "share4max", "videa"], "must offer the resolved alternatives plus the default");
+    assert.equal(result.players[0].playerType, "okru", "Ok.ru must be the default player, Share4Max last");
+    assert.ok(result.players.findIndex((p) => p.playerType === "share4max") > 0, "Share4Max must be demoted below the working alternative");
+  });
+
+  it("cleanCatalogTitle decodes literal HTML entities (Demons&#039; Crest, 2026-12-08)", () => {
+    assert.equal(cleanCatalogTitle("Demons&#039; Crest"), "Demons' Crest");
+    assert.equal(cleanCatalogTitle("Tom &amp; Jerry"), "Tom & Jerry");
+  });
+
+  it("fetchSeriesMeta falls back to the Shahiid /seasons/ page when /series/ redirects to the bare archive (2026-12-08)", async () => {
+    const requested = [];
+    const fetchImpl = async (input) => {
+      const url = String(input);
+      requested.push(url);
+      if (url === "https://shahiid-anime.net/series/dreamland/") {
+        // /series/<slug>/ 302s to the bare /seasons/ archive: no og:image.
+        return new Response("<html><head><title>Seasons</title></head><body>archive</body></html>", { status: 200 });
+      }
+      if (url === "https://shahiid-anime.net/seasons/dreamland/") {
+        return new Response('<html><head><meta property="og:image" content="https://shahiid-anime.net/wp-content/uploads/2025/11/dreamland.jpg" /></head><body></body></html>', { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+    const meta = await fetchSeriesMeta("shahiid", "https://shahiid-anime.net/series/dreamland/", fetchImpl);
+    assert.equal(meta.thumbnail, "https://shahiid-anime.net/wp-content/uploads/2025/11/dreamland.jpg");
+    assert.ok(requested.includes("https://shahiid-anime.net/seasons/dreamland/"), "must try the /seasons/ page");
   });
 });

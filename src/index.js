@@ -49,6 +49,7 @@ import {
   isValidVideoId,
   isValidPlaylistId,
   getClientIp,
+  isPosterHost,
 } from "./security.js";
 
 const MAX_MANUAL_TEXT_BYTES = 500 * 1024;
@@ -127,6 +128,130 @@ function htmlResponse(html, status) {
     },
   });
   return withSecurityHeaders(response);
+}
+
+/**
+ * نوع الصورة من أول بايتاتها (توقيع الملف) — بعض مضيفي البوسترات
+ * يردون بلا Content-Type أصلاً (ملف .webp من Shahiid)، فلا يُعتمد
+ * على الترويسة وحدها. null = ليس صورة معروفة.
+ */
+export function sniffImageContentType(bytes) {
+  if (!bytes || bytes.length < 4) return null;
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) return "image/gif";
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+  ) return "image/webp";
+  return null;
+}
+
+const POSTER_FETCH_TIMEOUT_MS = 8000;
+const POSTER_MAX_BYTES = 2 * 1024 * 1024;
+
+/**
+ * وكيل بوسترات same-origin (GET /poster?u=<url>): متصفح الهاتف كان
+ * يعرض كل بوسترات Anime4Up كبدائل رمادية رغم أن الروابط نفسها ترد
+ * 200 عبر curl — المضيف يحمي من الـ hotlinking (يرفض طلبات بلا
+ * Referer من نطاقه أو بهوية هاتف)، بينما طلب الخادم بهوية متصفح
+ * كاملة ينجح. الوكيل يجلب الصورة من Cloudflare ويقدّمها من نطاق
+ * AniDoa نفسه فلا يراها المتصفح طلباً عابراً للنطاقات أبداً.
+ * حماية: https فقط، بلا بيانات اعتماد في الرابط، المضيف من قائمة
+ * POSTER_PROXY_HOSTS فقط (يُفحص المضيف النهائي بعد إعادة التوجيه
+ * أيضاً)، حد 2MB، ونوع الصورة يُتحقق من الترويسة أو من توقيع
+ * الملف — أي فشل يرد 404 فيفعّل بديل الـ SVG في الصفحة.
+ */
+export async function handlePoster(env, url) {
+  const target = (url.searchParams.get("u") || "").trim();
+  if (!target || target.length > 2048) return withSecurityHeaders(new Response("Not found", { status: 404 }));
+  let parsed;
+  try {
+    parsed = new URL(target);
+  } catch {
+    return withSecurityHeaders(new Response("Not found", { status: 404 }));
+  }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+    return withSecurityHeaders(new Response("Not found", { status: 404 }));
+  }
+  if (!isPosterHost(parsed.hostname)) {
+    return withSecurityHeaders(new Response("Not found", { status: 404 }));
+  }
+  const cache = typeof caches !== "undefined" && caches.default ? caches.default : null;
+  const cacheKey = new Request("https://anidoa.internal/poster?u=" + encodeURIComponent(target), { method: "GET" });
+  if (cache) {
+    try {
+      const cached = await cache.match(cacheKey);
+      if (cached) return withSecurityHeaders(cached);
+    } catch { /* تجاهل فشل الكاش */ }
+  }
+  let response;
+  try {
+    response = await fetch(target, {
+      method: "GET",
+      redirect: "follow",
+      signal: AbortSignal.timeout(POSTER_FETCH_TIMEOUT_MS),
+      headers: {
+        Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+        "Accept-Language": "ar,en-US;q=0.9,en;q=0.8",
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        Referer: "https://anidoa.zzeko339.workers.dev/",
+      },
+    });
+  } catch {
+    return withSecurityHeaders(new Response("Not found", { status: 404 }));
+  }
+  if (!response.ok) return withSecurityHeaders(new Response("Not found", { status: 404 }));
+  let finalHost = "";
+  try { finalHost = new URL(response.url || target).hostname; } catch { finalHost = parsed.hostname; }
+  if (!isPosterHost(finalHost)) return withSecurityHeaders(new Response("Not found", { status: 404 }));
+  let buffer;
+  try {
+    buffer = new Uint8Array(await response.arrayBuffer());
+  } catch {
+    return withSecurityHeaders(new Response("Not found", { status: 404 }));
+  }
+  if (buffer.byteLength > POSTER_MAX_BYTES) return withSecurityHeaders(new Response("Not found", { status: 404 }));
+  const headerType = (response.headers && typeof response.headers.get === "function"
+    ? response.headers.get("content-type") || ""
+    : "").split(";")[0].trim().toLowerCase();
+  const contentType = headerType.startsWith("image/") ? headerType : sniffImageContentType(buffer);
+  if (!contentType) return withSecurityHeaders(new Response("Not found", { status: 404 }));
+  const proxied = new Response(buffer, {
+    status: 200,
+    headers: {
+      "Content-Type": contentType,
+      "Cache-Control": "public, max-age=86400",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+  if (cache) {
+    try { await cache.put(cacheKey, proxied.clone()); } catch { /* تجاهل فشل الكاش */ }
+  }
+  return withSecurityHeaders(proxied);
+}
+
+/**
+ * مزامنة عدد حلقات بطاقة المكتبة مع قائمة الحلقات المعروضة في صفحة
+ * المسلسل: بطاقة Shrouding ظلت تقول 192 بينما الصفحة تقول 193 —
+ * العدد كان يُحدَّث فقط عند دمج حلقات جديدة، فأي مسار يغيّر القائمة
+ * دون دمج (مزامنة ساعية/قصّ) يتركه قديماً. تُستدعى عند كل عرض صفحة
+ * مسلسل مخزّن؛ تكتب فقط عند الاختلاف.
+ */
+async function syncSeriesIndexCount(env, playlistId, episodeCount) {
+  try {
+    const index = await listSeriesIndex(env);
+    const at = index.findIndex((item) => item.playlistId === playlistId);
+    if (at < 0 || index[at].episodeCount === episodeCount) return false;
+    index[at] = { ...index[at], episodeCount, fetchedAt: new Date().toISOString() };
+    await saveSeriesIndex(env, index);
+    return true;
+  } catch (e) {
+    console.error("[AniDoa] Sync index count failed:", playlistId, e && e.message);
+    return false;
+  }
 }
 
 async function kvGetJson(env, key) {
@@ -1280,6 +1405,9 @@ async function handleSeries(env, url) {
         console.error("[AniDoa] Persist merged episodes failed:", e && e.message);
       }
     }
+    // عدد بطاقة المكتبة يُزامَن مع قائمة الحلقات المعروضة حتى لو لم
+    // يُدمج شيء جديد — الصفحة قد تعرض 193 بينما البطاقة عند 192.
+    await syncSeriesIndexCount(env, playlistId, episodes.length);
     const parsedSeason = parseSeasonFromSeries(seriesForPage.title || "", seriesForPage.sourceUrl || "");
     const seasons = await findLibrarySiblingSeasons(env, seriesForPage).catch(() => []);
     return htmlResponse(renderSeriesPage(seriesForPage, episodes, {
@@ -1356,6 +1484,7 @@ async function handleSeries(env, url) {
           console.error("[AniDoa] Persist merged episodes failed:", e && e.message);
         }
       }
+      await syncSeriesIndexCount(env, storedSeries.playlistId, storedEpisodes.length);
       if (storedEpisodes.length) return htmlResponse(renderSeriesPage(storedSeries, storedEpisodes, {
         inLibrary: true,
         seasons: await storedSeasonsFor(storedSeries),
@@ -1385,6 +1514,7 @@ async function handleSeries(env, url) {
             console.error("[AniDoa] Persist merged episodes failed:", e && e.message);
           }
         }
+        await syncSeriesIndexCount(env, storedSeries.playlistId, storedEpisodes.length);
         return htmlResponse(renderSeriesPage(storedSeries, storedEpisodes, {
           inLibrary: true,
           seasons: await storedSeasonsFor(storedSeries),
@@ -1661,6 +1791,10 @@ export default {
             headers: { "Content-Type": "image/svg+xml", "Cache-Control": "max-age=86400" },
           })
         );
+      }
+
+      if (path === "/poster" && method === "GET") {
+        return handlePoster(env, url);
       }
 
       if (path === "/api/catalog/latest" && method === "GET") {
