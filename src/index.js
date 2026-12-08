@@ -655,6 +655,10 @@ async function handleImportProviderSeries(request, env) {
       providerId,
       sourceUrl: episode.url,
       sourceType: "provider",
+      // موسم الحلقة (Shahiid): يُحفَظ كما جاء من دمج المواسم حتى لا
+      // تتداخل أرقام الحلقات في قوائم المواسم المدمجة (2026-12-08).
+      ...(typeof episode.season === "number" ? { season: episode.season } : {}),
+      ...(episode.seasonLabel ? { seasonLabel: episode.seasonLabel } : {}),
     })));
     const series = {
       playlistId,
@@ -806,6 +810,9 @@ async function refreshImportedProviderSeries(env) {
           providerId: existing.providerId,
           sourceUrl: episode.url,
           sourceType: "provider",
+          // موسم الحلقة الطازج من دمج المواسم يقدَّم على المحفوظ (2026-12-08).
+          ...(typeof episode.season === "number" ? { season: episode.season } : {}),
+          ...(episode.seasonLabel ? { seasonLabel: episode.seasonLabel } : {}),
         };
       }));
       const updated = {
@@ -1398,6 +1405,10 @@ async function handleSeries(env, url) {
       providerId,
       sourceUrl: episode.url,
       sourceType: "provider",
+      // موسم الحلقة (Shahiid): يُحفَظ كما جاء من دمج المواسم حتى لا
+      // تتداخل أرقام الحلقات في قوائم المواسم المدمجة (2026-12-08).
+      ...(typeof episode.season === "number" ? { season: episode.season } : {}),
+      ...(episode.seasonLabel ? { seasonLabel: episode.seasonLabel } : {}),
     })));
     const series = {
       playlistId: computedPlaylistId,

@@ -133,11 +133,9 @@ export function sanitizeStoredEpisodes(episodes) {
         : parseEpisodeNumber(title, sourceUrl);
     cleaned.push({ ...episode, episodeNumber });
   }
-  cleaned.sort((a, b) => {
-    const an = typeof a.episodeNumber === "number" ? a.episodeNumber : Infinity;
-    const bn = typeof b.episodeNumber === "number" ? b.episodeNumber : Infinity;
-    return an - bn;
-  });
+  // ترتيب واعٍ بالمواسم: حلقات الموسم 1 كلها قبل الموسم 2، حتى لو
+  // تشابهت أرقام الحلقات (Shahiid) — بلا مواسم يعود لترتيب رقم الحلقة.
+  cleaned.sort(compareSeasonedEpisodes);
   cleaned.forEach((episode, index) => { episode.position = index; });
   return cleaned;
 }

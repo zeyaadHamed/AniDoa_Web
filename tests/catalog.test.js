@@ -1935,3 +1935,35 @@ describe("Batch 4: Shahiid season numbers and merged season labels (2026-12-08)"
     assert.deepEqual(list.map((e) => (e.season || 0) + ":" + e.episodeNumber), ["0:5", "1:1", "1:2", "2:1"]);
   });
 });
+
+describe("Batch 4.1: season tags survive sanitizing (2026-12-08)", () => {
+  it("sanitizeStoredEpisodes keeps S1 episodes before S2 instead of interleaving by number", async () => {
+    const { sanitizeStoredEpisodes } = await import("../src/catalog.js");
+    const eps = [1, 2].flatMap((season) =>
+      [1, 2, 3].map((n) => ({
+        videoId: "DM_" + "s" + season + "e" + n + "0".repeat(20),
+        title: "الحلقة " + n,
+        episodeNumber: n,
+        position: 0,
+        season,
+        seasonLabel: "الموسم " + season,
+        sourceUrl: "https://shahiid-anime.net/episodes/x-ep-" + n + "/",
+      }))
+    );
+    const cleaned = sanitizeStoredEpisodes(eps);
+    assert.deepEqual(cleaned.map((e) => e.season), [1, 1, 1, 2, 2, 2]);
+    assert.deepEqual(cleaned.map((e) => e.seasonLabel), ["الموسم 1", "الموسم 1", "الموسم 1", "الموسم 2", "الموسم 2", "الموسم 2"]);
+  });
+
+  it("sanitizeStoredEpisodes still sorts plain episodes by number when no season is set", async () => {
+    const { sanitizeStoredEpisodes } = await import("../src/catalog.js");
+    const eps = [3, 1, 2].map((n) => ({
+      videoId: "DM_" + "p".repeat(21) + n,
+      title: "Episode " + n,
+      episodeNumber: n,
+      position: 0,
+      sourceUrl: "https://animxin.asia/ep-" + n + "/",
+    }));
+    assert.deepEqual(sanitizeStoredEpisodes(eps).map((e) => e.episodeNumber), [1, 2, 3]);
+  });
+});

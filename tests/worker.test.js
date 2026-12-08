@@ -2480,3 +2480,39 @@ test("Batch 4: latest-feed merge ignores other series and episodes already store
   assert.match(html, /كل الحلقات \(2\)/, "only the genuinely new episode 194 is added, 193 is not duplicated");
   assert.ok(html.includes(">194<"));
 });
+
+test("Batch 4.1: provider series page keeps Shahiid season tags through render (no strip in the mapping, 2026-12-08)", async () => {
+  const archiveHtml = [
+    '<a href="https://shahiid-anime.net/seasons/cyberpunk-edgerunners/">أونا Cyberpunk: Edgerunners مترجمة</a>',
+    '<a href="https://shahiid-anime.net/seasons/cyberpunk-edgerunners-2/">أونا Cyberpunk: Edgerunners 2 الموسم الثاني مترجمة</a>',
+  ].join("\n");
+  const seasonPage = (season, title) =>
+    `<meta property="og:title" content="${title} &#8211; Shahiid Anime">` +
+    [1, 2].map((n) => `<a href="https://shahiid-anime.net/episodes/cyberpunk-edgerunners${season === 2 ? "-2" : ""}-ep-${n}/">الحلقة ${n}</a>`).join("\n");
+  const pages = {
+    "https://shahiid-anime.net/series/cyberpunk-edgerunners/": { body: archiveHtml, url: "https://shahiid-anime.net/seasons/?serie=98998" },
+    "https://shahiid-anime.net/seasons/cyberpunk-edgerunners/": { body: seasonPage(1, "أونا Cyberpunk: Edgerunners مترجمة"), url: "https://shahiid-anime.net/seasons/cyberpunk-edgerunners/" },
+    "https://shahiid-anime.net/seasons/cyberpunk-edgerunners-2/": { body: seasonPage(2, "أونا Cyberpunk: Edgerunners 2 الموسم الثاني مترجمة"), url: "https://shahiid-anime.net/seasons/cyberpunk-edgerunners-2/" },
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const page = pages[String(input)];
+    if (!page) return { ok: false, status: 404, url: String(input), text: async () => "", headers: { get: () => "text/html" } };
+    return { ok: true, status: 200, url: page.url, text: async () => page.body, headers: { get: () => "text/html" } };
+  };
+  try {
+    const kv = makeKv({});
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/series?provider=shahiid&url=https%3A%2F%2Fshahiid-anime.net%2Fseries%2Fcyberpunk-edgerunners%2F"),
+      { ANIDOA_KV: kv }
+    );
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(html, /كل الحلقات \(4\)/, "merged S1+S2 must total 4 episodes");
+    assert.ok(html.includes('class="season-group-head">الموسم 1<'), "season 1 header must survive the render mapping");
+    assert.ok(html.includes('class="season-group-head">الموسم 2<'), "season 2 header must survive the render mapping");
+    assert.equal((html.match(/>1<\/a>/g) || []).length, 2, "each season keeps its own episode 1 button");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
