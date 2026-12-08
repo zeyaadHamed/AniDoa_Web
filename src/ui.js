@@ -319,7 +319,8 @@ export function renderHome(seriesList) {
         '<span class="continue-badge" data-continue-for="' + escapeHtml(s.playlistId) + '"></span></div>' +
         '<div class="card-actions">' +
         '<a class="btn small" href="/watch?playlist=' + encodeURIComponent(s.playlistId) + '">مشاهدة</a>' +
-        '<button class="btn small ghost" onclick="resumeSeries(\'' + escapeHtml(s.playlistId) + '\')">متابعة</button>' +
+        '<button class="btn small ghost" onclick="resumeSeries(\'' + escapeHtml(s.playlistId) + '\')">استئناف المشاهدة</button>' +
+        '<button class="btn small danger" type="button" data-remove-playlist="' + escapeHtml(s.playlistId) + '" data-remove-title="' + escapeHtml(s.title || "هذا المسلسل") + '">حذف</button>' +
         "</div></div></article>"
       );
     })
@@ -395,6 +396,22 @@ export function renderHome(seriesList) {
     "function refreshContinueBadges() {\n  try {\n    var badges = document.querySelectorAll('[data-continue-for]');\n    badges.forEach(function (b) {\n      var pid = b.getAttribute('data-continue-for');\n      var last = localStorage.getItem('anidoa_last_' + pid);\n      if (last) { b.innerHTML = '<span class=\\'badge green\\'>متابعة المشاهدة</span>'; }\n    });\n    var progressRaw = localStorage.getItem('anidoa_progress');\n    if (progressRaw) {\n      var progress = JSON.parse(progressRaw);\n      var keys = Object.keys(progress || {});\n      if (keys.length > 0) {\n        keys.sort(function (a, b) { return (progress[b].at || 0) - (progress[a].at || 0); });\n        var latest = progress[keys[0]];\n        var bar = document.getElementById('resumeBar');\n        if (latest && latest.playlistId && latest.videoId) {\n          bar.innerHTML = '<span>متابعة من الحلقة: ' + escapeText(latest.title || '') + '</span>' +\n            '<a class=\\'btn small secondary\\' href=\\'/watch?playlist=' + encodeURIComponent(latest.playlistId) + '&episode=' + encodeURIComponent(latest.videoId) + '\\'>متابعة المشاهدة</a>';\n          bar.classList.add('show');\n        }\n      }\n    }\n  } catch (e) {}\n}\n" +
     "function escapeText(s) {\n  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n}\n" +
     "document.getElementById('searchInput').addEventListener('input', function (e) {\n  var q = (e.target.value || '').trim().toLowerCase();\n  var cards = document.querySelectorAll('#seriesGrid .card');\n  var visible = 0;\n  cards.forEach(function (c) {\n    var title = c.getAttribute('data-title') || '';\n    var show = !q || title.indexOf(q) !== -1;\n    c.style.display = show ? '' : 'none';\n    if (show) visible++;\n  });\n  var noResults = document.getElementById('noResults');\n  if (noResults) noResults.style.display = (cards.length > 0 && visible === 0) ? '' : 'none';\n});\n" +
+    "var seriesGrid = document.getElementById('seriesGrid');\n" +
+    "if (seriesGrid) { seriesGrid.addEventListener('click', function (e) {\n" +
+    "  var btn = e.target.closest('[data-remove-playlist]');\n" +
+    "  if (!btn) return;\n" +
+    "  var pid = btn.getAttribute('data-remove-playlist');\n" +
+    "  var title = btn.getAttribute('data-remove-title') || 'هذا المسلسل';\n" +
+    "  if (!window.confirm('حذف ' + title + ' من مكتبتك؟')) return;\n" +
+    "  btn.disabled = true; btn.textContent = 'جارٍ الحذف...';\n" +
+    "  fetch('/api/series?playlistId=' + encodeURIComponent(pid), { method: 'DELETE' }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); }).then(function (res) {\n" +
+    "    if (!res.ok) throw new Error(res.data.error || 'تعذّر الحذف.');\n" +
+    "    var card = btn.closest('.card');\n" +
+    "    if (card) card.remove();\n" +
+    "    SERIES_INDEX = SERIES_INDEX.filter(function (s) { return s.playlistId !== pid; });\n" +
+    "    if (!document.querySelectorAll('#seriesGrid .card').length) { window.location.reload(); }\n" +
+    "  }).catch(function (err) { window.alert(err.message || 'فشل الحذف.'); btn.disabled = false; btn.textContent = 'حذف'; });\n" +
+    "}); }\n" +
     "refreshContinueBadges();\n" +
     "</script>";
 
@@ -619,7 +636,8 @@ export function renderSeriesPage(series, episodes, options) {
     '<p class="series-synopsis" id="seriesSynopsis"></p>' +
     '<div class="series-page-actions">' +
     (inLibrary
-      ? '<a class="btn" href="/watch?playlist=' + encodeURIComponent(playlistId) + '">▶ شاهد أحدث حلقة</a>'
+      ? '<a class="btn" href="/watch?playlist=' + encodeURIComponent(playlistId) + '">▶ شاهد أحدث حلقة</a>' +
+        '<button class="btn danger" id="removeFromLibraryBtn" type="button">حذف من المكتبة</button>'
       : '<button class="btn" id="addToLibraryBtn" type="button">إضافة إلى المكتبة</button>') +
     "</div>" +
     '<div id="seriesAlert" class="alert"></div>' +
@@ -641,6 +659,8 @@ export function renderSeriesPage(series, episodes, options) {
     "function showSeriesAlert(msg, kind) { var el = document.getElementById('seriesAlert'); el.textContent = msg; el.className = 'alert show ' + (kind || 'info'); }\n" +
     "var addBtn = document.getElementById('addToLibraryBtn');\n" +
     "if (addBtn) { addBtn.addEventListener('click', function () { addBtn.disabled = true; addBtn.textContent = 'جارٍ الإضافة...'; importSeries().then(function (res) { if (!res.ok) throw new Error(res.data.error || 'تعذّر الاستيراد.'); showSeriesAlert('تمت إضافة ' + (res.data.series && res.data.series.title ? res.data.series.title : '') + ' إلى المكتبة.', 'success'); setTimeout(function () { window.location.reload(); }, 900); }).catch(function (err) { showSeriesAlert(err.message || 'فشل الاستيراد.', 'error'); addBtn.disabled = false; addBtn.textContent = 'إضافة إلى المكتبة'; }); }); }\n" +
+    "var removeBtn = document.getElementById('removeFromLibraryBtn');\n" +
+    "if (removeBtn) { removeBtn.addEventListener('click', function () { if (!window.confirm('حذف هذا المسلسل من مكتبتك؟')) return; removeBtn.disabled = true; removeBtn.textContent = 'جارٍ الحذف...'; fetch('/api/series?playlistId=' + encodeURIComponent(PLAYLIST_ID), { method: 'DELETE' }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); }).then(function (res) { if (!res.ok) throw new Error(res.data.error || 'تعذّر الحذف.'); window.location.href = '/'; }).catch(function (err) { showSeriesAlert(err.message || 'فشل الحذف.', 'error'); removeBtn.disabled = false; removeBtn.textContent = 'حذف من المكتبة'; }); }); }\n" +
     "if (!IN_LIBRARY) { document.querySelectorAll('.ep-num-btn').forEach(function (btn) { btn.addEventListener('click', function (e) { e.preventDefault(); var href = btn.getAttribute('href'); showSeriesAlert('جارٍ إضافة المسلسل إلى المكتبة أولاً...', 'info'); importSeries().then(function (res) { if (!res.ok) throw new Error(res.data.error || 'تعذّر الاستيراد.'); window.location.href = href; }).catch(function (err) { showSeriesAlert(err.message || 'فشل الاستيراد.', 'error'); }); }); }); }\n" +
     "</script>";
   return layout(series.title || "مسلسل", body, script, "");

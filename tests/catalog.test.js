@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -454,6 +454,48 @@ describe("library browse and series derivation", () => {
     assert.equal(seriesSlugFromEpisodeUrl("witanime", "https://witanime.site/watch/naruto/220"), "naruto");
     assert.equal(seriesSlugFromEpisodeUrl("anime4up", "https://animee4up.com/episode/%D8%A7%D9%86%D9%85%D9%8A-psyren-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-7-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/"), "psyren");
   });
+
+  it("normalizes the provider Shrounding typo slug to the correct Shrouding slug (2026-12-08)", () => {
+    assert.equal(seriesSlugFromUrl("animxin", "https://animxin.asia/anime/shrounding-the-heavens/"), "shrouding-the-heavens");
+    assert.equal(seriesSlugFromUrl("animxin", "https://animxin.asia/shrounding-the-heavens/"), "shrouding-the-heavens");
+    assert.equal(seriesSlugFromUrl("animxin", "https://animxin.asia/anime/shrouding-the-heavens/"), "shrouding-the-heavens");
+  });
+
+  it("derives the alternate AnimXin path form for a series page (2026-12-08)", () => {
+    assert.equal(alternateSeriesPathForm("https://animxin.asia/anime/martial-master/"), "https://animxin.asia/martial-master/");
+    assert.equal(alternateSeriesPathForm("https://animxin.asia/martial-master/"), "https://animxin.asia/anime/martial-master/");
+    assert.equal(alternateSeriesPathForm("https://animxin.asia/anime/martial-master"), "https://animxin.asia/martial-master/");
+    assert.equal(alternateSeriesPathForm("https://animexin.dev/anime/renegade-immortal/"), "https://animexin.dev/renegade-immortal/");
+    assert.equal(alternateSeriesPathForm("https://animxin.asia/"), "");
+    assert.equal(alternateSeriesPathForm("not-a-url"), "");
+  });
+
+  it("merges episodes from both AnimXin path forms so a lagging form cannot hide the newest episode (2026-12-08)", async () => {
+    const animeForm =
+      '<title>Martial Master</title>' +
+      '<a href="/martial-master-episode-714-indonesia-english-sub/">Martial Master Episode 714</a>';
+    const bareForm =
+      '<title>Martial Master</title>' +
+      '<a href="/martial-master-episode-714-indonesia-english-sub/">Martial Master Episode 714</a>' +
+      '<a href="/martial-master-episode-715-indonesia-english-sub/">Martial Master Episode 715</a>';
+    const series = await fetchProviderSeries("animxin", "https://animxin.asia/anime/martial-master/", async (url) => {
+      if (url === "https://animxin.asia/martial-master/") return new Response(bareForm, { status: 200 });
+      return new Response(animeForm, { status: 200 });
+    });
+    assert.equal(series.episodeCount, 2);
+    assert.equal(series.episodes[1].episodeNumber, 715);
+    assert.equal(series.sourceUrl, "https://animxin.asia/anime/martial-master/");
+  });
+
+  it("excludes the Text Mode tool page from browse listings (2026-12-08)", () => {
+    const tool = { providerId: "animxin", title: "Text Mode", url: "https://animxin.asia/anime/list-mode/", kind: "series" };
+    assert.equal(isBrowseSeriesLink("animxin", tool), false);
+    assert.equal(isBrowseSeriesLink("animxin", { ...tool, url: "https://animxin.asia/anime/text-mode/" }), false);
+    assert.equal(
+      isBrowseSeriesLink("animxin", { ...tool, title: "Martial Master", url: "https://animxin.asia/anime/martial-master/" }),
+      true
+    );
+  });
 });
 
 describe("cleanCatalogTitle", () => {
@@ -499,6 +541,19 @@ describe("cleanCatalogTitle", () => {
     assert.equal(cleanCatalogTitle("Renegade Immortal"), "Renegade Immortal");
     assert.equal(cleanCatalogTitle("One Piece"), "One Piece");
     assert.equal(cleanCatalogTitle(""), "");
+  });
+
+  it("strips type disambiguation suffixes, fixes the provider Shrounding typo and drops FIX prefixes (2026-12-08)", () => {
+    assert.equal(cleanCatalogTitle("A moment but forever (Anime)"), "A moment but forever");
+    assert.equal(cleanCatalogTitle("A moment but forever (anime)"), "A moment but forever");
+    assert.equal(cleanCatalogTitle("Shrounding the Heavens Episode 192"), "Shrouding the Heavens Episode 192");
+    assert.equal(cleanCatalogTitle("Shrounding the Heavens"), "Shrouding the Heavens");
+    assert.equal(
+      cleanCatalogTitle("FIX Shrouding the Heavens Episode 192 Subtitle Indonesia Sub"),
+      "Shrouding the Heavens Episode 192"
+    );
+    assert.equal(cleanCatalogTitle("Some Series (Donghua)"), "Some Series");
+    assert.equal(cleanCatalogTitle("Fixing the World Episode 1"), "Fixing the World Episode 1");
   });
 
   it("drops #-fragment links and cleans link titles in parseCatalogLinks", () => {

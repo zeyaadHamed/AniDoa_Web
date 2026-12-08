@@ -39,7 +39,7 @@
 
 import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT, createSubtitleDebug, filterGarbageCues, fetchDmArabicCues, computeCaptionOffset, SUB_CACHE_VERSION, normalizeCueTimings } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
-import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl } from "./catalog.js";
+import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
 import { translateSubtitles, getActiveModel } from "./translator.js";
 import { renderHome, renderExternalWatchPage, renderErrorPage, renderLibraryPage, renderSeriesPage, logoSVG } from "./ui.js";
@@ -563,6 +563,26 @@ async function findSeriesByCanonicalOrLegacy(env, providerId, sourceUrl) {
   return { series: null, playlistId: canonicalId };
 }
 
+/**
+ * مطابقة احتياطية بالعنوان: المسلسل نفسه قد يكون مخزّناً تحت سلَغ
+ * مختلف كلياً (خطأ إملائي في سلَغ المصدر نفسه، مثل
+ * "shrounding-the-heavens" مقابل "shrouding-the-heavens") فلا يطابق
+ * المعرف القانوني ولا أي معرّف إرث. العنوان المطبَّع لنفس المصدر
+ * يكفي للتعرف عليه — تُستخدم فقط عند فشل كل المطابقات بالمعرّف.
+ */
+async function findSeriesByTitle(env, providerId, title) {
+  const wanted = normalizeSeriesName(title);
+  if (!wanted) return null;
+  const index = await listSeriesIndex(env);
+  for (const entry of index) {
+    if (!entry || entry.providerId !== providerId) continue;
+    if (normalizeSeriesName(entry.title) !== wanted) continue;
+    const series = await kvGetJson(env, "playlist:" + entry.playlistId);
+    if (series) return { series, playlistId: entry.playlistId, titleMatched: true };
+  }
+  return null;
+}
+
 async function migrateSeriesPlaylistId(env, series, legacyPlaylistId, canonicalPlaylistId) {
   const migrated = { ...series, playlistId: canonicalPlaylistId };
   await kvPutJson(env, "playlist:" + canonicalPlaylistId, migrated);
@@ -594,6 +614,19 @@ async function handleImportProviderSeries(request, env) {
       await kvDelete(env, "playlist:" + legacy.legacyPlaylistId);
       const staleIndex = await listSeriesIndex(env);
       const staleAt = staleIndex.findIndex((item) => item.playlistId === legacy.legacyPlaylistId);
+      if (staleAt >= 0) {
+        staleIndex.splice(staleAt, 1);
+        await saveSeriesIndex(env, staleIndex);
+      }
+    }
+    // مطابقة بالعنوان كملاذ أخير (سلَغ المصدر نفسه مخطئ الإملاء):
+    // إدخال مخزّن بالاسم نفسه تحت معرّف مختلف يُحذف حتى لا يتكرر
+    // المسلسل بعد استيراده تحت المعرف القانوني.
+    const titleEntry = await findSeriesByTitle(env, providerId, found.title);
+    if (titleEntry && titleEntry.playlistId !== playlistId) {
+      await kvDelete(env, "playlist:" + titleEntry.playlistId);
+      const staleIndex = await listSeriesIndex(env);
+      const staleAt = staleIndex.findIndex((item) => item.playlistId === titleEntry.playlistId);
       if (staleAt >= 0) {
         staleIndex.splice(staleAt, 1);
         await saveSeriesIndex(env, staleIndex);
@@ -969,6 +1002,14 @@ async function handleSeries(env, url) {
       }
       const storedEpisodes = sanitizeStoredEpisodes(storedSeries.episodes);
       if (storedEpisodes.length) return htmlResponse(renderSeriesPage(storedSeries, storedEpisodes, { inLibrary: true }));
+    }
+    // مطابقة بالعنوان كملاذ أخير (سلَغ المصدر نفسه مخطئ الإملاء):
+    // يُرحَّل الإدخال المخزّن إلى المعرف القانوني بدل عرضه كغير مضاف.
+    const titleEntry = await findSeriesByTitle(env, providerId, found.title);
+    if (titleEntry && titleEntry.series) {
+      const migrated = await migrateSeriesPlaylistId(env, titleEntry.series, titleEntry.playlistId, computedPlaylistId);
+      const storedEpisodes = sanitizeStoredEpisodes(migrated.episodes);
+      if (storedEpisodes.length) return htmlResponse(renderSeriesPage(migrated, storedEpisodes, { inLibrary: true }));
     }
     const episodes = await Promise.all(found.episodes.map(async (episode) => ({
       videoId: await canonicalVideoId(providerId, episode.url),

@@ -93,6 +93,16 @@ describe("renderHome", () => {
     const html = renderHome([]);
     assert.ok(html.includes("لا توجد مسلسلات بعد"));
   });
+
+  it("offers removing a series from the library and labels resume as استئناف المشاهدة (2026-12-08)", () => {
+    const html = renderHome([SAMPLE_SERIES]);
+    assert.ok(html.includes('data-remove-playlist="' + SAMPLE_SERIES.playlistId + '"'), "remove button missing on library card");
+    assert.ok(html.includes("حذف"), "remove button label missing");
+    assert.ok(html.includes("استئناف المشاهدة"), "resume button must say استئناف المشاهدة");
+    assert.ok(!html.includes(">متابعة</button>"), "ambiguous متابعة label must be gone");
+    assert.ok(html.includes("method: 'DELETE'"), "remove handler must call DELETE");
+    assert.ok(html.includes("/api/series?playlistId="), "remove handler must target the series endpoint");
+  });
 });
 
 describe("renderExternalWatchPage", () => {
@@ -450,5 +460,25 @@ describe("renderSeriesPage", () => {
     assert.ok(!html.includes('id="addToLibraryBtn"'), "add button must not appear for library series");
     assert.ok(html.includes("شاهد أحدث حلقة"), "watch-latest button missing");
     assert.ok(html.includes("api/relations?playlist="), "relations must load by playlist for library series");
+  });
+
+  it("offers removing the series from the library page when in the library (2026-12-08)", async () => {
+    const { renderSeriesPage } = await import("../src/ui.js");
+    const series = {
+      playlistId: SAMPLE_SERIES.playlistId,
+      providerId: "animxin",
+      sourceType: "provider",
+      sourceUrl: "https://animexin.dev/renegade-immortal/",
+      title: "Renegade Immortal",
+      thumbnail: "",
+      truncated: false,
+    };
+    const inLibrary = renderSeriesPage(series, SAMPLE_EPISODES, { inLibrary: true });
+    assert.ok(inLibrary.includes('id="removeFromLibraryBtn"'), "remove button missing on in-library series page");
+    assert.ok(inLibrary.includes("حذف من المكتبة"), "remove button label missing");
+    assert.ok(inLibrary.includes("method: 'DELETE'"), "series-page remove must call DELETE");
+    const notInLibrary = renderSeriesPage(series, SAMPLE_EPISODES, { inLibrary: false });
+    assert.ok(!notInLibrary.includes('id="removeFromLibraryBtn"'), "remove button must not appear for non-library series");
+    assert.ok(notInLibrary.includes('id="addToLibraryBtn"'), "add button must appear for non-library series");
   });
 });

@@ -159,10 +159,17 @@ function safeProvider(providerId) {
 export function cleanCatalogTitle(title) {
   let text = String(title || "").replace(/\s+/g, " ").trim();
   if (!text) return "";
+  // أخطاء إملائية في سلَغ/عناوين المصدر نفسه (AnimXin يكتب
+  // "Shrounding the Heavens" في روابطه) — تُصحَّح قبل أي تنظيف آخر
+  // حتى تتطابق العناوين والسلَغات مع الاسم الصحيح.
+  text = text.replace(/\bshrounding\b/gi, "Shrouding");
+  // لاحقة توضيح نوع العمل في نهاية العنوان — ليست جزءاً من الاسم
+  // (مثل "A moment but forever (Anime)" في قائمة دونغهوا).
+  text = text.replace(/\s*\((?:anime|donghua|tv|ona|movie|series)\)\s*$/i, "").trim();
   // لاحقة اسم المصدر ليست جزءاً من العنوان.
   text = text.replace(/[\s|\u2013\u2014-]+(?:animexin|animxin|anime4up|witanime|wit)\b.*$/i, "").trim();
   // رموز حالة/نوع في بداية العنوان.
-  const LEADING = /^(?:completed|ongoing|upcoming|hiatus|movie|ona|tv|special|sub|new)\b\s*/i;
+  const LEADING = /^(?:completed|ongoing|upcoming|hiatus|movie|ona|tv|special|sub|new|fix)\b\s*/i;
   const LEADING_BRACKET = /^\[\d+\]\s*/;
   let prev = "";
   while (prev !== text) {
@@ -423,6 +430,53 @@ export function extractProviderSynopsis(html) {
   return "";
 }
 
+/**
+ * حلقات صفحة مسلسل من HTML: روابط الحلقات بلا روابط الفرز، مرتبة
+ * زمنياً (الأقدم أولاً) حتى يطابق رقم البطاقة رقم الحلقة الحقيقي.
+ */
+export function extractSeriesEpisodes(html, pageUrl, providerId) {
+  const episodes = parseCatalogLinks(html, pageUrl, providerId, "", 2000)
+    .filter((item) => item.kind === "episode")
+    // روابط فرز/ترقيم ("?ep_order=asc") ليست حلقات — تُستبعد قبل العد.
+    .filter((item) => { try { return !new URL(item.url).search; } catch { return false; } })
+    .slice(0, 2000)
+    .map((item) => ({ ...item, episodeNumber: parseEpisodeNumber(item.title, item.url) }))
+    // عنوان بلا رقم ("مشاهدة وتحميل الآن" في Anime4Up) يُستبدل برقم
+    // الحلقة المستخرج من الرابط حتى لا تظهر بطاقة بلا اسم.
+    .map((item) => {
+      if ((providerId === "anime4up" || providerId === "witanime") && typeof item.episodeNumber === "number" && !/\d/.test(item.title)) {
+        return { ...item, title: "الحلقة " + item.episodeNumber };
+      }
+      return item;
+    });
+  episodes.sort((a, b) => {
+    const an = typeof a.episodeNumber === "number" ? a.episodeNumber : Infinity;
+    const bn = typeof b.episodeNumber === "number" ? b.episodeNumber : Infinity;
+    return an - bn;
+  });
+  episodes.forEach((item, index) => { item.position = index; });
+  return episodes;
+}
+
+/**
+ * الصيغة البديلة لمسار صفحة مسلسل AnimXin: /anime/<slug>/ ←→ /<slug>/.
+ * تُرجع "" إن لم يكن المسار بإحدى الصيغتين.
+ */
+export function alternateSeriesPathForm(seriesUrl) {
+  let parsed;
+  try { parsed = new URL(seriesUrl); } catch { return ""; }
+  const slug = seriesSlugFromUrl("", seriesUrl);
+  if (!slug) return "";
+  const path = parsed.pathname || "";
+  if (path === "/anime/" + slug + "/" || path === "/anime/" + slug) {
+    return parsed.origin + "/" + slug + "/";
+  }
+  if (path === "/" + slug + "/" || path === "/" + slug) {
+    return parsed.origin + "/anime/" + slug + "/";
+  }
+  return "";
+}
+
 export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fetch) {
   const provider = safeProvider(providerId);
   if (!provider) throw new Error("مصدر المسلسل غير معروف.");
@@ -467,27 +521,36 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
   const titleMatch = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i) ||
     html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const imageMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i);
-  const episodes = parseCatalogLinks(html, finalUrl, providerId, "", 2000)
-    .filter((item) => item.kind === "episode")
-    // روابط فرز/ترقيم ("?ep_order=asc") ليست حلقات — تُستبعد قبل العد.
-    .filter((item) => { try { return !new URL(item.url).search; } catch { return false; } })
-    .slice(0, 2000)
-    .map((item) => ({ ...item, episodeNumber: parseEpisodeNumber(item.title, item.url) }))
-    // عنوان بلا رقم ("مشاهدة وتحميل الآن" في Anime4Up) يُستبدل برقم
-    // الحلقة المستخرج من الرابط حتى لا تظهر بطاقة بلا اسم.
-    .map((item) => {
-      if ((providerId === "anime4up" || providerId === "witanime") && typeof item.episodeNumber === "number" && !/\d/.test(item.title)) {
-        return { ...item, title: "الحلقة " + item.episodeNumber };
+  let episodes = extractSeriesEpisodes(html, finalUrl, providerId);
+  if (providerId === "animxin") {
+    // AnimXin يخدم المسلسل نفسه تحت /<slug>/ و /anime/<slug>/ وقد
+    // تتأخر إحدى الصيغتين بحلقة عن الأخرى (Martial Master: صيغة
+    // /anime/ أظهرت 714 بينما الصيغة الأخرى أظهرت 715) — تُدمج
+    // حلقات الصيغتين حتى لا يفقد المسلسل أحدث حلقاته. أي فشل هنا
+    // غير قاتل: تُستخدم حلقات الصفحة الأولى كما هي.
+    try {
+      const alt = alternateSeriesPathForm(finalUrl);
+      if (alt && alt !== finalUrl) {
+        const altResponse = await fetchImpl(alt, catalogFetchOptions());
+        if (altResponse.ok) {
+          const altHtml = await altResponse.text();
+          const altEpisodes = extractSeriesEpisodes(altHtml, altResponse.url || alt, providerId);
+          const seen = new Set(episodes.map((item) => item.url));
+          for (const item of altEpisodes) {
+            if (!seen.has(item.url)) { seen.add(item.url); episodes.push(item); }
+          }
+          episodes.sort((a, b) => {
+            const an = typeof a.episodeNumber === "number" ? a.episodeNumber : Infinity;
+            const bn = typeof b.episodeNumber === "number" ? b.episodeNumber : Infinity;
+            return an - bn;
+          });
+          episodes.forEach((item, index) => { item.position = index; });
+        }
       }
-      return item;
-    });
-  // ترتيب زمني (الأقدم أولاً) حتى يطابق رقم البطاقة رقم الحلقة الحقيقي.
-  episodes.sort((a, b) => {
-    const an = typeof a.episodeNumber === "number" ? a.episodeNumber : Infinity;
-    const bn = typeof b.episodeNumber === "number" ? b.episodeNumber : Infinity;
-    return an - bn;
-  });
-  episodes.forEach((item, index) => { item.position = index; });
+    } catch {
+      // تُتجاهل — حلقات الصفحة الأولى كافية.
+    }
+  }
   const synopsis = extractProviderSynopsis(html);
   const related = parseCatalogLinks(html, finalUrl, providerId, "", 100)
     .filter((item) => item.kind === "series" && item.url !== finalUrl && isBrowseSeriesLink(providerId, item))
@@ -763,16 +826,24 @@ export async function fetchProviderPopular(providerId, fetchImpl = fetch) {
 /**
  * سلَغ المسلسل من رابط صفحة مسلسل.
  * أمثلة: /anime/martial-master/ ← martial-master، /anime/naruto ← naruto.
+ * أخطاء إملائية معروفة في سلَغات المصدر تُطبَّع على الصحيح حتى يحسب
+ * الرابط الصحيح والرابط المخطئ المعرّف القانوني نفسه (AnimXin يكتب
+ * "shrounding-the-heavens" في روابطه بينما الاسم الصحيح Shrouding).
  */
+const SERIES_SLUG_ALIASES = {
+  "shrounding-the-heavens": "shrouding-the-heavens",
+};
+
 export function seriesSlugFromUrl(providerId, seriesUrl) {
   let path = "";
   try { path = new URL(seriesUrl).pathname; } catch { return ""; }
   const decoded = (() => { try { return decodeURIComponent(path); } catch { return path; } })();
   const parts = decoded.split("/").filter(Boolean);
   if (!parts.length) return "";
-  if (parts[0] === "anime" && parts.length >= 2) return parts[1];
-  if (parts.length === 1) return parts[0];
-  return "";
+  let slug = "";
+  if (parts[0] === "anime" && parts.length >= 2) slug = parts[1];
+  else if (parts.length === 1) slug = parts[0];
+  return SERIES_SLUG_ALIASES[slug] || slug;
 }
 
 /**
@@ -890,7 +961,7 @@ const BROWSE_DENY_SLUGS = new Set([
   "anime", "genres", "genre", "blog", "release-date", "bookmark", "bookmark-2",
   "how-to-download", "help-information", "privacy-policy", "az-lists", "az-lists-2",
   "forum", "anime-type", "anime-show-dates", "register", "login", "contact", "big-brother",
-  "search", "browse", "page",
+  "search", "browse", "page", "list-mode", "text-mode",
 ]);
 
 /**
