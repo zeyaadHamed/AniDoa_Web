@@ -20,8 +20,10 @@ const CSP_DIRECTIVES = [
   "img-src 'self' data: https://*.dmcdn.net https://animxin.asia https://animexin.dev https://animexin.xyz https://animexin.vip https://anime4up.moe https://anime4up.rest https://anime4up.com https://animee4up.com https://*.animee4up.com https://witanime.net https://witanime.site https://witanime.rest https://witanime.xyz https://shahiid-anime.net",
   // frame-src يغطي كل مضيف مشغّل iframe فعلي: Dailymotion وVidea،
   // إضافة إلى Ok.ru وRumble (بدائل AnimXin بعد تخصيص فيديوهات
-  // Dailymotion — 2026-12-08) وShare4Max (مشغل حلقات Shahiid).
-  "frame-src https://geo.dailymotion.com https://*.dailymotion.com https://videa.hu https://ok.ru https://*.ok.ru https://rumble.com https://*.rumble.com https://share4max.com",
+  // Dailymotion — 2026-12-08) وShare4Max (مشغل حلقات Shahiid —
+  // التضمين الفعلي على share4max.org لا .com فقط، 2026-12-08)
+  // وOdysee (مشغّل بديل لحلقات AnimXin بعد تخصيص Dailymotion).
+  "frame-src https://geo.dailymotion.com https://*.dailymotion.com https://videa.hu https://ok.ru https://*.ok.ru https://rumble.com https://*.rumble.com https://share4max.com https://*.share4max.com https://share4max.org https://*.share4max.org https://odysee.com https://*.odysee.com",
   // media-src يغطي روابط التحميل المباشر من Yandex Disk (مشغل <video>
   // الأصلي) — default-src 'self' وحده كان سيحجبها.
   "media-src 'self' https://*.yandex.net https://*.yandex.com https://yadi.sk",

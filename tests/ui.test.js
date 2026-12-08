@@ -868,3 +868,38 @@ describe("radical redesign (2026-12-08): aurora identity, hero CTAs, Shahiid lab
     assert.ok(libHtml.includes('id="libraryGrid"') || libHtml.includes("لا توجد مسلسلات بعد"), "library grid/empty state must stay");
   });
 });
+
+describe("Batch 4: poster retry/fallback + mobile overflow (2026-12-08)", () => {
+  it("defines the poster error handler and wires it into every poster img", () => {
+    const html = renderHome([SAMPLE_SERIES]);
+    assert.ok(html.includes("function anidoaPosterError"), "poster error handler missing from layout");
+    assert.ok(html.includes('onerror="anidoaPosterError(this)"'), "poster imgs must carry the retry handler");
+    assert.ok(html.includes('referrerpolicy="no-referrer"'), "poster imgs must not send a referrer");
+  });
+
+  it("keeps the header from forcing page width on narrow screens", () => {
+    const html = renderHome([SAMPLE_SERIES]);
+    assert.ok(html.includes("overflow-x:clip"), "html/body must clip horizontal overflow");
+    assert.ok(html.includes(".nav{margin-inline-start:auto;display:flex;gap:8px;align-items:center;overflow-x:auto"), "nav must scroll inside the header instead of widening the page");
+    assert.ok(html.includes(".brand small{display:none}"), "brand tagline must hide on small screens");
+  });
+
+  it("groups merged-season episodes under season headers", () => {
+    const episodes = [
+      { videoId: "DM_" + "b".repeat(24), title: "الحلقة 1", episodeNumber: 1, position: 0, season: 1, seasonLabel: "الموسم 1" },
+      { videoId: "DM_" + "c".repeat(24), title: "الحلقة 2", episodeNumber: 2, position: 1, season: 1, seasonLabel: "الموسم 1" },
+      { videoId: "DM_" + "d".repeat(24), title: "الحلقة 1", episodeNumber: 1, position: 2, season: 2, seasonLabel: "الموسم 2" },
+      { videoId: "DM_" + "e".repeat(24), title: "الحلقة 2", episodeNumber: 2, position: 3, season: 2, seasonLabel: "الموسم 2" },
+    ];
+    const html = renderSeriesPage({ ...SAMPLE_SERIES, providerId: "shahiid" }, episodes, { inLibrary: true });
+    assert.ok(html.includes('class="season-group-head">الموسم 1<'), "season 1 header missing");
+    assert.ok(html.includes('class="season-group-head">الموسم 2<'), "season 2 header missing");
+    // Two "1" buttons (one per season) must both exist, distinguished by their group.
+    assert.equal((html.match(/>1<\/a>/g) || []).length, 2, "each season must keep its own episode 1 button");
+  });
+
+  it("does not add season headers for a single-season list", () => {
+    const html = renderSeriesPage(SAMPLE_SERIES, SAMPLE_EPISODES, { inLibrary: true });
+    assert.ok(!html.includes('class="season-group-head"'), "single-season lists must render exactly as before");
+  });
+});

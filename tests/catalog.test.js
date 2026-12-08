@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -1812,5 +1812,126 @@ describe("Batch 3.2 fix: poster-card duplicate links keep the real title (2026-1
     assert.equal(results[0].title, "Black Clover مترجم");
     assert.equal(results[0].thumbnail, "https://shahiid-anime.net/wp-content/uploads/88336l-200x283.jpg");
     assert.equal(results[0].kind, "series");
+  });
+});
+
+describe("Batch 4: Share4Max .org + Odysee players (2026-12-08)", () => {
+  it("extracts a Share4Max iframe player from a .org embed (phone check: CSP blocked .org)", async () => {
+    const html = '<iframe src="https://share4max.org/iframe/VnjFsoOYPadOD"></iframe>';
+    const episode = await fetchProviderEpisode(
+      "shahiid",
+      "https://shahiid-anime.net/episodes/cyberpunk-edgerunners-ep-1/",
+      async () => new Response(html, { status: 200 })
+    );
+    assert.equal(episode.players.length, 1);
+    assert.equal(episode.players[0].playerType, "share4max");
+    assert.equal(episode.players[0].share4maxVideoId, "VnjFsoOYPadOD");
+    assert.equal(episode.players[0].verified, true);
+    assert.ok(isGenericIframePlayerType("share4max"));
+  });
+
+  it("extracts an Odysee embed player from an AnimXin episode page (Shrouding 193)", async () => {
+    const html =
+      '<iframe src="https://geo.dailymotion.com/player/xhojl.html?video=k47RJD9BRrXldjNvjdg"></iframe>' +
+      '<iframe src="https://odysee.com/%24/embed/%40Dontreto%3A9%2FAX-shrouding-ep-193-eng%3Af?r=abc"></iframe>';
+    const episode = await fetchProviderEpisode(
+      "animxin",
+      "https://animxin.asia/shrouding-the-heavens-episode-193-indonesia-english-sub/",
+      async (url) => {
+        if (String(url).includes("api.dailymotion.com/video/k47RJD9BRrXldjNvjdg")) {
+          return new Response(JSON.stringify({ private: true, status: "published" }), { status: 200 });
+        }
+        return new Response(html, { status: 200 });
+      }
+    );
+    const odysee = episode.players.find((p) => p.playerType === "odysee");
+    assert.ok(odysee, "Odysee player must be extracted, got: " + JSON.stringify(episode.players.map((p) => p.playerType)));
+    assert.ok(odysee.odyseeVideoId.includes("AX-shrouding-ep-193-eng"));
+    assert.equal(odysee.verified, true);
+    assert.ok(isGenericIframePlayerType("odysee"));
+    assert.equal(playerVideoKey(odysee), "odysee:" + odysee.odyseeVideoId);
+  });
+});
+
+describe("Batch 4: badge-only titles never surface (2026-12-08)", () => {
+  it("isBadgeOnlyTitle matches Shahiid badge text and not real titles", () => {
+    for (const badge of ["Web 7.76", "مدبلج 8.20", "TV 8.14 مكتمل", "8.14 مكتمل", "مكتمل", "7.76", "220PX", "ONA 8.45"]) {
+      assert.ok(isBadgeOnlyTitle(badge), badge + " must be badge-only");
+    }
+    for (const real of ["Black Clover مترجم", "فيلم Boku no Kokoro مترجم", "One Piece", "الحلقة 10", "Shrouding the Heavens"]) {
+      assert.ok(!isBadgeOnlyTitle(real), real + " must not be badge-only");
+    }
+  });
+
+  it("replaces a 'Web 7.76' poster-link title with the real <h2> title, keeping the poster", () => {
+    const html =
+      '<div class="one-poster"><div class="wrap-poster">' +
+      '<a href="https://shahiid-anime.net/anime/%d9%81%d9%8a%d9%84%d9%85-boku-no-kokoro-no-yabai-yatsu-%d9%85%d8%aa%d8%b1%d8%ac%d9%85/">' +
+      '<img src="https://shahiid-anime.net/wp-content/uploads/153935l-200x283.jpg">' +
+      '<span class="poster-type type-web">Web</span><span class="rated-poster">7.76</span></a>' +
+      '<h2><a href="https://shahiid-anime.net/anime/%d9%81%d9%8a%d9%84%d9%85-boku-no-kokoro-no-yabai-yatsu-%d9%85%d8%aa%d8%b1%d8%ac%d9%85/">فيلم Boku no Kokoro no Yabai Yatsu مترجم</a></h2>' +
+      "</div></div>";
+    const results = parseCatalogLinks(html, "https://shahiid-anime.net/anime/", "shahiid", "");
+    assert.equal(results.length, 1);
+    assert.equal(results[0].title, "فيلم Boku no Kokoro no Yabai Yatsu مترجم");
+    assert.equal(results[0].thumbnail, "https://shahiid-anime.net/wp-content/uploads/153935l-200x283.jpg");
+  });
+
+  it("drops a badge-only title with no real title link and the junk /series/\"\" URL", () => {
+    const html =
+      '<a href="https://shahiid-anime.net/series/%22%22">220PX</a>' +
+      '<a href="https://shahiid-anime.net/anime/mononoke-movie-3-hebigami/">' +
+      '<img src="https://shahiid-anime.net/wp-content/uploads/156670l-200x283.jpg">' +
+      '<span class="poster-type type-web">Web</span><span class="rated-poster">7.33</span></a>';
+    const results = parseCatalogLinks(html, "https://shahiid-anime.net/anime/", "shahiid", "");
+    assert.equal(results.length, 0, "badge-only and junk-URL entries must be dropped, got: " + JSON.stringify(results.map((r) => r.title)));
+  });
+});
+
+describe("Batch 4: Shahiid season numbers and merged season labels (2026-12-08)", () => {
+  it("parseShahiidSeasonNumber reads Arabic ordinals, numbers and slug suffixes", () => {
+    const withTitle = (t) => '<meta property="og:title" content="' + t + '" />';
+    assert.equal(parseShahiidSeasonNumber(withTitle("أونا Cyberpunk: Edgerunners 2 الموسم الثاني مترجمة"), "https://shahiid-anime.net/seasons/cyberpunk-edgerunners-2/"), 2);
+    assert.equal(parseShahiidSeasonNumber(withTitle("الموسم 3"), "https://shahiid-anime.net/seasons/x/"), 3);
+    assert.equal(parseShahiidSeasonNumber(withTitle("Season 4"), "https://shahiid-anime.net/seasons/x/"), 4);
+    assert.equal(parseShahiidSeasonNumber(withTitle("أونا X مترجمة"), "https://shahiid-anime.net/seasons/x-2/"), 2);
+    assert.equal(parseShahiidSeasonNumber(withTitle("أونا X مترجمة"), "https://shahiid-anime.net/seasons/x/"), null);
+  });
+
+  it("merges Shahiid seasons into one list tagged by season, S1 before S2", async () => {
+    const archiveHtml =
+      '<meta property="og:title" content="Cyberpunk: Edgerunners" />' +
+      '<a href="https://shahiid-anime.net/seasons/cyberpunk-edgerunners/">الموسم الأول</a>' +
+      '<a href="https://shahiid-anime.net/seasons/cyberpunk-edgerunners-2/">الموسم الثاني</a>';
+    const seasonHtml = (season, title) =>
+      '<meta property="og:title" content="' + title + '" />' +
+      '<a href="https://shahiid-anime.net/episodes/cyberpunk-edgerunners' + (season === 2 ? "-2" : "") + '-ep-1/">الحلقة 1</a>' +
+      '<a href="https://shahiid-anime.net/episodes/cyberpunk-edgerunners' + (season === 2 ? "-2" : "") + '-ep-2/">الحلقة 2</a>';
+    const fetchImpl = async (url) => {
+      const u = String(url);
+      if (u.includes("/seasons/cyberpunk-edgerunners-2/")) {
+        return new Response(seasonHtml(2, "أونا Cyberpunk: Edgerunners 2 الموسم الثاني مترجمة"), { status: 200 });
+      }
+      if (u.includes("/seasons/cyberpunk-edgerunners/")) {
+        return new Response(seasonHtml(1, "أونا Cyberpunk: Edgerunners مترجمة"), { status: 200 });
+      }
+      return new Response(archiveHtml, { status: 200 });
+    };
+    const series = await fetchProviderSeries("shahiid", "https://shahiid-anime.net/series/cyberpunk-edgerunners/", fetchImpl);
+    assert.equal(series.episodes.length, 4);
+    assert.deepEqual(series.episodes.map((e) => e.season), [1, 1, 2, 2]);
+    assert.deepEqual(series.episodes.map((e) => e.episodeNumber), [1, 2, 1, 2]);
+    assert.equal(series.episodes[2].seasonLabel, "الموسم 2");
+  });
+
+  it("compareSeasonedEpisodes sorts by season then episode number", () => {
+    const list = [
+      { season: 2, episodeNumber: 1 },
+      { season: 1, episodeNumber: 2 },
+      { season: 1, episodeNumber: 1 },
+      { episodeNumber: 5 },
+    ];
+    list.sort(compareSeasonedEpisodes);
+    assert.deepEqual(list.map((e) => (e.season || 0) + ":" + e.episodeNumber), ["0:5", "1:1", "1:2", "2:1"]);
   });
 });

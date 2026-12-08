@@ -176,7 +176,7 @@ describe("Content-Security-Policy frame sources (Batch 3)", () => {
     const csp = securityHeaders()["Content-Security-Policy"];
     const frameSrc = csp.split(";").map((part) => part.trim()).find((part) => part.startsWith("frame-src"));
     assert.ok(frameSrc, "frame-src directive missing");
-    for (const host of ["https://ok.ru", "https://rumble.com", "https://share4max.com"]) {
+    for (const host of ["https://ok.ru", "https://rumble.com", "https://share4max.com", "https://share4max.org", "https://odysee.com"]) {
       assert.ok(frameSrc.includes(host), "frame-src must allow " + host);
     }
   });

@@ -40,7 +40,7 @@
 
 import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT, createSubtitleDebug, filterGarbageCues, fetchDmArabicCues, computeCaptionOffset, SUB_CACHE_VERSION, normalizeCueTimings } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
-import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists } from "./catalog.js";
+import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists, latestEpisodeSeriesTitle, cleanCatalogTitle } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
 import { translateSubtitles, getActiveModel } from "./translator.js";
 import { renderHome, renderExternalWatchPage, renderErrorPage, renderLibraryPage, renderSeriesPage, logoSVG } from "./ui.js";
@@ -1168,6 +1168,82 @@ function mergeSeasonLists(a, b) {
   return seasons.length >= 2 ? seasons : [];
 }
 
+/**
+ * دمج حلقات أحدث من تغذية "أحدث الحلقات" المخزّنة في KV: صفحة مسلسل
+ * المصدر نفسها قد تتأخر عن أحدث حلقة (Shrouding 193 موجودة في
+ * التغذية بينما صفحة المسلسل على AnimXin ما زالت عند 192 —
+ * 2026-12-08). تُدمج الحلقات المطابقة للعنوان برقم أكبر من الأقصى
+ * الحالي فقط، بمعرّف فيديو قانوني من الرابط. تُرجع { episodes, added }.
+ * تعمل على حلقات مخزّنة أو حلقات مصدر (بلا videoId) معاً.
+ */
+async function mergeLatestEpisodesIntoSeries(env, providerId, seriesTitle, episodes) {
+  const normalized = [];
+  for (const ep of Array.isArray(episodes) ? episodes : []) {
+    if (!ep || typeof ep !== "object") continue;
+    const url = ep.sourceUrl || ep.url || "";
+    if (!url) continue;
+    normalized.push({
+      ...ep,
+      videoId: ep.videoId || (await canonicalVideoId(providerId, url)),
+      sourceUrl: url,
+    });
+  }
+  const base = sanitizeStoredEpisodes(normalized);
+  if (!providerId || !seriesTitle) return { episodes: base, added: 0 };
+  let latest = null;
+  try {
+    latest = await kvGetJson(env, "catalog:latest:" + providerId);
+  } catch {
+    latest = null;
+  }
+  const feed = latest && Array.isArray(latest.episodes) ? latest.episodes : [];
+  if (!feed.length) return { episodes: base, added: 0 };
+  const wanted = cleanCatalogTitle(seriesTitle).toLocaleLowerCase();
+  const maxNumber = base.reduce(
+    (m, e) => (typeof e.episodeNumber === "number" ? Math.max(m, e.episodeNumber) : m),
+    0
+  );
+  const seenUrls = new Set(base.map((e) => e.sourceUrl || e.url || ""));
+  const fresh = [];
+  for (const item of feed) {
+    if (!item || !item.url) continue;
+    if (cleanCatalogTitle(latestEpisodeSeriesTitle(item)).toLocaleLowerCase() !== wanted) continue;
+    const num = parseEpisodeNumber(item.title, item.url);
+    if (typeof num !== "number" || num <= maxNumber) continue;
+    if (seenUrls.has(item.url)) continue;
+    seenUrls.add(item.url);
+    fresh.push({
+      videoId: await canonicalVideoId(providerId, item.url),
+      title: item.title,
+      thumbnail: "",
+      position: 0,
+      episodeNumber: num,
+      publishedAt: "",
+      providerId,
+      sourceUrl: item.url,
+      sourceType: "provider",
+    });
+  }
+  if (!fresh.length) return { episodes: base, added: 0 };
+  return { episodes: sanitizeStoredEpisodes([...base, ...fresh]), added: fresh.length };
+}
+
+/**
+ * حفظ قائمة حلقات مسلسل مخزّن بعد دمج حلقات أحدث فيها (وتحديث عدّاد
+ * الحلقات في الفهرس) حتى يبقى العدد الجديد بعد تحديث الصفحة.
+ */
+async function persistMergedSeriesEpisodes(env, series, episodes) {
+  const updated = { ...series, episodes, fetchedAt: new Date().toISOString() };
+  await kvPutJson(env, "playlist:" + series.playlistId, updated);
+  const index = await listSeriesIndex(env);
+  const at = index.findIndex((item) => item.playlistId === series.playlistId);
+  if (at >= 0) {
+    index[at] = { ...index[at], episodeCount: episodes.length, fetchedAt: updated.fetchedAt };
+    await saveSeriesIndex(env, index);
+  }
+  return updated;
+}
+
 async function handleSeries(env, url) {
   const playlistId = url.searchParams.get("playlist") || "";
   const providerId = url.searchParams.get("provider") || "";
@@ -1184,13 +1260,22 @@ async function handleSeries(env, url) {
         404
       );
     }
-    const episodes = sanitizeStoredEpisodes(series.episodes);
+    const merged = await mergeLatestEpisodesIntoSeries(env, series.providerId, series.title, series.episodes);
+    const episodes = merged.episodes;
     if (episodes.length === 0) {
       return htmlResponse(renderErrorPage("المسلسل بلا حلقات صالحة", "قائمة الحلقات المحفوظة لا تحوي أي حلقة قابلة للتشغيل. أعد إضافة المسلسل من كتالوج المصادر."), 404);
     }
-    const parsedSeason = parseSeasonFromSeries(series.title || "", series.sourceUrl || "");
-    const seasons = await findLibrarySiblingSeasons(env, series).catch(() => []);
-    return htmlResponse(renderSeriesPage(series, episodes, {
+    let seriesForPage = series;
+    if (merged.added > 0) {
+      try {
+        seriesForPage = await persistMergedSeriesEpisodes(env, series, episodes);
+      } catch (e) {
+        console.error("[AniDoa] Persist merged episodes failed:", e && e.message);
+      }
+    }
+    const parsedSeason = parseSeasonFromSeries(seriesForPage.title || "", seriesForPage.sourceUrl || "");
+    const seasons = await findLibrarySiblingSeasons(env, seriesForPage).catch(() => []);
+    return htmlResponse(renderSeriesPage(seriesForPage, episodes, {
       inLibrary: true,
       seasons,
       currentSeason: parsedSeason ? parsedSeason.season : null,
@@ -1232,6 +1317,11 @@ async function handleSeries(env, url) {
     } else {
       return htmlResponse(renderErrorPage("لم يتم تحديد المسلسل", "ارجع إلى الرئيسية واختر مسلسلاً."), 400);
     }
+    // حلقات أحدث من تغذية "أحدث الحلقات" قد تسبق صفحة المسلسل نفسها
+    // (صفحة AnimXin عند 192 بينما التغذية عند 193) — تُدمج قبل العرض.
+    const foundMerged = await mergeLatestEpisodesIntoSeries(env, providerId, found.title, found.episodes);
+    found.episodes = foundMerged.episodes;
+    found.episodeCount = foundMerged.episodes.length;
     if (!found.episodes.length) {
       return htmlResponse(renderErrorPage("تعذر قراءة حلقات المسلسل", "لم نجد حلقات قابلة للعرض في صفحة المصدر."), 502);
     }
@@ -1250,7 +1340,15 @@ async function handleSeries(env, url) {
       if (foundEntry.legacyPlaylistId) {
         storedSeries = await migrateSeriesPlaylistId(env, storedSeries, foundEntry.legacyPlaylistId, computedPlaylistId);
       }
-      const storedEpisodes = sanitizeStoredEpisodes(storedSeries.episodes);
+      const storedMerged = await mergeLatestEpisodesIntoSeries(env, providerId, storedSeries.title, storedSeries.episodes);
+      const storedEpisodes = storedMerged.episodes;
+      if (storedMerged.added > 0) {
+        try {
+          storedSeries = await persistMergedSeriesEpisodes(env, storedSeries, storedEpisodes);
+        } catch (e) {
+          console.error("[AniDoa] Persist merged episodes failed:", e && e.message);
+        }
+      }
       if (storedEpisodes.length) return htmlResponse(renderSeriesPage(storedSeries, storedEpisodes, {
         inLibrary: true,
         seasons: await storedSeasonsFor(storedSeries),
@@ -1267,11 +1365,19 @@ async function handleSeries(env, url) {
     // (حفظ ثم حذف للمفتاح نفسه) ويترك فهرساً يشير إلى سجل محذوف.
     const titleEntry = await findSeriesByTitle(env, providerId, found.title);
     if (titleEntry && titleEntry.series) {
-      const storedEpisodes = sanitizeStoredEpisodes(titleEntry.series.episodes);
+      const titleMerged = await mergeLatestEpisodesIntoSeries(env, providerId, titleEntry.series.title, titleEntry.series.episodes);
+      const storedEpisodes = titleMerged.episodes;
       if (storedEpisodes.length) {
-        const storedSeries = titleEntry.playlistId === computedPlaylistId
+        let storedSeries = titleEntry.playlistId === computedPlaylistId
           ? titleEntry.series
           : await migrateSeriesPlaylistId(env, titleEntry.series, titleEntry.playlistId, computedPlaylistId);
+        if (titleMerged.added > 0) {
+          try {
+            storedSeries = await persistMergedSeriesEpisodes(env, storedSeries, storedEpisodes);
+          } catch (e) {
+            console.error("[AniDoa] Persist merged episodes failed:", e && e.message);
+          }
+        }
         return htmlResponse(renderSeriesPage(storedSeries, storedEpisodes, {
           inLibrary: true,
           seasons: await storedSeasonsFor(storedSeries),

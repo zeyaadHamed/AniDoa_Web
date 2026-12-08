@@ -63,7 +63,22 @@ export function looksLikeGarbageTitle(title) {
   if (/{{|}}|[{}]/.test(text)) return true;
   if (/\[sizes\s*=/i.test(text) || /:is\(|:where\(|:not\(/i.test(text)) return true;
   if (/\bimg\s*:/i.test(text) || /url\(/i.test(text)) return true;
+  // دقة فيديو وحدها ليست عنواناً ("220PX" من بطاقات Shahiid).
+  if (/^\d+\s*px$/i.test(text.trim())) return true;
   return false;
+}
+
+/**
+ * عنوان شارة فقط لا اسم عمل: كلمة نوع/جودة/حالة وحدها أو مع تقييم
+ * رقمي ("Web 7.76"، "مدبلج 8.20"، "TV 8.14"، "مكتمل") — بطاقات
+ * Shahiid تضع هذا النص في رابط البوستر، والاسم الحقيقي في رابط
+ * العنوان <h2> بعده لنفس الرابط. لا يُقبل كعنوان نهائي أبداً.
+ */
+export const BADGE_ONLY_TITLE =
+  /^(?:(?:tv|ona|ova|movie|special|web|bluray|cam|مكتمل|مترجم|مدبلج|مستمر|جاري|منتهي)(?:\s+[\d.]+)?(?:\s+(?:مكتمل|مترجم|مدبلج|مستمر|جاري|منتهي))?|[\d.]+(?:\s+(?:مكتمل|مترجم|مدبلج|مستمر|جاري|منتهي))?|\d+\s*px)$/i;
+
+export function isBadgeOnlyTitle(title) {
+  return BADGE_ONLY_TITLE.test(String(title || "").trim());
 }
 
 /**
@@ -293,12 +308,21 @@ export function parseCatalogLinks(html, pageUrl, providerId, query, maxResults) 
       if (existing) {
         const dupThumb = extractAnchorThumbnail(innerHtml, page, (match[1] || "") + " " + (match[5] || ""), beforeHtmlDup);
         if (!existing.thumbnail && dupThumb) existing.thumbnail = dupThumb;
-        const badgeOnly = /^[\d.]+/.test(existing.title) || /^(مكتمل|مترجم|مدبلج)$/.test(existing.title);
-        if (badgeOnly && title.length > existing.title.length) existing.title = title.slice(0, 180);
+        // شارة فقط ("Web 7.76"، "مدبلج 8.20") تُستبدل بالاسم الحقيقي
+        // من رابط العنوان <h2> — البوستر يبقى من رابط البوستر.
+        if (isBadgeOnlyTitle(existing.title) && title.length > existing.title.length) existing.title = title.slice(0, 180);
       }
       continue;
     }
     if (/\/(?:wp-content|wp-includes|category|tag|author|page)\//i.test(target.pathname)) continue;
+    // رابط قمامة: مساره بعد فك التشفير يحوي علامة تنصيص أو سلَغاً
+    // فارغاً ("/series/%22%22" في Shahiid → عنوان "220PX").
+    try {
+      const decodedPath = decodeURIComponent(target.pathname);
+      if (decodedPath.includes('"')) continue;
+      const lastSegment = decodedPath.split("/").filter(Boolean).pop() || "";
+      if (!lastSegment) continue;
+    } catch { /* يُقبل المسار المشفّر كما هو */ }
     if (/^(?:home|login|register|contact|privacy|terms|next|previous|read more|view all)$/i.test(title)) continue;
     if (q && !(title.toLocaleLowerCase().includes(q) || target.pathname.toLocaleLowerCase().includes(q.replace(/\s+/g, "-")))) continue;
     seen.add(target.href);
@@ -333,7 +357,9 @@ export function parseCatalogLinks(html, pageUrl, providerId, query, maxResults) 
       if (thumbByTitle.has(key)) r.thumbnail = thumbByTitle.get(key);
     }
   }
-  return results;
+  // شبكة أمان أخيرة: شارة بلا اسم حقيقي ("Web 7.76" بلا رابط <h2>
+  // يليه) لا تظهر في المكتبة/البحث أبداً — كانت تظهر كعناوين مشوّهة.
+  return results.filter((r) => !isBadgeOnlyTitle(r.title));
 }
 
 /**
@@ -869,6 +895,45 @@ function hasShahiidSerieParam(url) {
   }
 }
 
+const ARABIC_ORDINALS = {
+  "الأول": 1, "الثاني": 2, "الثالث": 3, "الرابع": 4, "الخامس": 5,
+  "السادس": 6, "السابع": 7, "الثامن": 8, "التاسع": 9, "العاشر": 10,
+};
+
+/**
+ * رقم موسم صفحة موسم Shahiid من عنوانها أو سلَغها: "الموسم الثاني"
+ * ← 2، "الموسم 2" ← 2، "Season 2" ← 2، وسلَغ "...-2" ← 2.
+ * تُرجع null إن لم يظهر أي رقم موسم — صفحة الموسم الأول بلا لاحقة
+ * غالباً (سلَغ بلا رقم وعنوان بلا "الموسم")، فيُعامل كالموسم 1 عند
+ * الدمج إن لم يُعرف موسم 1 غيره.
+ */
+export function parseShahiidSeasonNumber(seasonHtml, seasonUrl) {
+  const html = String(seasonHtml || "");
+  const titleMatch = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i) ||
+    html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const title = titleMatch ? stripTags(titleMatch[1]) : "";
+  let m = title.match(/(?:الموسم|الجزء)\s+(الأول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر)\b/);
+  if (m) return ARABIC_ORDINALS[m[1]];
+  m = title.match(/(?:الموسم|الجزء|season|S)\s*(\d{1,2})\b/i);
+  if (m) return Number.parseInt(m[1], 10);
+  try {
+    const path = new URL(seasonUrl).pathname || "";
+    const slug = path.split("/").filter(Boolean).pop() || "";
+    const tail = slug.match(/-(\d{1,2})$/);
+    if (tail) return Number.parseInt(tail[1], 10);
+  } catch { /* بلا سلَغ */ }
+  return null;
+}
+
+export function compareSeasonedEpisodes(a, b) {
+  const as = typeof a.season === "number" ? a.season : 0;
+  const bs = typeof b.season === "number" ? b.season : 0;
+  if (as !== bs) return as - bs;
+  const an = typeof a.episodeNumber === "number" ? a.episodeNumber : Infinity;
+  const bn = typeof b.episodeNumber === "number" ? b.episodeNumber : Infinity;
+  return an - bn;
+}
+
 export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fetch, allowCanonicalize = true) {
   const provider = safeProvider(providerId);
   if (!provider) throw new Error("مصدر المسلسل غير معروف.");
@@ -975,6 +1040,15 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
         const seasonEpisodes = extractSeriesEpisodes(seasonHtml, seasonResponse.url || seasonUrl, providerId);
         if (!seasonEpisodes.length) continue;
         shahiidSeasonsMerged = true;
+        // وسم حلقات هذا الموسم برقمه حتى لا تتداخل أرقام الحلقات بين
+        // المواسم في القائمة المدمجة (حلقتا "الحلقة 1" لموسمين مختلفين).
+        const seasonNumber = parseShahiidSeasonNumber(seasonHtml, seasonResponse.url || seasonUrl);
+        if (typeof seasonNumber === "number") {
+          for (const item of seasonEpisodes) {
+            item.season = seasonNumber;
+            item.seasonLabel = "الموسم " + seasonNumber;
+          }
+        }
         if (episodes.length === 0) {
           const seasonTitleMatch = seasonHtml.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i);
           const seasonImageMatch = seasonHtml.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i);
@@ -985,14 +1059,25 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
         for (const item of seasonEpisodes) {
           if (!seen.has(item.url)) { seen.add(item.url); episodes.push(item); }
         }
-        episodes.sort((a, b) => {
-          const an = typeof a.episodeNumber === "number" ? a.episodeNumber : Infinity;
-          const bn = typeof b.episodeNumber === "number" ? b.episodeNumber : Infinity;
-          return an - bn;
-        });
+        episodes.sort(compareSeasonedEpisodes);
         episodes.forEach((item, index) => { item.position = index; });
       } catch {
         // يُتجاهل — يُجرب الموسم التالي.
+      }
+    }
+    // صفحة الموسم الأول بلا لاحقة رقم (عنوان بلا "الموسم" وسلَغ بلا
+    // رقم) — إن دُمج أكثر من موسم ولم يُعرف موسم 1، فالبلا رقم هو 1.
+    if (shahiidSeasonsMerged) {
+      const seasonsSeen = new Set(episodes.filter((e) => typeof e.season === "number").map((e) => e.season));
+      if (seasonsSeen.size > 0 && !seasonsSeen.has(1)) {
+        let changed = false;
+        for (const item of episodes) {
+          if (typeof item.season !== "number") { item.season = 1; item.seasonLabel = "الموسم 1"; changed = true; }
+        }
+        if (changed) {
+          episodes.sort(compareSeasonedEpisodes);
+          episodes.forEach((item, index) => { item.position = index; });
+        }
       }
     }
   }
@@ -2008,7 +2093,7 @@ export async function fetchDmSubtitleLanguages(dailymotionVideoId, fetchImpl = f
  * (Rumble يعيد 410 للفيديو المحذوف، كما في Shrouding 150)، وأي خطأ
  * شبكي أو حالة أخرى تُبقي المشغل (fail-open — قد يكون الحجب مؤقتاً).
  */
-const GENERIC_IFRAME_PLAYER_TYPES = ["okru", "rumble", "share4max"];
+const GENERIC_IFRAME_PLAYER_TYPES = ["okru", "rumble", "share4max", "odysee"];
 
 export function isGenericIframePlayerType(playerType) {
   return GENERIC_IFRAME_PLAYER_TYPES.includes(playerType);
@@ -2214,6 +2299,7 @@ export function playerVideoKey(player) {
       player.okruVideoId ||
       player.rumbleVideoId ||
       player.share4maxVideoId ||
+      player.odyseeVideoId ||
       player.yandexVideoId ||
       "")
   );
@@ -2253,10 +2339,27 @@ function playerFromEmbedUrl(src, finalUrl, playerIdFallback) {
     }
     return null;
   }
-  if (embed.hostname === "share4max.com") {
+  if (embed.hostname === "share4max.com" || embed.hostname === "share4max.org" ||
+      embed.hostname.endsWith(".share4max.com") || embed.hostname.endsWith(".share4max.org")) {
     const shareMatch = embed.pathname.match(/^\/iframe\/([A-Za-z0-9_-]{4,})$/);
     if (shareMatch) {
       return { playerType: "share4max", share4maxVideoId: shareMatch[1], embedUrl: embed.toString(), label: "Share4Max" };
+    }
+    return null;
+  }
+  // Odysee: تضمين فيديو حقيقي بصيغة https://odysee.com/$/embed/<claim>
+  // — بديل يعمل لحلقات AnimXin بعد تخصيص كل فيديوهات Dailymotion
+  // (Shrouding 193: الثلاثة DM خاصة، وOdysee يعمل — 2026-12-08).
+  // المسار قد يأتي مشفّراً بالمئة (/$/ ← /%24/) في صفحات AnimXin.
+  if (embed.hostname === "odysee.com" || embed.hostname.endsWith(".odysee.com")) {
+    let odyseePath = embed.pathname;
+    try { odyseePath = decodeURIComponent(odyseePath); } catch { /* يُستخدم المشفّر */ }
+    const odyseeMatch = odyseePath.match(/^\/\$\/embed\/(.+)$/);
+    if (odyseeMatch) {
+      const odyseeVideoId = odyseeMatch[1].trim();
+      if (odyseeVideoId.length >= 4) {
+        return { playerType: "odysee", odyseeVideoId, embedUrl: embed.toString(), label: "Odysee" };
+      }
     }
     return null;
   }

@@ -2379,3 +2379,104 @@ test("Batch 2 fix: related works alone do not satisfy the recommendations sectio
     globalThis.fetch = originalFetch;
   }
 });
+
+test("Batch 4: series page merges a newer latest-feed episode the provider series page lacks (Shrouding 193, 2026-12-08)", async () => {
+  const stored = {
+    playlistId: PLAYLIST_ID,
+    providerId: "animxin",
+    sourceType: "provider",
+    sourceUrl: "https://animxin.asia/anime/shrounding-the-heavens/",
+    title: "Shrouding the Heavens",
+    thumbnail: "",
+    episodes: [191, 192].map((n) => ({
+      videoId: "DM_" + String(n).padStart(24, "0"),
+      title: "Shrouding the Heavens Episode " + n,
+      episodeNumber: n,
+      position: n - 191,
+      sourceUrl: "https://animxin.asia/shrouding-the-heavens-episode-" + n + "-indonesia-english-sub/",
+      providerId: "animxin",
+      sourceType: "provider",
+    })),
+  };
+  const latest = {
+    providerId: "animxin",
+    providerName: "AnimXin",
+    episodes: [
+      {
+        title: "Shrouding the Heavens Episode 193",
+        url: "https://animxin.asia/shrouding-the-heavens-episode-193-indonesia-english-sub/",
+        episodeNumber: 193,
+      },
+      { title: "Martial Master Episode 716", url: "https://animxin.asia/martial-master-episode-716/", episodeNumber: 716 },
+    ],
+  };
+  const indexEntry = {
+    playlistId: PLAYLIST_ID,
+    providerId: "animxin",
+    sourceUrl: stored.sourceUrl,
+    title: stored.title,
+    thumbnail: "",
+    episodeCount: 2,
+    addedAt: "2026-12-08T00:00:00.000Z",
+  };
+  const kv = makeKv({
+    ["playlist:" + PLAYLIST_ID]: JSON.stringify(stored),
+    "catalog:latest:animxin": JSON.stringify(latest),
+    "series:index": JSON.stringify([indexEntry]),
+  });
+  const env = { ANIDOA_KV: kv };
+  const response = await worker.fetch(new Request("https://anidoa.test/series?playlist=" + PLAYLIST_ID), env);
+  const html = await response.text();
+  assert.equal(response.status, 200);
+  assert.match(html, /كل الحلقات \(3\)/, "merged episode 193 must raise the count to 3");
+  assert.ok(html.includes(">193<"), "episode 193 button must appear on the series page");
+  // Persisted: a second load (and the stored record) keeps 193 without re-merging.
+  const saved = JSON.parse(await kv.get("playlist:" + PLAYLIST_ID));
+  assert.equal(saved.episodes.length, 3);
+  assert.equal(saved.episodes[2].episodeNumber, 193);
+  assert.ok(saved.episodes[2].videoId.startsWith("DM_"));
+  const savedIndex = JSON.parse(await kv.get("series:index"));
+  assert.equal(savedIndex[0].episodeCount, 3);
+  const again = await worker.fetch(new Request("https://anidoa.test/series?playlist=" + PLAYLIST_ID), env);
+  assert.match(await again.text(), /كل الحلقات \(3\)/, "count must stay 3 on reload (no duplicate merge)");
+});
+
+test("Batch 4: latest-feed merge ignores other series and episodes already stored", async () => {
+  const stored = {
+    playlistId: PLAYLIST_ID,
+    providerId: "animxin",
+    sourceType: "provider",
+    sourceUrl: "https://animxin.asia/anime/shrounding-the-heavens/",
+    title: "Shrouding the Heavens",
+    thumbnail: "",
+    episodes: [193].map((n) => ({
+      videoId: "DM_" + String(n).padStart(24, "0"),
+      title: "Shrouding the Heavens Episode " + n,
+      episodeNumber: n,
+      position: 0,
+      sourceUrl: "https://animxin.asia/shrouding-the-heavens-episode-" + n + "-indonesia-english-sub/",
+      providerId: "animxin",
+      sourceType: "provider",
+    })),
+  };
+  const latest = {
+    providerId: "animxin",
+    episodes: [
+      { title: "Shrouding the Heavens Episode 193", url: "https://animxin.asia/shrouding-the-heavens-episode-193-indonesia-english-sub/", episodeNumber: 193 },
+      { title: "Shrouding the Heavens Episode 194", url: "https://animxin.asia/shrouding-the-heavens-episode-194-indonesia-english-sub/", episodeNumber: 194 },
+    ],
+  };
+  const kv = makeKv({
+    ["playlist:" + PLAYLIST_ID]: JSON.stringify(stored),
+    "catalog:latest:animxin": JSON.stringify(latest),
+    "series:index": JSON.stringify([]),
+  });
+  const response = await worker.fetch(
+    new Request("https://anidoa.test/series?playlist=" + PLAYLIST_ID),
+    { ANIDOA_KV: kv }
+  );
+  const html = await response.text();
+  assert.equal(response.status, 200);
+  assert.match(html, /كل الحلقات \(2\)/, "only the genuinely new episode 194 is added, 193 is not duplicated");
+  assert.ok(html.includes(">194<"));
+});
