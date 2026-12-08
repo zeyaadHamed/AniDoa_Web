@@ -1194,7 +1194,7 @@ async function getSeriesRelations(env, playlistId) {
   if (!series) return { matched: false, reason: "not-in-library" };
   // v2: أُضيف الاحتياطي من صفحة المصدر نفسه (ملخص + أعمال مرتبطة) —
   // مفاتيح v1 القديمة (بلا ملخص غالباً) تُتجاهل وتُعاد تعبئتها.
-  const cacheKey = "relations:v2:" + playlistId;
+  const cacheKey = "relations:v3:" + playlistId;
   const cached = await kvGetJson(env, cacheKey);
   if (cached && cached.fetchedAt) {
     const age = Date.now() - Date.parse(cached.fetchedAt);
@@ -1402,11 +1402,13 @@ async function handleLibrary(kind, env, page) {
     ...item,
     providerName: providerNameById.get(item.providerId) || item.providerName || "",
   }));
-  const totalCount = ordered.length;
+  // P10b — أعداد أحدث الحلقات تُدمج في البطاقات قبل الترقيم.
+  const withCounts = await mergeLatestCountsIntoLibrary(env, providerIds, ordered);
+  const totalCount = withCounts.length;
   const totalPages = Math.max(1, Math.ceil(totalCount / LIBRARY_PAGE_SIZE));
   const currentPage = Math.max(1, Math.min(Number.isInteger(page) ? page : 1, totalPages));
   const start = (currentPage - 1) * LIBRARY_PAGE_SIZE;
-  const pageItems = ordered.slice(start, start + LIBRARY_PAGE_SIZE);
+  const pageItems = withCounts.slice(start, start + LIBRARY_PAGE_SIZE);
   return htmlResponse(renderLibraryPage(kind, results, {
     page: currentPage,
     totalPages,
@@ -1481,6 +1483,39 @@ function mergeSeasonLists(a, b) {
  * الحالي فقط، بمعرّف فيديو قانوني من الرابط. تُرجع { episodes, added }.
  * تعمل على حلقات مخزّنة أو حلقات مصدر (بلا videoId) معاً.
  */
+/**
+ * P10b — دمج أعداد أحدث الحلقات في بطاقات المكتبة: البطاقة قد تتأخر
+ * حلقة أو حلقتين عن أحدث خلاصة؛ يُرفع عدد حلقاتها إلى أقصى رقم حلقة
+ * ظهر في الخلاصة لنفس العنوان. يشمل إدخالات الفهرس التي بلا عدد.
+ */
+async function mergeLatestCountsIntoLibrary(env, providerIds, items) {
+  const feedItems = [];
+  for (const id of providerIds) {
+    try {
+      const latest = await kvGetJson(env, "catalog:latest:" + id);
+      if (latest && Array.isArray(latest.episodes)) feedItems.push(...latest.episodes);
+    } catch {
+      // خلاصة غائبة/تالفة لا تكسر المكتبة.
+    }
+  }
+  if (!feedItems.length) return items;
+  const maxByTitle = new Map();
+  for (const item of feedItems) {
+    if (!item || typeof item !== "object") continue;
+    const key = normalizeSeriesName(cleanCatalogTitle(latestEpisodeSeriesTitle(item)));
+    const num = parseEpisodeNumber(item.title, item.url);
+    if (!key || typeof num !== "number") continue;
+    maxByTitle.set(key, Math.max(maxByTitle.get(key) || 0, num));
+  }
+  return items.map((item) => {
+    const max = maxByTitle.get(normalizeSeriesName(item.title));
+    if (typeof max === "number" && (typeof item.episodeCount !== "number" || max > item.episodeCount)) {
+      return { ...item, episodeCount: max };
+    }
+    return item;
+  });
+}
+
 async function mergeLatestEpisodesIntoSeries(env, providerId, seriesTitle, episodes) {
   const normalized = [];
   for (const ep of Array.isArray(episodes) ? episodes : []) {

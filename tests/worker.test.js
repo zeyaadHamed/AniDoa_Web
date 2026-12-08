@@ -432,7 +432,7 @@ test("GET /api/relations serves a fresh KV cache without touching the network", 
   const env = {
     ANIDOA_KV: makeKv({
       ["playlist:" + PLAYLIST_ID]: JSON.stringify({ playlistId: PLAYLIST_ID, title: "Test Donghua" }),
-      ["relations:v2:" + PLAYLIST_ID]: JSON.stringify({ fetchedAt: new Date().toISOString(), data: cached }),
+      ["relations:v3:" + PLAYLIST_ID]: JSON.stringify({ fetchedAt: new Date().toISOString(), data: cached }),
     }),
   };
   const originalFetch = globalThis.fetch;
@@ -2818,4 +2818,31 @@ test("GET /api/catalog/index-status reports per-provider progress", async () => 
   assert.deepEqual(Object.keys(body.metas).sort(), ["anime4up", "animxin", "shahiid", "witanime"]);
   assert.equal(body.metas.anime4up, null);
   assert.equal(body.donghuaTitles, 0);
+});
+
+test("GET /library/anime merges latest-feed counts into cards (P10b, Final batch)", async () => {
+  const now = new Date().toISOString();
+  const seed = {
+    "browse:anime4up": JSON.stringify({
+      providerId: "anime4up", providerName: "Anime4Up", series: [
+        { providerId: "anime4up", title: "One Piece", url: "https://animee4up.com/anime/one-piece-gfjgfh/", thumbnail: "", kind: "series" },
+      ], fetchedAt: now, error: null,
+    }),
+    "catalog:latest:anime4up": JSON.stringify({
+      providerId: "anime4up", episodes: [
+        { title: "One Piece Episode 1205", url: "https://animee4up.com/anime/one-piece-gfjgfh/episode-1205/", thumbnail: "" },
+      ], fetchedAt: now, error: null,
+    }),
+  };
+  const env = { ANIDOA_KV: makeKv(seed) };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("Network should not be called for fresh browse cache"); };
+  try {
+    const response = await worker.fetch(new Request("https://anidoa.test/library/anime"), env);
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(html, /📺 1205 حلقة/, "card count must match the latest feed, not the stale browse count");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

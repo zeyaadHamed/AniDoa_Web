@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks, humanizeSlug, fixBareEpisodeTitles } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isSynopsisBoilerplate, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks, humanizeSlug, fixBareEpisodeTitles } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -2382,5 +2382,62 @@ describe("Final batch: humanizeSlug + bare WIT episode titles (2026-12-08)", () 
     const episode = result.results.find((r) => r.kind === "episode");
     assert.ok(episode, "episode result present");
     assert.equal(episode.title, "Shinseiki Evangelion — الحلقة 24");
+  });
+});
+
+describe("Final batch P10e: synopsis boilerplate rejection (2026-12-08)", () => {
+  it("rejects the AnimXin download boilerplate instead of returning it as a synopsis", () => {
+    const html =
+      '<html><head><meta property="og:description" content="Shrouding the Heavens Episode 10 Subtitle Indonesia, English, Arabic" /></head><body>' +
+      '<div class="entry-content">Download Shrouding the Heavens Episode 10 Indonesia, English Sub. Terabox Mirror Mediafire. ' +
+      "don't forget to click Like and Share this video. Thanks for watching.</div></body></html>";
+    assert.equal(extractProviderSynopsis(html), "");
+  });
+
+  it("returns a real English synopsis untouched", () => {
+    const html =
+      '<html><body><div class="entry-content">Ye Fan is a young man who embarks on a journey to become the strongest cultivator in the world, facing ancient clans and heavenly tribulations along the way.</div></body></html>';
+    assert.match(extractProviderSynopsis(html), /^Ye Fan is a young man/);
+  });
+
+  it("prefers the English section over an Indonesian section that precedes it", () => {
+    const html =
+      '<html><body><div class="entry-content">Indonesia Ye Fan adalah seorang pemuda yang memulai perjalanan panjang yang penuh bahaya dan tantangan besar. ' +
+      "English Ye Fan is a young man who embarks on a journey to become the strongest cultivator in the world, facing ancient clans and heavenly tribulations.</div></body></html>";
+    assert.match(extractProviderSynopsis(html), /^Ye Fan is a young man/);
+    assert.ok(!extractProviderSynopsis(html).includes("adalah seorang pemuda"), "Indonesian section must not leak into the synopsis");
+  });
+
+  it("isSynopsisBoilerplate flags download mirrors and click-bait reminders", () => {
+    assert.ok(isSynopsisBoilerplate("Download One Piece Episode 5 Indonesia, English Sub Terabox"));
+    assert.ok(isSynopsisBoilerplate("Watch the episode now. don't forget to click Like and Share!"));
+    assert.ok(!isSynopsisBoilerplate("Ye Fan travels the starry sky seeking the path to immortality."));
+  });
+});
+
+describe("Final batch: bare movie-page episode rows (2026-12-08)", () => {
+  it("titles a bare الحلقة 1 row that links to an /anime-movies/ page", () => {
+    const results = [
+      { providerId: "witanime", title: "الحلقة 1", url: "https://witanime.onl/anime-movies/%d9%81%d9%8a%d9%84%d9%85-the-first-slam-dunk/", thumbnail: "", kind: "episode" },
+    ];
+    fixBareEpisodeTitles(results, "witanime");
+    assert.equal(results[0].title, "The First Slam Dunk — الحلقة 1");
+  });
+
+  it("humanizeSlug strips فيلم from a movie slug", () => {
+    assert.equal(humanizeSlug("فيلم-the-first-slam-dunk"), "The First Slam Dunk");
+  });
+});
+
+describe("Final batch: episode pagination survives percent-encoding case (2026-12-08)", () => {
+  it("counts /page/ links when the slug's percent-encoding differs in case", () => {
+    const html =
+      '<html><body>' +
+      '<a href="https://animee4up.com/anime/yuu%e2%98%86yuu%e2%98%86hakusho/page/2/">2</a>' +
+      '<a href="https://animee4up.com/anime/yuu%e2%98%86yuu%e2%98%86hakusho/page/3/">3</a>' +
+      '</body></html>';
+    // محلل URL يرمّز ☆ بهكس كبير %E2%98%86 بينما الصفحة تكتبها صغيرة.
+    assert.equal(seriesEpisodePageCount(html, "https://animee4up.com/anime/yuu%E2%98%86yuu%E2%98%86hakusho/"), 3);
+    assert.equal(seriesEpisodePageCount(html, "https://animee4up.com/anime/yuu☆yuu☆hakusho/"), 3);
   });
 });

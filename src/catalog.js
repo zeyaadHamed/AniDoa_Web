@@ -504,6 +504,21 @@ const SYNOPSIS_LANGUAGES = [
  * والملخص الحقيقي في <div class="entry-content"> متعدد اللغات: نأخذ القسم
  * الإنجليزي الأول (بعد تسمية اللغة وقبل بداية ترجمة اللغة التالية).
  */
+/**
+ * هل نص "الملخص" هو في الحقيقة قالب تنزيلات لا ملخص؟ قالب AnimXin
+ * النمطي: "Download <Series> Episode N Indonesia, English Sub ...
+ * Terabox Mirror Mediafire ..." مع تذكير "don't forget to click" /
+ * "Like and Share". يُرفض ليظهر لا شيء بدل نص مشوَّه.
+ */
+export function isSynopsisBoilerplate(text) {
+  const t = String(text || "");
+  if (/terabox|mediafire/i.test(t)) return true;
+  if (/download\s+\S+\s+episode/i.test(t) && /sub/i.test(t)) return true;
+  if (/don'?t forget to click|like and share/i.test(t)) return true;
+  if (/^(?:download|watch|stream)\b/i.test(t) && /episode\s*\d+/i.test(t)) return true;
+  return false;
+}
+
 export function extractProviderSynopsis(html) {
   const entryMatch = html.match(/<div[^>]*class=["'][^"']*entry-content[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
   if (entryMatch) {
@@ -515,14 +530,14 @@ export function extractProviderSynopsis(html) {
     if (englishCut && englishCut.index > 40) text = text.slice(englishCut.index + "English ".length).trim();
     const langCut = text.match(/[.!?]\s+(?:indonesia|arabic|portuguese|turkish|spanish|italian|polish|thai|german|french|russian|malay)\s+[A-Z\u00C0-\u00FF]/i);
     if (langCut && langCut.index > 50) text = text.slice(0, langCut.index + 1).trim();
-    if (text.length > 40) return text;
+    if (!isSynopsisBoilerplate(text) && text.length > 40) return text;
   }
   const descMatch = html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)/i);
   if (descMatch) {
     let text = stripTags(descMatch[1]).replace(/\s+/g, " ").trim();
     // تجاهل وصف هو مجرد "عنوان + Subtitle + قائمة لغات" بلا ملخص.
     text = text.replace(/^.+?\bsubtitle\s+(?:indonesia|english|arabic|portuguese|turkish|spanish|italian|polish|thai|german|french|russian|malay)(?:\s*,\s*(?:indonesia|english|arabic|portuguese|turkish|spanish|italian|polish|thai|german|french|russian|malay))*\s*/i, "");
-    if (text.length > 40) return text;
+    if (!isSynopsisBoilerplate(text) && text.length > 40) return text;
   }
   return "";
 }
@@ -555,6 +570,12 @@ export function seriesEpisodePageCount(html, pageUrl) {
     return 1;
   }
   if (!seriesPath.endsWith("/")) seriesPath += "/";
+  // مقارنة بلا حساسية لحالة الأحرف: محلل URL يرمّز الأحرف غير
+  // ASCII بهكس كبير (%E2%98%86) بينما صفحات Anime4Up تكتبها صغيرة
+  // (%e2%98%86) — مقارنة حساسة كانت تُسقط ترقيم الحلقات كله
+  // للسلَغات غير اللاتينية (مثل yuu☆yuu☆hakusho) فيبقى 49 حلقة
+  // بدل 112.
+  const seriesPathLower = seriesPath.toLowerCase();
   let max = 1;
   const hrefPattern = /href\s*=\s*(?:"([^"]+)"|'([^']+)')/gi;
   let match;
@@ -567,7 +588,7 @@ export function seriesEpisodePageCount(html, pageUrl) {
     } catch {
       continue;
     }
-    if (!resolved.pathname.startsWith(seriesPath)) continue;
+    if (!resolved.pathname.toLowerCase().startsWith(seriesPathLower)) continue;
     const pageMatch = resolved.pathname.match(/\/page\/(\d+)\/?$/);
     if (!pageMatch) continue;
     const n = Number.parseInt(pageMatch[1], 10);
@@ -1856,7 +1877,7 @@ export function humanizeSlug(slug) {
     .replace(/[-_☆★.]+/g, " ")
     // ملاحظة: \b في جافاسكريبت ASCII فقط فلا يطابق حدود الكلمات العربية —
     // تُزال الكلمات العربية بحدود بداية/نهاية نص أو مسافة صريحة.
-    .replace(/(?:^|\s)(?:مترجم|مترجمة|مدبلج|مدبلجة|انمي|مسلسل|اون\s?لاين|الموسم|الجزء)(?=\s|$)/gi, " ")
+    .replace(/(?:^|\s)(?:مترجم|مترجمة|مدبلج|مدبلجة|انمي|مسلسل|فيلم|اون\s?لاين|الموسم|الجزء)(?=\s|$)/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
   if (!s) return "";
@@ -1878,7 +1899,16 @@ export function fixBareEpisodeTitles(results, providerId) {
   for (const item of Array.isArray(results) ? results : []) {
     if (!item || item.kind !== "episode" || typeof item.title !== "string") continue;
     if (!BARE_EPISODE_TITLE.test(item.title.trim())) continue;
-    const slug = seriesSlugFromEpisodeUrl(providerId, item.url);
+    let slug = seriesSlugFromEpisodeUrl(providerId, item.url);
+    if (!slug) {
+      // روابط صفحات الأفلام/المسلسلات نفسها (/anime-movies/<slug>/
+      // أو /anime/<slug>/) قد تحمل نص رابط "الحلقة 1" أيضاً —
+      // يُشتق العنوان من آخر جزء في المسار.
+      const pageMatch = String(item.url || "").match(/\/(?:anime-movies|anime)\/([^/?#]+)\/?$/);
+      if (pageMatch) {
+        try { slug = decodeURIComponent(pageMatch[1]); } catch { slug = pageMatch[1]; }
+      }
+    }
     if (!slug) continue;
     const name = humanizeSlug(slug);
     if (name) item.title = name + " — " + item.title.trim();

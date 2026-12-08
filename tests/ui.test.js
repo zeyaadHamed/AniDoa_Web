@@ -812,10 +812,17 @@ describe("Batch 3: generic iframe players (Ok.ru / Rumble) render as plain ifram
     assert.ok(rumbleHtml.includes("https://rumble.com/embed/v7hdr6y/?pub=4qfz5q"), "Rumble embed URL missing");
   });
 
-  it("emits a parseable watch script that says plainly the generic player has no synced Arabic overlay", () => {
+  it("emits a parseable watch script with a timer-synced Arabic overlay (P9, 2026-12-08)", () => {
     assert.doesNotThrow(() => new Function(okruScript), "generic-player watch script must parse");
     assert.ok(okruScript.includes("isGenericIframePlayer"), "generic-player guard missing");
-    assert.ok(okruScript.includes("لا يوفّر مزامنة وقت"), "no-time-sync note missing");
+    assert.ok(!okruScript.includes("لا يوفّر مزامنة وقت"), "the old 'no subtitles on this player' note must be gone");
+    assert.ok(okruScript.includes("overlayEnabled=true;"), "the AniDoa overlay must now be enabled for generic players too");
+    assert.ok(okruScript.includes("startGenericTimerTicker"), "timer ticker missing");
+    assert.ok(okruScript.includes("timerNow"), "timer clock missing");
+    assert.ok(okruScript.includes("مؤقّت يدوي"), "timer note missing");
+    assert.ok(okruScript.includes("تشغيل الترجمة"), "timer play control missing");
+    assert.ok(okruHtml.includes('id="timerPlayBtn"'), "timer play button missing from HTML");
+    assert.ok(okruHtml.includes('id="timerResetBtn"'), "timer reset button missing from HTML");
     assert.ok(okruScript.includes("startPlayer();"), "player must still start");
   });
 });
