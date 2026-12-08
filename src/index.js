@@ -39,7 +39,7 @@
 
 import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT, createSubtitleDebug, filterGarbageCues, fetchDmArabicCues, computeCaptionOffset, SUB_CACHE_VERSION, normalizeCueTimings } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
-import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists } from "./catalog.js";
+import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, baseSeriesTitle, parseSeasonFromTitle, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
 import { translateSubtitles, getActiveModel } from "./translator.js";
 import { renderHome, renderExternalWatchPage, renderErrorPage, renderLibraryPage, renderSeriesPage, logoSVG } from "./ui.js";
@@ -829,6 +829,162 @@ async function refreshImportedProviderSeries(env) {
  * علاقات مسلسل: تُجلب من AniList/Jikan وتُحفظ 7 أيام في KV.
  * إن لم يوجد تطابق واثق يُرجع { matched: false } فتعرض الواجهة لا شيء.
  */
+
+/**
+ * هل تحمل العلاقات أي عمل مقترح/مرتبط فعلاً؟ الموسم القادم أو فيلم
+ * مرتبط وحده لا يكفي — قسم "اقتراحات مشابهة" يجب أن يظهر دائماً
+ * (Batch 2)، فإن غابت التوصيات والأعمال المرتبطة معاً يُملأ القسم
+ * من رواج/تصفح المصدر نفسه بدل تركه فارغاً.
+ */
+function relationsHaveRecommendations(data) {
+  if (!data || !data.matched) return false;
+  return (
+    (Array.isArray(data.recommendations) && data.recommendations.length > 0) ||
+    (Array.isArray(data.related) && data.related.length > 0)
+  );
+}
+
+function isSameSeriesTitle(a, b) {
+  const na = normalizeSeriesName(a);
+  const nb = normalizeSeriesName(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  const baseA = normalizeSeriesName(baseSeriesTitle(a, "") || a);
+  const baseB = normalizeSeriesName(baseSeriesTitle(b, "") || b);
+  if (baseA && baseA === baseB) return true;
+  // "Martial Universe" مقابل "Martial Universe Season 7": العمل نفسه.
+  return na.startsWith(nb) || nb.startsWith(na);
+}
+
+/**
+ * توصيات احتياطية من المصدر نفسه: رواج AnimXin أولاً (مرتبة من
+ * المصدر)، وإلا قائمة تصفح المصدر — مخزّنة ساعة في KV عبر
+ * getPopularData/getBrowseData فلا تكلّف جلباً حياً مع كل صفحة.
+ * المسلسل نفسه ومواسمه تُستبعد من القائمة.
+ */
+async function fetchFallbackRecommendations(env, providerId, seriesTitle) {
+  let entries = [];
+  let source = "browse";
+  if (providerId === "animxin") {
+    try {
+      const popular = await getPopularData(env, providerId, false);
+      if (Array.isArray(popular.entries) && popular.entries.length) {
+        entries = popular.entries;
+        source = "popular";
+      }
+    } catch {
+      entries = [];
+    }
+  }
+  if (!entries.length) {
+    try {
+      const browse = await getBrowseData(env, providerId, false);
+      entries = Array.isArray(browse.series) ? browse.series : [];
+      source = "browse";
+    } catch {
+      entries = [];
+    }
+  }
+  const recommendations = [];
+  for (const entry of entries) {
+    if (!entry || !entry.title) continue;
+    if (isSameSeriesTitle(entry.title, seriesTitle)) continue;
+    recommendations.push({
+      id: null,
+      title: entry.title,
+      format: null,
+      status: null,
+      episodes: typeof entry.episodeCount === "number" ? entry.episodeCount : null,
+      coverImage:
+        typeof entry.thumbnail === "string" && entry.thumbnail.startsWith("https://")
+          ? entry.thumbnail
+          : null,
+    });
+    if (recommendations.length >= 8) break;
+  }
+  return { source, recommendations };
+}
+
+/**
+ * يضمن قسم توصيات غير فارغ: علاقات AniList/Jikan/المصدر أولاً،
+ * فإن غابت التوصيات والأعمال المرتبطة يُملأ القسم من المصدر نفسه.
+ * لا يُخزَّن الاحتياطي في كاش العلاقات (7 أيام) حتى لا يحجب علاقات
+ * حقيقية لاحقاً — رواج/تصفح المصدر مخزّن ساعة أصلاً.
+ */
+async function withRecommendationsFallback(env, relations, providerId, seriesTitle) {
+  if (relationsHaveRecommendations(relations)) return relations;
+  if (!providerId || !seriesTitle) return relations;
+  const fallback = await fetchFallbackRecommendations(env, providerId, seriesTitle);
+  if (!fallback.recommendations.length) return relations;
+  const base = relations && relations.matched
+    ? relations
+    : {
+        matchedTitle: seriesTitle,
+        synopsis: null,
+        format: null,
+        status: null,
+        episodes: null,
+        genres: [],
+        score: null,
+        coverImage: null,
+        nextSeason: [],
+        previousSeason: [],
+        movies: [],
+        related: [],
+      };
+  return {
+    ...base,
+    matched: true,
+    source: fallback.source,
+    fallback: true,
+    recommendations: fallback.recommendations,
+  };
+}
+
+/** رقم نطاق الحلقات المطلوب من ?range= (1 افتراضياً، بلا حد أعلى هنا — الواجهة تقصّه). */
+function parseRangeParam(value) {
+  const n = Number.parseInt(String(value || ""), 10);
+  return Number.isFinite(n) && n >= 1 ? n : 1;
+}
+
+/**
+ * مواسم شقيقة لمسلسل في المكتبة: من فهرس المكتبة نفسه (بلا شبكة) —
+ * إدخالات أخرى لنفس المصدر وبنفس مفتاح العنوان (مواسم أخرى مستوردة).
+ */
+async function findLibrarySiblingSeasons(env, series) {
+  const index = await listSeriesIndex(env);
+  const items = index
+    .filter((entry) => entry && entry.providerId === series.providerId && entry.playlistId !== series.playlistId)
+    .map((entry) => ({
+      title: entry.title,
+      url: entry.sourceUrl,
+      providerId: entry.providerId,
+      thumbnail: entry.thumbnail || "",
+      episodeCount: typeof entry.episodeCount === "number" ? entry.episodeCount : null,
+    }));
+  return collectSiblingSeasons(series, items);
+}
+
+/**
+ * مواسم شقيقة لمسلسل من المصدر: من "أعمال مرتبطة" في صفحته أولاً،
+ * فإن لم تكفِ (أقل من موسمين) وكان عنوانه يحمل رقم موسم، يُبحث في
+ * المصدر نفسه بالاسم الأساسي. أي فشل يُرجع ما وُجد — بلا موسم آخر
+ * لا يُعرض منتقي مواسم إطلاقاً.
+ */
+async function findProviderSiblingSeasons(providerId, found) {
+  const current = { title: found.title, url: found.sourceUrl, providerId };
+  let seasons = collectSiblingSeasons(current, found.related || []);
+  const parsed = parseSeasonFromTitle(found.title);
+  if (seasons.length < 2 && parsed) {
+    try {
+      const search = await searchProviderCatalog(providerId, parsed.baseTitle);
+      seasons = collectSiblingSeasons(current, [...(found.related || []), ...((search && search.results) || [])]);
+    } catch {
+      // تُستخدم المواسم من الصفحة نفسها فقط.
+    }
+  }
+  return seasons;
+}
 async function getSeriesRelations(env, playlistId) {
   const series = await kvGetJson(env, "playlist:" + playlistId);
   if (!series) return { matched: false, reason: "not-in-library" };
@@ -839,7 +995,7 @@ async function getSeriesRelations(env, playlistId) {
   if (cached && cached.fetchedAt) {
     const age = Date.now() - Date.parse(cached.fetchedAt);
     if (Number.isFinite(age) && age < RELATIONS_TTL_MS && cached.data) {
-      return cached.data;
+      return withRecommendationsFallback(env, cached.data, series.providerId || "", series.title || "");
     }
   }
   const data = await fetchSeriesRelations(series.title || "", fetch, {
@@ -855,7 +1011,7 @@ async function getSeriesRelations(env, playlistId) {
       console.error("[AniDoa] Relations cache save failed:", e && e.message);
     }
   }
-  return data;
+  return withRecommendationsFallback(env, data, series.providerId || "", series.title || "");
 }
 
 async function handleHome(env) {
@@ -981,6 +1137,27 @@ async function fetchProviderSeriesCached(env, providerId, sourceUrl) {
   }
 }
 
+/**
+ * اتحاد قائمتي مواسم دون تكرار (نفس الرقم ونفس الرابط مرة واحدة)،
+ * مرتبة (القاعدة أولاً ثم بالأرقام) — أو [] عندما لا يوجد موسمان.
+ */
+function mergeSeasonLists(a, b) {
+  const unique = new Map();
+  for (const entry of [...(a || []), ...(b || [])]) {
+    if (!entry || !entry.url) continue;
+    const key = (entry.season === null || entry.season === undefined ? "base" : "s" + entry.season) + "|" + entry.url;
+    const prev = unique.get(key);
+    if (!prev || (!prev.thumbnail && entry.thumbnail)) unique.set(key, entry);
+  }
+  const seasons = [...unique.values()].sort((x, y) => {
+    if (x.season === null && y.season === null) return 0;
+    if (x.season === null) return -1;
+    if (y.season === null) return 1;
+    return x.season - y.season;
+  });
+  return seasons.length >= 2 ? seasons : [];
+}
+
 async function handleSeries(env, url) {
   const playlistId = url.searchParams.get("playlist") || "";
   const providerId = url.searchParams.get("provider") || "";
@@ -1001,7 +1178,16 @@ async function handleSeries(env, url) {
     if (episodes.length === 0) {
       return htmlResponse(renderErrorPage("المسلسل بلا حلقات صالحة", "قائمة الحلقات المحفوظة لا تحوي أي حلقة قابلة للتشغيل. أعد إضافة المسلسل من كتالوج المصادر."), 404);
     }
-    return htmlResponse(renderSeriesPage(series, episodes, { inLibrary: true }));
+    const parsedSeason = parseSeasonFromTitle(series.title || "");
+    const seasons = await findLibrarySiblingSeasons(env, series).catch(() => []);
+    return htmlResponse(renderSeriesPage(series, episodes, {
+      inLibrary: true,
+      seasons,
+      currentSeason: parsedSeason ? parsedSeason.season : null,
+      seasonKind: parsedSeason ? parsedSeason.kind : null,
+      range: parseRangeParam(url.searchParams.get("range")),
+      rangeBaseUrl: "/series?playlist=" + encodeURIComponent(playlistId),
+    }));
   }
   if (!providerId) {
     return htmlResponse(renderErrorPage("لم يتم تحديد المسلسل", "ارجع إلى الرئيسية واختر مسلسلاً."), 400);
@@ -1039,6 +1225,14 @@ async function handleSeries(env, url) {
     if (!found.episodes.length) {
       return htmlResponse(renderErrorPage("تعذر قراءة حلقات المسلسل", "لم نجد حلقات قابلة للعرض في صفحة المصدر."), 502);
     }
+    // المواسم والنطاق: تُحسب مرة واحدة لكل مسارات عرض صفحة المسلسل
+    // من المصدر (مخزّن أو جديد) — مواسم الصفحة الحية + مواسم المكتبة.
+    const providerParsedSeason = parseSeasonFromTitle(found.title || "");
+    const providerSeasons = await findProviderSiblingSeasons(providerId, found);
+    const providerRangeBaseUrl = "/series?provider=" + encodeURIComponent(providerId) + "&url=" + encodeURIComponent(found.sourceUrl);
+    const providerRequestedRange = parseRangeParam(url.searchParams.get("range"));
+    const storedSeasonsFor = async (storedSeries) =>
+      mergeSeasonLists(providerSeasons, await findLibrarySiblingSeasons(env, storedSeries).catch(() => []));
     const computedPlaylistId = await canonicalSeriesId(providerId, found.sourceUrl);
     const foundEntry = await findSeriesByCanonicalOrLegacy(env, providerId, found.sourceUrl);
     if (foundEntry.series) {
@@ -1047,7 +1241,14 @@ async function handleSeries(env, url) {
         storedSeries = await migrateSeriesPlaylistId(env, storedSeries, foundEntry.legacyPlaylistId, computedPlaylistId);
       }
       const storedEpisodes = sanitizeStoredEpisodes(storedSeries.episodes);
-      if (storedEpisodes.length) return htmlResponse(renderSeriesPage(storedSeries, storedEpisodes, { inLibrary: true }));
+      if (storedEpisodes.length) return htmlResponse(renderSeriesPage(storedSeries, storedEpisodes, {
+        inLibrary: true,
+        seasons: await storedSeasonsFor(storedSeries),
+        currentSeason: (parseSeasonFromTitle(storedSeries.title || "") || providerParsedSeason || {}).season ?? null,
+        seasonKind: (parseSeasonFromTitle(storedSeries.title || "") || providerParsedSeason || {}).kind || null,
+        range: providerRequestedRange,
+        rangeBaseUrl: providerRangeBaseUrl,
+      }));
     }
     // مطابقة بالعنوان كملاذ أخير (سلَغ المصدر نفسه مخطئ الإملاء):
     // يُرحَّل الإدخال المخزّن إلى المعرف القانوني بدل عرضه كغير مضاف.
@@ -1061,7 +1262,14 @@ async function handleSeries(env, url) {
         const storedSeries = titleEntry.playlistId === computedPlaylistId
           ? titleEntry.series
           : await migrateSeriesPlaylistId(env, titleEntry.series, titleEntry.playlistId, computedPlaylistId);
-        return htmlResponse(renderSeriesPage(storedSeries, storedEpisodes, { inLibrary: true }));
+        return htmlResponse(renderSeriesPage(storedSeries, storedEpisodes, {
+          inLibrary: true,
+          seasons: await storedSeasonsFor(storedSeries),
+          currentSeason: (parseSeasonFromTitle(storedSeries.title || "") || providerParsedSeason || {}).season ?? null,
+          seasonKind: (parseSeasonFromTitle(storedSeries.title || "") || providerParsedSeason || {}).kind || null,
+          range: providerRequestedRange,
+          rangeBaseUrl: providerRangeBaseUrl,
+        }));
       }
     }
     const episodes = await Promise.all(found.episodes.map(async (episode) => ({
@@ -1088,7 +1296,14 @@ async function handleSeries(env, url) {
       totalFetched: episodes.length,
       totalAvailable: found.episodeCount,
     };
-    return htmlResponse(renderSeriesPage(series, episodes, { inLibrary: false }));
+    return htmlResponse(renderSeriesPage(series, episodes, {
+      inLibrary: false,
+      seasons: providerSeasons,
+      currentSeason: providerParsedSeason ? providerParsedSeason.season : null,
+      seasonKind: providerParsedSeason ? providerParsedSeason.kind : null,
+      range: providerRequestedRange,
+      rangeBaseUrl: providerRangeBaseUrl,
+    }));
   } catch (error) {
     console.error("[AniDoa] Series page failed:", error && error.message);
     return htmlResponse(renderErrorPage("تعذر فتح صفحة المسلسل", (error && error.message) || "تعذر جلب بيانات المسلسل من المصدر."), 502);
@@ -1146,7 +1361,22 @@ async function handleWatch(env, url) {
     const providerId = series.providerId || episode.providerId;
     const providerName = (getProvider(providerId) && getProvider(providerId).name) || providerId || "المصدر";
     const requestedPlayer = Number.parseInt(url.searchParams.get("player") || "0", 10);
+    const rangeParam = url.searchParams.get("range");
+    // غياب ?range= ليس range=1: بلا نطاق مطلوب يُعرض نطاق الحلقة الحالية.
+    const requestedRange = rangeParam ? parseRangeParam(rangeParam) : null;
+    const playerParam = url.searchParams.get("player");
     const renderMergedWatch = (candidate, primary, alternatives) => {
+      // نطاق الحلقات: المطلوب صراحةً إن كان صالحاً، وإلا نطاق الحلقة
+      // الحالية حتى تبقى ظاهرة في الشبكة دون تمرير يدوي.
+      const currentIndex = Math.max(0, episodes.findIndex((ep) => ep.videoId === candidate.videoId));
+      const totalRanges = Math.max(1, Math.ceil(episodes.length / 100));
+      const selectedRange = requestedRange && requestedRange >= 1 && requestedRange <= totalRanges
+        ? requestedRange
+        : Math.floor(currentIndex / 100) + 1;
+      const watchRangeBaseUrl =
+        "/watch?playlist=" + encodeURIComponent(series.playlistId) +
+        "&episode=" + encodeURIComponent(candidate.videoId) +
+        (playerParam ? "&player=" + encodeURIComponent(playerParam) : "");
       const primaryPlayers = primary && primary.ok
         ? (primary.player.players || []).map((item) => ({
           ...item,
@@ -1169,6 +1399,9 @@ async function handleWatch(env, url) {
         primaryProviderName: providerName,
         alternativeSources: (alternatives && alternatives.sources) || [],
         apiKey: env && env.VIDEA_API_KEY || "",
+      }, {
+        range: selectedRange,
+        rangeBaseUrl: watchRangeBaseUrl,
       }));
     };
     const alternativesNote = (alternatives) =>
@@ -1326,7 +1559,14 @@ export default {
             providerId: url.searchParams.get("provider") || "",
             sourceUrl: url.searchParams.get("url") || "",
           });
-          return jsonResponse(relations);
+          // قسم التوصيات لا يبقى فارغاً أبداً: يُملأ من المصدر نفسه
+          // عند غياب توصيات/أعمال مرتبطة (Batch 2).
+          return jsonResponse(await withRecommendationsFallback(
+            env,
+            relations,
+            url.searchParams.get("provider") || "",
+            title.trim().slice(0, 200)
+          ));
         }
         if (!isValidPlaylistId(playlistId)) {
           return errorResponse("معرّف المسلسل غير صالح.", 400, { code: "INVALID_INPUT" });
@@ -1397,10 +1637,11 @@ export default {
               })
             );
             const merged = dedupeCatalogItems(batches.flatMap((batch) => batch.results || []));
-            return jsonResponse({ providerId: "all", providerName: "كل المصادر", query, results: merged });
+            // مواسم العمل نفسه بطاقة واحدة مع منتقي مواسم (Batch 2).
+            return jsonResponse({ providerId: "all", providerName: "كل المصادر", query, results: groupSeasonEntries(merged) });
           }
           const result = await searchProviderCatalog(provider, query);
-          return jsonResponse(result);
+          return jsonResponse({ ...result, results: groupSeasonEntries(result.results || []) });
         } catch (error) {
           return errorResponse(error && error.message ? error.message : "تعذر البحث في المصدر.", 400);
         }

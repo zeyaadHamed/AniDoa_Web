@@ -529,6 +529,217 @@ export function baseSeriesTitle(title, seriesUrl) {
 }
 
 /**
+ * رقم الموسم/الجزء من عنوان مسلسل، مع الاسم الأساسي بلا اللاحقة.
+ * أمثلة: "Martial Universe Season 7" ← {baseTitle:"Martial Universe", season:7},
+ * "Black Clover 2nd Season" ← {baseTitle:"Black Clover", season:2},
+ * "Xing Chen Bian S3" ← {baseTitle:"Xing Chen Bian", season:3},
+ * "Battle Through the Heavens Part 2" ← {baseTitle:"Battle Through the Heavens", season:2, kind:"part"}.
+ * تُرجع null إن لم يحمل العنوان لاحقة موسم/جزء برقم — فلا يُستنتج موسم
+ * من عنوان بلا رقم أبداً.
+ */
+export function parseSeasonFromTitle(title) {
+  const text = cleanCatalogTitle(title || "");
+  if (!text) return null;
+  const patterns = [
+    { kind: "season", re: /\b(\d{1,2})(?:st|nd|rd|th)\s+season\b/i },
+    { kind: "season", re: /\bseason\s*(\d{1,2})\b/i },
+    { kind: "season", re: /\bS(\d{1,2})\b(?=\s*(?:[(:\-–—]|$))/ },
+    { kind: "season", re: /الموسم\s*(\d{1,2})\b/ },
+    { kind: "part", re: /\b(\d{1,2})(?:st|nd|rd|th)\s+part\b/i },
+    { kind: "part", re: /\bpart\s*(\d{1,2})\b/i },
+    { kind: "part", re: /الجزء\s*(\d{1,2})\b/ },
+  ];
+  for (const { kind, re } of patterns) {
+    const match = text.match(re);
+    if (!match) continue;
+    const season = Number.parseInt(match[1], 10);
+    if (!Number.isFinite(season) || season < 1 || season > 99) continue;
+    let base = (text.slice(0, match.index) + " " + text.slice(match.index + match[0].length))
+      .replace(/[\s:|\-–—()]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    // الغلاف العربي حول العنوان ("جميع حلقات انمي X مترجمة") ليس جزءاً
+    // من الاسم الأساسي.
+    base = base
+      .replace(/^(?:جميع حلقات(?: انمي)?|انمي)\s+/i, "")
+      .replace(/\s+(?:مترجمة(?: اون\s?لاين)?|اون\s?لاين)\s*$/i, "")
+      .trim();
+    if (!base || base.length < 2) continue;
+    return { baseTitle: base, season, kind };
+  }
+  return null;
+}
+
+/**
+ * مفتاح تجميع المواسم من العنوان: الاسم الأساسي مطبَّعاً، مع معالجة
+ * اختلاف الملكية/الجمع في المصدر نفسه ("Mortal's" مقابل "Mortals"
+ * سلَغاً وعنواناً — الدمج بالسلَغ فكّكهما في Batch 1، فالدمج هنا
+ * بالعنوان فقط). تُحذف الـ "s" المنفردة (بقايا 's) وتُجرَّد الـ "s"
+ * الأخيرة من الكلمات الطويلة، بالتساوي على الطرفين، حتى يتطابق
+ * "A Record Of Mortal's ..." مع "A Record Of Mortals ... Season 3".
+ */
+export function seasonGroupKey(title) {
+  const parsed = parseSeasonFromTitle(title);
+  const base = parsed ? parsed.baseTitle : String(title || "");
+  return normalizeSeriesName(base)
+    .split(" ")
+    .map((token) => (token.length > 3 ? token.replace(/s$/, "") : token))
+    .filter((token) => token && token !== "s")
+    .join(" ");
+}
+
+function seasonEntryFromItem(item) {
+  const parsed = parseSeasonFromTitle(item.title);
+  return {
+    season: parsed ? parsed.season : null,
+    kind: parsed ? parsed.kind : null,
+    title: item.title,
+    url: item.url,
+    providerId: item.providerId || "",
+    thumbnail: item.thumbnail || "",
+    episodeCount: typeof item.episodeCount === "number" ? item.episodeCount : null,
+  };
+}
+
+function sortSeasonEntries(entries) {
+  return [...entries].sort((a, b) => {
+    if (a.season === null && b.season === null) return 0;
+    if (a.season === null) return -1;
+    if (b.season === null) return 1;
+    return a.season - b.season;
+  });
+}
+
+/**
+ * دمج إدخالات المواسم المنفصلة لمسلسل واحد في إدخال واحد يحمل قائمة
+ * `seasons` (للبطاقة الواحدة مع منتقي مواسم). الدمج بالعنوان فقط
+ * (seasonGroupKey) لا بالسلَغ. يُدمج فقط عندما تحمل المجموعة رقم
+ * موسم واحد على الأقل؛ إدخالات بلا أرقام مواسم تُترك كما هي حتى لا
+ * يُدمج عملان مختلفان تشابها عنوانهما. الممثل هو إدخال القاعدة
+ * (بلا رقم موسم) إن وُجد، وإلا أدنى موسم — حتى تبدأ المشاهدة من
+ * الموسم الأول لا من الأحدث. الموسم نفسه بتهجئتين مختلفتين
+ * ("Mortals" مقابل "Mortal's") يُدمج في موسم واحد (يُفضَّل صاحب
+ * البوستر). الحلقات (kind !== "series") لا تُمسّ أبداً.
+ */
+export function groupSeasonEntries(entries) {
+  const list = Array.isArray(entries) ? entries : [];
+  const groups = new Map();
+  const order = [];
+  for (const item of list) {
+    if (!item || typeof item !== "object" || item.kind !== "series" || !item.title) {
+      order.push({ item, key: null });
+      continue;
+    }
+    const key = seasonGroupKey(item.title);
+    if (!key) {
+      order.push({ item, key: null });
+      continue;
+    }
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+    order.push({ item, key });
+  }
+  const mergedByKey = new Map();
+  for (const [key, items] of groups) {
+    // موسم مُرفق مسبقاً (من دمج التصفح) يُحتسب رقم موسم أيضاً — لا
+    // يُفقد منتقي المواسم لمجرد أن عنوان الممثل نفسه بلا رقم.
+    const hasSeasonNumber = (item) =>
+      parseSeasonFromTitle(item.title) ||
+      (Array.isArray(item.seasons) && item.seasons.some((s) => s && typeof s.season === "number"));
+    const withSeason = items.filter(hasSeasonNumber);
+    if (items.length < 2 || withSeason.length === 0) {
+      mergedByKey.set(key, null);
+      continue;
+    }
+    // المرشحون: كل إدخال بنفسه + أي مواسم مُرفقة به مسبقاً (دمج
+    // التصفح)، حتى تتحد مواسم المجموعة كلها في منتقي واحد.
+    const candidates = [];
+    for (const item of items) {
+      candidates.push(seasonEntryFromItem(item));
+      for (const attached of Array.isArray(item.seasons) ? item.seasons : []) {
+        if (!attached || typeof attached !== "object" || !attached.url) continue;
+        candidates.push({
+          season: typeof attached.season === "number" ? attached.season : null,
+          kind: typeof attached.kind === "string" ? attached.kind : null,
+          title: attached.title || item.title,
+          url: attached.url,
+          providerId: attached.providerId || item.providerId || "",
+          thumbnail: attached.thumbnail || "",
+          episodeCount: typeof attached.episodeCount === "number" ? attached.episodeCount : null,
+        });
+      }
+    }
+    const seasonByNumber = new Map();
+    let baseEntry = null;
+    for (const entry of candidates) {
+      if (entry.season === null) {
+        if (!baseEntry || (entry.thumbnail && !baseEntry.thumbnail)) baseEntry = entry;
+        continue;
+      }
+      const prev = seasonByNumber.get(entry.season);
+      if (!prev || (!prev.thumbnail && entry.thumbnail)) seasonByNumber.set(entry.season, entry);
+    }
+    const seasons = sortSeasonEntries([
+      ...(baseEntry ? [baseEntry] : []),
+      ...seasonByNumber.values(),
+    ]);
+    const representative =
+      items.find((item) => parseSeasonFromTitle(item.title) === null) ||
+      items
+        .filter((item) => parseSeasonFromTitle(item.title))
+        .sort((a, b) => parseSeasonFromTitle(a.title).season - parseSeasonFromTitle(b.title).season)[0];
+    if (seasons.length < 2) {
+      // نفس الموسم بتهجئتين مختلفتين ("Mortals" مقابل "Mortal's"):
+      // بطاقة واحدة بلا منتقي مواسم، لا بطاقتان مكررتان.
+      const rep = { ...representative };
+      delete rep.seasons;
+      delete rep.seasonCount;
+      mergedByKey.set(key, rep);
+      continue;
+    }
+    mergedByKey.set(key, { ...representative, seasons, seasonCount: seasons.length });
+  }
+  const seen = new Set();
+  const out = [];
+  for (const { item, key } of order) {
+    if (!key || !mergedByKey.get(key)) {
+      out.push(item);
+      continue;
+    }
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(mergedByKey.get(key));
+  }
+  return out;
+}
+
+/**
+ * مواسم مسلسل من قائمة إدخالات (نتائج بحث أو "أعمال مرتبطة" في صفحة
+ * المسلسل): نفس المفتاح بالعنوان (seasonGroupKey) — لا بالسلَغ.
+ * تُرجع قائمة مواسم مرتبة تحوي المسلسل الحالي نفسه، أو [] عندما لا
+ * يوجد موسم آخر فعلاً — فلا يُعرض منتقي مواسم بموسم واحد.
+ */
+export function collectSiblingSeasons(current, items) {
+  if (!current || typeof current !== "object" || !current.title) return [];
+  const key = seasonGroupKey(current.title);
+  if (!key) return [];
+  const candidates = [seasonEntryFromItem({ ...current, providerId: current.providerId || "" })];
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!item || typeof item !== "object" || item.kind === "episode" || !item.title || !item.url) continue;
+    if (seasonGroupKey(item.title) !== key) continue;
+    candidates.push(seasonEntryFromItem(item));
+  }
+  const unique = new Map();
+  for (const entry of candidates) {
+    const ukey = (entry.season === null ? "base" : "s" + entry.season) + "|" + entry.url;
+    const prev = unique.get(ukey);
+    if (!prev || (!prev.thumbnail && entry.thumbnail)) unique.set(ukey, entry);
+  }
+  const seasons = sortSeasonEntries([...unique.values()]);
+  return seasons.length >= 2 ? seasons : [];
+}
+
+/**
  * حلّ صفحة مسلسل قديمة إلى صفحتها القانونية في المصدر نفسه: يُبحث
  * بالاسم الأساسي، فإن وُجدت نتيجة مسلسل بنفس الاسم ورابط مختلف،
  * تُجلب صفحتها وتُستخدم فقط إن كانت تحوي حلقات أكثر. أي فشل يعيد
@@ -1441,6 +1652,7 @@ export async function fetchProviderBrowse(providerId, fetchImpl = fetch) {
   // المنفصلة ("Black Clover 2nd Season" بجانب "Black Clover") تُدمج
   // بالاسم الأساسي، ويُبقي عنوان القاعدة لا عنوان الموسم.
   const byName = new Map();
+  const seasonsByKey = new Map();
   for (const item of series) {
     // الاسم الأساسي من العنوان نفسه لا من السلَغ: سلَغ المصدر قد يختلف
     // إملائياً عن العنوان ("mortals" مقابل "mortal's") فيفكّ دمجاً
@@ -1448,6 +1660,12 @@ export async function fetchProviderBrowse(providerId, fetchImpl = fetch) {
     const base = baseSeriesTitle(item.title, "");
     const key = normalizeSeriesName(base || item.title);
     if (!key) continue;
+    // المواسم تُحفظ جانباً لتُرفق ببطاقة العمل الواحدة (منتقي مواسم)
+    // بدل ضياع روابطها في الدمج — المفتاح بالعنوان لا بالسلَغ.
+    const list = seasonsByKey.get(key) || [];
+    const entry = seasonEntryFromItem(item);
+    if (!list.some((s) => s.season === entry.season && s.url === entry.url)) list.push(entry);
+    seasonsByKey.set(key, list);
     const existing = byName.get(key);
     if (!existing) {
       byName.set(key, item);
@@ -1470,6 +1688,25 @@ export async function fetchProviderBrowse(providerId, fetchImpl = fetch) {
     }
   }
   let deduped = [...byName.values()];
+  // إرفاق المواسم المحفوظة جانباً ببطاقة العمل الواحدة: تُرفق فقط
+  // عندما تحوي المجموعة رقم موسم واحداً على الأقل وإدخالين أو أكثر —
+  // إدخالان بلا أرقام مواسم (تهجئتان لنفس العنوان) يبقيان بطاقة واحدة
+  // بلا منتقي مواسم، لا منتقياً بوهمي "الصفحة الأساسية" مرتين.
+  for (const [key, kept] of byName) {
+    const list = seasonsByKey.get(key) || [];
+    if (!list.some((s) => s.season !== null) || list.length < 2) continue;
+    const unique = new Map();
+    for (const s of list) {
+      const ukey = (s.season === null ? "base" : "s" + s.season) + "|" + s.url;
+      const prev = unique.get(ukey);
+      if (!prev || (!prev.thumbnail && s.thumbnail)) unique.set(ukey, s);
+    }
+    const seasons = sortSeasonEntries([...unique.values()]);
+    if (seasons.length >= 2) kept.seasons = seasons;
+  }
+  // دمج أخير بالعنوان المُجذَّر (لا بالسلَغ): موسم واحد بتهجئتين
+  // ("Mortals" مقابل "Mortal's") بطاقة واحدة بمنتقي مواسم موحّد.
+  deduped = groupSeasonEntries(deduped);
   // البوسترات وعدد الحلقات المفقودة: صفحة القائمة (/anime/) نصية بلا
   // صور ولا أعداد — تُجلب من صفحة المسلسل نفسه للإدخالات الناقصة
   // (متوازٍ، ومخزَّن ساعة عبر كاش التصفح فلا يتكرر مع كل فتح).

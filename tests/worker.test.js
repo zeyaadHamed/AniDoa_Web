@@ -2066,3 +2066,261 @@ test("Batch 1: watch with no working player anywhere returns 502 and names the t
     globalThis.fetch = originalFetch;
   }
 });
+
+test("Batch 2: /api/relations always returns recommendations — popular fallback when AniList/Jikan/provider all fail (2026-12-08)", async () => {
+  const series = {
+    playlistId: PLAYLIST_ID,
+    providerId: "animxin",
+    sourceType: "provider",
+    sourceUrl: "https://animxin.asia/no-relations-show/",
+    title: "No Relations Show",
+    episodes: [{ videoId: VIDEO_ID, title: "No Relations Show Episode 1" }],
+  };
+  const env = { ANIDOA_KV: makeKv({ ["playlist:" + PLAYLIST_ID]: JSON.stringify(series) }) };
+  const popularWidget =
+    '<div class="serieslist pop wpop wpop-alltime"><ul>' +
+    '<li><div class="ctr">1</div><a class="series" href="https://animexin.dev/martial-master/"><img src="https://animexin.dev/mm.jpg" alt="Martial Master"></a><h4><a href="https://animexin.dev/martial-master/">Martial Master</a></h4><div class="numscore">9.5</div><span style="width:95%"></span></li>' +
+    '<li><div class="ctr">2</div><a class="series" href="https://animexin.dev/no-relations-show/"><img src="https://animexin.dev/nr.jpg" alt="No Relations Show"></a><h4><a href="https://animexin.dev/no-relations-show/">No Relations Show</a></h4><div class="numscore">9.0</div><span style="width:90%"></span></li>' +
+    '<li><div class="ctr">3</div><a class="series" href="https://animexin.dev/renegade-immortal/"><img src="https://animexin.dev/ri.jpg" alt="Renegade Immortal"></a><h4><a href="https://animexin.dev/renegade-immortal/">Renegade Immortal</a></h4><div class="numscore">8.8</div><span style="width:88%"></span></li>' +
+    "</ul></div>";
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("graphql.anilist.co") || url.includes("api.jikan.moe")) {
+      return new Response("blocked", { status: 500 });
+    }
+    if (url === "https://animxin.asia") return new Response(popularWidget, { status: 200 });
+    if (url.includes("/anime/no-relations-show/")) return new Response("gone", { status: 404 });
+    if (url.includes("no-relations-show")) {
+      return new Response("<title>No Relations Show</title>", { status: 200 });
+    }
+    return new Response("<html></html>", { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/api/relations?playlist=" + PLAYLIST_ID),
+      env
+    );
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.matched, true, "fallback must produce a matched result");
+    assert.equal(body.fallback, true);
+    assert.equal(body.source, "popular");
+    assert.equal(body.recommendations.length, 2, "self must be excluded from the popular list");
+    assert.equal(body.recommendations[0].title, "Martial Master");
+    assert.equal(body.recommendations[1].title, "Renegade Immortal");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Batch 2: /api/relations keeps real AniList recommendations and never calls the fallback (2026-12-08)", async () => {
+  const series = {
+    playlistId: PLAYLIST_ID,
+    providerId: "animxin",
+    sourceType: "provider",
+    sourceUrl: "https://animxin.asia/renegade-immortal/",
+    title: "Renegade Immortal",
+    episodes: [{ videoId: VIDEO_ID, title: "Renegade Immortal Episode 1" }],
+  };
+  const env = { ANIDOA_KV: makeKv({ ["playlist:" + PLAYLIST_ID]: JSON.stringify(series) }) };
+  const originalFetch = globalThis.fetch;
+  const calledUrls = [];
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    calledUrls.push(url);
+    return new Response(JSON.stringify({
+      data: {
+        Media: {
+          id: 9,
+          title: { romaji: "Renegade Immortal", english: "Renegade Immortal", native: "" },
+          description: "Wang Lin defies fate.",
+          format: "TV",
+          status: "RELEASING",
+          episodes: 170,
+          genres: ["Action"],
+          averageScore: 86,
+          coverImage: { large: "https://example.com/ri.jpg" },
+          relations: { edges: [] },
+          recommendations: { nodes: [{ mediaRecommendation: { id: 10, title: { english: "Martial Master" }, format: "TV", episodes: 715, averageScore: 80, coverImage: { large: "" } } }] },
+        },
+      },
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/api/relations?playlist=" + PLAYLIST_ID),
+      env
+    );
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.matched, true);
+    assert.equal(body.source, "anilist");
+    assert.equal(body.fallback, undefined);
+    assert.equal(body.recommendations.length, 1);
+    assert.equal(body.recommendations[0].title, "Martial Master");
+    assert.ok(!calledUrls.some((url) => url === "https://animxin.asia" || url.includes("/anime/")), "fallback must not fetch the provider when AniList has recommendations");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Batch 2: /api/catalog/search merges split seasons into one card with a season picker (2026-12-08)", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("animxin.asia/?s=")) {
+      return new Response(
+        '<a href="https://animexin.dev/anime/martial-universe-season-1/">Martial Universe Season 1</a>' +
+        '<a href="https://animexin.dev/anime/martial-universe-season-7/">Martial Universe Season 7</a>' +
+        '<a href="https://animexin.dev/anime/martial-master/">Martial Master</a>',
+        { status: 200 }
+      );
+    }
+    return new Response("<html></html>", { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/api/catalog/search?provider=animxin&q=martial%20universe"),
+      { ANIDOA_KV: makeKv() }
+    );
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.results.length, 1, "seasons must collapse to one card");
+    assert.equal(body.results[0].title, "Martial Universe Season 1", "representative must be the lowest season");
+    assert.equal(body.results[0].seasons.length, 2);
+    assert.deepEqual(body.results[0].seasons.map((s) => s.season), [1, 7]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Batch 2: series page paginates a 150-episode series in 100-episode ranges (2026-12-08)", async () => {
+  const episodes = Array.from({ length: 150 }, (_, i) => ({
+    videoId: "DM_" + String(i + 1).padStart(24, "0"),
+    title: "Martial Master Episode " + (i + 1),
+    episodeNumber: i + 1,
+    position: i,
+    sourceUrl: "https://animexin.dev/martial-master-episode-" + (i + 1) + "/",
+    providerId: "animxin",
+    sourceType: "provider",
+  }));
+  const series = {
+    playlistId: PLAYLIST_ID,
+    providerId: "animxin",
+    sourceType: "provider",
+    sourceUrl: "https://animexin.dev/martial-master/",
+    title: "Martial Master",
+    thumbnail: "",
+    episodes,
+  };
+  const env = { ANIDOA_KV: makeKv({ ["playlist:" + PLAYLIST_ID]: JSON.stringify(series) }) };
+  const first = await worker.fetch(new Request("https://anidoa.test/series?playlist=" + PLAYLIST_ID), env);
+  const firstHtml = await first.text();
+  assert.equal(first.status, 200);
+  assert.ok(firstHtml.includes('class="range-tabs"'), "range tabs missing on the series page");
+  assert.ok(firstHtml.includes(">100<"), "episode 100 must be in range 1");
+  assert.ok(!firstHtml.includes(">101<"), "episode 101 must not leak into range 1");
+  const second = await worker.fetch(new Request("https://anidoa.test/series?playlist=" + PLAYLIST_ID + "&range=2"), env);
+  const secondHtml = await second.text();
+  assert.equal(second.status, 200);
+  assert.ok(secondHtml.includes(">101<"), "episode 101 must be in range 2");
+  assert.ok(secondHtml.includes(">150<"), "episode 150 must be in range 2");
+  assert.ok(!secondHtml.includes(">100<"), "episode 100 must not leak into range 2");
+});
+
+test("Batch 2: watch page defaults to the range holding the current episode (2026-12-08)", async () => {
+  const episodes = Array.from({ length: 150 }, (_, i) => ({
+    videoId: "DM_" + String(i + 1).padStart(24, "0"),
+    title: "Long Series Episode " + (i + 1),
+    episodeNumber: i + 1,
+    position: i,
+    sourceUrl: "https://animexin.dev/long-series-episode-" + (i + 1) + "/",
+    providerId: "animxin",
+    sourceType: "provider",
+  }));
+  const series = {
+    playlistId: PLAYLIST_ID,
+    providerId: "animxin",
+    sourceType: "provider",
+    sourceUrl: "https://animexin.dev/long-series/",
+    title: "Long Series",
+    thumbnail: "",
+    episodes,
+  };
+  const env = { ANIDOA_KV: makeKv({ ["playlist:" + PLAYLIST_ID]: JSON.stringify(series) }) };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("dailymotion.com/services/oembed")) return new Response("{}", { status: 200 });
+    if (url.includes("api.dailymotion.com/video/x7abc12345?fields=private,status")) {
+      return new Response(JSON.stringify({ private: false, status: "published" }), { status: 200 });
+    }
+    if (url.includes("/subtitles")) return new Response(JSON.stringify({ list: [] }), { status: 200 });
+    if (url.includes("animxin.asia") || url.includes("animexin.dev") || url.includes("animexin.vip")) {
+      return new Response('<iframe src="https://geo.dailymotion.com/player/xhojl.html?video=x7abc12345"></iframe>', { status: 200 });
+    }
+    return new Response("<html></html>", { status: 200 });
+  };
+  try {
+    const currentId = "DM_" + String(120).padStart(24, "0");
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/watch?playlist=" + PLAYLIST_ID + "&episode=" + currentId),
+      env
+    );
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.ok(html.includes('class="range-tabs"'), "range tabs missing on the watch page");
+    assert.ok(html.includes(">120<"), "current episode 120 must be visible");
+    assert.ok(html.includes(">150<"), "episode 150 must be in the current range");
+    assert.ok(!html.includes(">100<"), "episode 100 must not leak into range 2");
+    const firstRange = await worker.fetch(
+      new Request("https://anidoa.test/watch?playlist=" + PLAYLIST_ID + "&episode=" + currentId + "&range=1"),
+      env
+    );
+    const firstHtml = await firstRange.text();
+    assert.equal(firstRange.status, 200);
+    assert.ok(firstHtml.includes(">100<"), "explicit range=1 must show episode 100");
+    assert.ok(!firstHtml.includes(">101<"), "explicit range=1 must not show episode 101");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Batch 2: provider series page groups seasons with a picker and a viewed-season badge (2026-12-08)", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const s7Html =
+    "<title>Martial Universe Season 7</title>" +
+    '<meta property="og:image" content="https://animexin.dev/mu7.jpg">' +
+    '<a href="/martial-universe-season-7-episode-1/">Martial Universe Season 7 Episode 1</a>' +
+    '<a href="/martial-universe-season-7-episode-2/">Martial Universe Season 7 Episode 2</a>' +
+    '<a href="/anime/martial-universe-season-1/">Martial Universe Season 1</a>';
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("martial-universe-season-7")) return new Response(s7Html, { status: 200 });
+    if (url.includes("animexin.dev/?s=")) {
+      return new Response(
+        '<a href="https://animexin.dev/anime/martial-universe-season-1/">Martial Universe Season 1</a>' +
+        '<a href="https://animexin.dev/anime/martial-universe-season-7/">Martial Universe Season 7</a>',
+        { status: 200 }
+      );
+    }
+    return new Response("<html></html>", { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/series?provider=animxin&url=" + encodeURIComponent("https://animexin.dev/anime/martial-universe-season-7/")),
+      env
+    );
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.ok(html.includes('class="seasons"'), "seasons section missing on the provider series page");
+    assert.ok(html.includes("المواسم (2)"), "seasons heading missing");
+    assert.ok(html.includes("الموسم 1"), "season 1 chip missing");
+    assert.ok(html.includes('<span class="badge">الموسم 7</span>'), "viewed-season badge missing");
+    assert.ok(html.includes("martial-universe-season-1"), "season 1 link missing");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

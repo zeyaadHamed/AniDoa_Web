@@ -589,3 +589,175 @@ describe("Batch 1: watch-page fallthrough notice + alternative source labels (20
     assert.ok(html.includes("Videa 2 • Anime4Up"), "alternative chip must name its source");
   });
 });
+
+describe("Batch 2: episode pagination (2026-12-08)", () => {
+  const makeEpisodes = (count) =>
+    Array.from({ length: count }, (_, i) => ({
+      videoId: "DM_" + String(i + 1).padStart(24, "0"),
+      title: "Episode " + (i + 1),
+      episodeNumber: i + 1,
+      position: i,
+    }));
+
+  it("episodePageRanges splits into 100-episode ranges", async () => {
+    const { episodePageRanges, episodeRangeLabel } = await import("../src/ui.js");
+    assert.deepEqual(episodePageRanges(0), []);
+    assert.deepEqual(episodePageRanges(100), [{ page: 1, start: 1, end: 100 }]);
+    assert.deepEqual(episodePageRanges(101), [
+      { page: 1, start: 1, end: 100 },
+      { page: 2, start: 101, end: 101 },
+    ]);
+    assert.deepEqual(episodePageRanges(250), [
+      { page: 1, start: 1, end: 100 },
+      { page: 2, start: 101, end: 200 },
+      { page: 3, start: 201, end: 250 },
+    ]);
+    assert.equal(episodeRangeLabel({ start: 101, end: 200 }), "101–200");
+  });
+
+  it("series page shows range tabs and only the selected range's episodes", async () => {
+    const { renderSeriesPage } = await import("../src/ui.js");
+    const series = {
+      playlistId: SAMPLE_SERIES.playlistId,
+      providerId: "animxin",
+      sourceType: "provider",
+      sourceUrl: "https://animexin.dev/martial-master/",
+      title: "Martial Master",
+      thumbnail: "",
+      truncated: false,
+    };
+    const episodes = makeEpisodes(250);
+    const first = renderSeriesPage(series, episodes, { inLibrary: true, rangeBaseUrl: "/series?playlist=" + SAMPLE_SERIES.playlistId });
+    assert.ok(first.includes('class="range-tabs"'), "range tabs missing");
+    assert.ok(first.includes("1–100"), "range 1 tab missing");
+    assert.ok(first.includes("101–200"), "range 2 tab missing");
+    assert.ok(first.includes("201–250"), "range 3 tab missing");
+    assert.ok(first.includes(">100<"), "episode 100 must be in range 1");
+    assert.ok(!first.includes(">101<"), "episode 101 must not leak into range 1");
+    assert.ok(!first.includes(">250<"), "episode 250 must not leak into range 1");
+    assert.ok(first.includes("الحلقات 1–100"), "range note missing from the heading");
+    const second = renderSeriesPage(series, episodes, { inLibrary: true, range: 2, rangeBaseUrl: "/series?playlist=" + SAMPLE_SERIES.playlistId });
+    assert.ok(second.includes(">101<"), "episode 101 must be in range 2");
+    assert.ok(second.includes(">200<"), "episode 200 must be in range 2");
+    assert.ok(!second.includes(">100<"), "episode 100 must not leak into range 2");
+    assert.ok(!second.includes(">201<"), "episode 201 must not leak into range 2");
+    assert.ok(second.includes("range=2"), "range tab link must carry ?range=2");
+    assert.ok(second.includes('class="range-tab active"'), "active range tab missing");
+  });
+
+  it("series with 100 episodes or fewer show no range tabs", async () => {
+    const { renderSeriesPage } = await import("../src/ui.js");
+    const series = {
+      playlistId: SAMPLE_SERIES.playlistId,
+      providerId: "animxin",
+      sourceType: "provider",
+      sourceUrl: "https://animexin.dev/short/",
+      title: "Short Series",
+      thumbnail: "",
+      truncated: false,
+    };
+    const html = renderSeriesPage(series, makeEpisodes(50), { inLibrary: true, rangeBaseUrl: "/series?playlist=" + SAMPLE_SERIES.playlistId });
+    assert.ok(!html.includes('class="range-tabs"'), "range tabs must not appear for 50 episodes");
+    assert.ok(html.includes(">50<"), "episode 50 must be shown");
+  });
+
+  it("watch page defaults to the range holding the current episode", async () => {
+    const series = {
+      playlistId: SAMPLE_SERIES.playlistId,
+      title: "Long Series",
+      providerId: "animxin",
+      thumbnail: "",
+    };
+    const episodes = makeEpisodes(150);
+    const player = { playerId: "xhojl", dailymotionVideoId: "k3bfVnc1ZofnF7Nb81E", episodeUrl: "https://animxin.dev/episode-120/" };
+    const html = renderExternalWatchPage(series, episodes[119], episodes, player);
+    assert.ok(html.includes('class="range-tabs"'), "range tabs missing on the watch page");
+    assert.ok(html.includes(">120<"), "current episode 120 must be visible");
+    assert.ok(html.includes(">150<"), "episode 150 must be in the current range");
+    assert.ok(!html.includes(">100<"), "episode 100 must not leak into range 2");
+    const firstRange = renderExternalWatchPage(series, episodes[119], episodes, player, {
+      range: 1,
+      rangeBaseUrl: "/watch?playlist=" + SAMPLE_SERIES.playlistId + "&episode=" + episodes[119].videoId,
+    });
+    assert.ok(firstRange.includes(">100<"), "explicit range=1 must show episode 100");
+    assert.ok(!firstRange.includes(">101<"), "explicit range=1 must not show episode 101");
+    assert.ok(firstRange.includes("range=1"), "range tab link must carry ?range=1");
+  });
+});
+
+describe("Batch 2: seasons on the series and library pages (2026-12-08)", () => {
+  it("series page shows a season picker with the viewed season marked, plus a season badge", async () => {
+    const { renderSeriesPage } = await import("../src/ui.js");
+    const series = {
+      playlistId: SAMPLE_SERIES.playlistId,
+      providerId: "animxin",
+      sourceType: "provider",
+      sourceUrl: "https://animexin.dev/anime/martial-universe-season-7/",
+      title: "Martial Universe Season 7",
+      thumbnail: "",
+      truncated: false,
+    };
+    const seasons = [
+      { season: null, kind: null, title: "Martial Universe", url: "https://animexin.dev/anime/martial-universe/", providerId: "animxin", thumbnail: "", episodeCount: null },
+      { season: 1, kind: "season", title: "Martial Universe Season 1", url: "https://animexin.dev/anime/martial-universe-season-1/", providerId: "animxin", thumbnail: "", episodeCount: null },
+      { season: 7, kind: "season", title: "Martial Universe Season 7", url: "https://animexin.dev/anime/martial-universe-season-7/", providerId: "animxin", thumbnail: "", episodeCount: null },
+    ];
+    const html = renderSeriesPage(series, SAMPLE_EPISODES, { inLibrary: false, seasons, currentSeason: 7, seasonKind: "season" });
+    assert.ok(html.includes('class="seasons"'), "seasons section missing");
+    assert.ok(html.includes("المواسم (3)"), "seasons heading missing");
+    assert.ok(html.includes("الموسم 1"), "season 1 chip missing");
+    assert.ok(html.includes("الموسم 7"), "season 7 chip missing");
+    assert.ok(html.includes("الصفحة الأساسية"), "base-entry chip missing");
+    assert.ok(html.includes('class="chip active"'), "viewed season must be marked active");
+    assert.ok(html.includes("martial-universe-season-1"), "season 1 link missing");
+    assert.ok(html.includes('<span class="badge">الموسم 7</span>'), "viewed-season badge missing from the hero");
+    const plain = renderSeriesPage(series, SAMPLE_EPISODES, { inLibrary: false });
+    assert.ok(!plain.includes('class="seasons"'), "no seasons section without season data");
+  });
+
+  it("library cards show a season picker when the browse entry carries seasons", async () => {
+    const { renderLibraryPage } = await import("../src/ui.js");
+    const html = renderLibraryPage("donghua", [
+      {
+        providerId: "animxin",
+        providerName: "AnimXin",
+        series: [
+          {
+            providerId: "animxin",
+            title: "Martial Universe",
+            url: "https://animexin.dev/anime/martial-universe/",
+            thumbnail: "",
+            episodeCount: 40,
+            seasons: [
+              { season: null, kind: null, title: "Martial Universe", url: "https://animexin.dev/anime/martial-universe/", providerId: "animxin" },
+              { season: 7, kind: "season", title: "Martial Universe Season 7", url: "https://animexin.dev/anime/martial-universe-season-7/", providerId: "animxin" },
+            ],
+          },
+          { providerId: "animxin", title: "Single Season", url: "https://animexin.dev/anime/single/", thumbnail: "" },
+        ],
+      },
+    ]);
+    assert.ok(html.includes('<div class="season-picker">'), "season picker missing on the library card");
+    assert.ok(html.includes("الموسم 7"), "season 7 chip missing on the library card");
+    assert.equal(html.split('<div class="season-picker">').length - 1, 1, "only the multi-season card must have a picker");
+  });
+
+  it("relations loader falls back to the provider browse list so recommendations never stay empty", async () => {
+    const { renderSeriesPage } = await import("../src/ui.js");
+    const series = {
+      playlistId: SAMPLE_SERIES.playlistId,
+      providerId: "animxin",
+      sourceType: "provider",
+      sourceUrl: "https://animexin.dev/renegade-immortal/",
+      title: "Renegade Immortal",
+      thumbnail: "",
+      truncated: false,
+    };
+    const html = renderSeriesPage(series, SAMPLE_EPISODES, { inLibrary: true });
+    assert.ok(html.includes("loadRelationsFallback"), "client recommendations fallback missing");
+    assert.ok(html.includes("/api/catalog/browse?provider="), "fallback must read the provider browse list");
+    assert.ok(html.includes("var SERIES_TITLE"), "fallback needs the series title to exclude the series itself");
+    const home = renderHome([SAMPLE_SERIES]);
+    assert.ok(home.includes("seasonChips"), "home search results must render season chips for grouped seasons");
+  });
+});

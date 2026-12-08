@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -1369,5 +1369,86 @@ describe("Batch 1 fix: A4SL diagnostics are not repeated (2026-12-08)", () => {
     // not be repeated twice within a single mirror's diagnostics.
     assert.equal(message.split("خادم غير قابل للتضمين داخل AniDoa (voe.sx)").length - 1, 3, "voe.sx once per tried mirror, got: " + message);
     assert.ok(message.includes("خادم غير قابل للتضمين داخل AniDoa (doodstream.com)"));
+  });
+});
+
+describe("Batch 2: seasons — parseSeasonFromTitle / groupSeasonEntries (2026-12-08)", () => {
+  it("parses season/part numbers and the base title", () => {
+    assert.deepEqual(parseSeasonFromTitle("Martial Universe Season 7"), { baseTitle: "Martial Universe", season: 7, kind: "season" });
+    assert.deepEqual(parseSeasonFromTitle("Black Clover 2nd Season"), { baseTitle: "Black Clover", season: 2, kind: "season" });
+    assert.deepEqual(parseSeasonFromTitle("Xing Chen Bian S3"), { baseTitle: "Xing Chen Bian", season: 3, kind: "season" });
+    assert.deepEqual(parseSeasonFromTitle("Battle Through the Heavens Part 2"), { baseTitle: "Battle Through the Heavens", season: 2, kind: "part" });
+    assert.deepEqual(parseSeasonFromTitle("الموسم 5 - سلسلة ما"), { baseTitle: "سلسلة ما", season: 5, kind: "season" });
+    assert.equal(parseSeasonFromTitle("Martial Master"), null);
+    assert.equal(parseSeasonFromTitle("One Piece"), null);
+    assert.equal(parseSeasonFromTitle("Season of the Witch"), null);
+  });
+
+  it("groups season entries by title, never by slug (mortals vs mortal's)", () => {
+    assert.equal(seasonGroupKey("A Record Of Mortal's Journey To Immortality Season 3"), seasonGroupKey("A Record Of Mortals Journey To Immortality Season 3"));
+    assert.equal(seasonGroupKey("Martial Universe Season 7"), seasonGroupKey("Martial Universe"));
+    const grouped = groupSeasonEntries([
+      { providerId: "animxin", title: "Martial Universe Season 7", url: "https://animexin.dev/anime/martial-universe-season-7/", thumbnail: "", kind: "series" },
+      { providerId: "animxin", title: "Martial Universe Season 1", url: "https://animexin.dev/anime/martial-universe-season-1/", thumbnail: "https://animexin.dev/mu1.jpg", kind: "series" },
+      { providerId: "animxin", title: "Martial Universe", url: "https://animexin.dev/anime/martial-universe/", thumbnail: "", kind: "series" },
+      { providerId: "animxin", title: "One Piece", url: "https://animexin.dev/one-piece/", thumbnail: "", kind: "series" },
+    ]);
+    assert.equal(grouped.length, 2, "seasons collapse to one card + One Piece");
+    const mu = grouped.find((item) => item.title === "Martial Universe");
+    assert.ok(mu, "representative must be the base entry");
+    assert.equal(mu.seasons.length, 3);
+    assert.deepEqual(mu.seasons.map((s) => s.season), [null, 1, 7]);
+    assert.equal(mu.seasonCount, 3);
+  });
+
+  it("merges the same season under two spellings into one season, and leaves non-season duplicates alone", () => {
+    const grouped = groupSeasonEntries([
+      { providerId: "animxin", title: "A Record Of Mortal's Journey To Immortality Season 3", url: "https://animexin.dev/anime/a-record-of-mortals-journey-to-immortality-season-3/", thumbnail: "", kind: "series" },
+      { providerId: "animxin", title: "A Record Of Mortals Journey To Immortality Season 3", url: "https://animexin.dev/anime/a-record-of-mortals-journey-to-immortality-season-3/", thumbnail: "https://animexin.dev/m.jpg", kind: "series" },
+    ]);
+    assert.equal(grouped.length, 1, "same season twice must be one card");
+    assert.equal(grouped[0].seasons, undefined, "a single season needs no picker");
+    const untouched = groupSeasonEntries([
+      { providerId: "animxin", title: "Renegade Immortal", url: "https://animexin.dev/renegade-immortal/", thumbnail: "", kind: "series" },
+      { providerId: "animxin", title: "Renegade Immortal Episode 170", url: "https://animexin.dev/renegade-immortal-episode-170/", thumbnail: "", kind: "episode" },
+    ]);
+    assert.equal(untouched.length, 2, "episodes are never season-grouped");
+  });
+
+  it("collectSiblingSeasons returns the current series plus its seasons, or nothing", () => {
+    const seasons = collectSiblingSeasons(
+      { title: "Martial Universe Season 7", url: "https://animexin.dev/anime/martial-universe-season-7/", providerId: "animxin" },
+      [
+        { title: "Martial Universe Season 1", url: "https://animexin.dev/anime/martial-universe-season-1/", kind: "series" },
+        { title: "Martial Universe Season 3", url: "https://animexin.dev/anime/martial-universe-season-3/", kind: "series" },
+        { title: "Martial Master", url: "https://animexin.dev/anime/martial-master/", kind: "series" },
+      ]
+    );
+    assert.deepEqual(seasons.map((s) => s.season), [1, 3, 7]);
+    assert.equal(
+      collectSiblingSeasons(
+        { title: "Renegade Immortal", url: "https://animexin.dev/renegade-immortal/", providerId: "animxin" },
+        [{ title: "Martial Master", url: "https://animexin.dev/anime/martial-master/", kind: "series" }]
+      ).length,
+      0
+    );
+  });
+
+  it("fetchProviderBrowse attaches a seasons list instead of dropping the other seasons", async () => {
+    const browse = await fetchProviderBrowse("animxin", async (url) => {
+      if (String(url).includes("/anime/")) {
+        return new Response(
+          '<a href="/anime/martial-universe/">Martial Universe</a>' +
+          '<a href="/anime/martial-universe-season-7/">Martial Universe Season 7</a>' +
+          '<a href="/anime/martial-universe-season-1/">Martial Universe Season 1</a>',
+          { status: 200 }
+        );
+      }
+      return new Response("", { status: 200 });
+    });
+    assert.equal(browse.series.length, 1, "one card for the whole work");
+    assert.equal(browse.series[0].title, "Martial Universe");
+    assert.ok(Array.isArray(browse.series[0].seasons), "seasons list missing");
+    assert.deepEqual(browse.series[0].seasons.map((s) => s.season), [null, 1, 7]);
   });
 });

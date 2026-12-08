@@ -201,6 +201,14 @@ footer{border-color:rgba(16,185,129,.20)}
 .ep-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 @media(min-width:700px){.ep-grid{grid-template-columns:repeat(6,1fr)}}
 @media(min-width:1020px){.ep-grid{grid-template-columns:repeat(8,1fr)}}
+.range-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.range-tab{background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:999px;padding:7px 14px;font-weight:800;font-size:13px}
+.range-tab:hover{border-color:var(--primary)}
+.range-tab.active{background:var(--primary);border-color:var(--primary);color:#FFFFFF}
+.seasons{margin-top:18px}
+.seasons h2{font-size:18px;margin:0 0 10px}
+.season-picker{display:flex;gap:8px;flex-wrap:wrap}
+.season-picker .chip{text-decoration:none}
 .ep-num-btn{background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:10px 4px;font-weight:800;font-size:14px;text-align:center}
 .ep-num-btn:hover{border-color:var(--primary)}
 .ep-num-btn.current{background:var(--primary);border-color:var(--primary);color:#FFFFFF}
@@ -388,7 +396,7 @@ export function renderHome(seriesList) {
     "document.querySelectorAll('.swiper-arrow').forEach(function(btn){btn.addEventListener('click',function(){swiperNav(btn.getAttribute('data-swiper'),parseInt(btn.getAttribute('data-dir'),10)||1);});});\n" +
     "fetch(\"/api/catalog/latest\").then(function (r) { return r.json(); }).then(function (data) {\n  var syncEl = document.getElementById('syncStatus');\n  if (syncEl) {\n    if (data.sync && data.sync.ranAt) {\n      var syncDate = new Date(data.sync.ranAt);\n      var failed = (data.sync.catalog || []).filter(function (c) { return c.error; }).length;\n      syncEl.textContent = 'آخر تحديث: ' + syncDate.toLocaleString('ar-EG') + (failed ? ' — بعض المصادر غير متاحة حالياً' : ' — كل المصادر بخير');\n    } else { syncEl.textContent = 'لم يحدث تحديث مجدول بعد — جرّب زر «تحديث الآن».'; }\n  }\n  var anime = [];\n  var donghua = [];\n  (data.providers || []).forEach(function (provider) {\n    (provider.episodes || []).forEach(function (episode) {\n      var card = { title: episode.title, thumbnail: episode.thumbnail || '', href: '/series?provider=' + encodeURIComponent(provider.providerId) + '&episodeUrl=' + encodeURIComponent(episode.url), episodeLabel: (typeof episode.episodeNumber === 'number' ? 'الحلقة ' + episode.episodeNumber : ''), source: provider.providerName };\n      if (provider.providerId === 'animxin') donghua.push(card); else anime.push(card);\n    });\n  });\n  renderSwiper('swiperAnime', anime.slice(0, 30), 'لا توجد حلقات أنمي بعد — جرّب زر «تحديث الآن».');\n  renderSwiper('swiperDonghua', donghua.slice(0, 30), 'لا توجد حلقات دونغهوا بعد — جرّب زر «تحديث الآن».');\n  if (!anime.length && !donghua.length) {\n    var autoTried = null;\n    try { autoTried = sessionStorage.getItem('anidoa_auto_refresh'); } catch (e) {}\n    if (!autoTried && !(data.sync && data.sync.ranAt)) {\n      try { sessionStorage.setItem('anidoa_auto_refresh', '1'); } catch (e) {}\n      fetch('/api/catalog/refresh-latest', { method: 'POST' }).then(function () { window.location.reload(); }).catch(function () {});\n      return;\n    }\n  }\n}).catch(function () {\n  renderSwiper('swiperAnime', [], 'تعذّر تحميل أحدث الحلقات — جرّب زر «تحديث الآن».');\n  renderSwiper('swiperDonghua', [], 'تعذّر تحميل أحدث الحلقات — جرّب زر «تحديث الآن».');\n});\n" +
     "fetch('/api/catalog/popular?provider=animxin').then(function (r) { return r.json(); }).then(function (data) {\n  var entries = (data && data.entries) || [];\n  var popular = entries.map(function (e, i) {\n    return { title: e.title, thumbnail: e.thumbnail || '', href: '/series?provider=animxin&url=' + encodeURIComponent(e.url), rank: e.rank || i + 1, source: 'AnimXin' };\n  });\n  renderSwiper('swiperPopular', popular, 'قائمة الرواج غير متاحة حالياً.');\n  var topRated = entries.filter(function (e) { return typeof e.rating === 'number'; }).sort(function (a, b) { return b.rating - a.rating; }).map(function (e) {\n    return { title: e.title, thumbnail: e.thumbnail || '', href: '/series?provider=animxin&url=' + encodeURIComponent(e.url), rating: e.rating, source: 'AnimXin' };\n  });\n  renderSwiper('swiperTopRated', topRated, 'لا توجد تقييمات متاحة حالياً.');\n}).catch(function () {\n  renderSwiper('swiperPopular', [], 'قائمة الرواج غير متاحة حالياً.');\n  renderSwiper('swiperTopRated', [], 'لا توجد تقييمات متاحة حالياً.');\n});\n" +
-    "async function runCatalogSearch() {\n  var selectedProvider = document.getElementById(\"catalogProvider\").value;\n  var providers = selectedProvider === \"all\" ? [\"anime4up\", \"witanime\", \"animxin\"] : [selectedProvider];\n  var query = document.getElementById(\"catalogQuery\").value.trim();\n  var btn = document.getElementById(\"catalogBtn\");\n  var alert = document.getElementById(\"catalogAlert\");\n  var results = document.getElementById(\"catalogResults\");\n  btn.disabled = true;\n  btn.textContent = \"جارٍ البحث...\";\n  alert.className = \"alert show info\";\n  alert.textContent = \"جارٍ البحث في المصادر المختارة...\";\n  results.innerHTML = \"\";\n  try {\n    var batches = await Promise.all(providers.map(async function (providerId) {\n      for (var attempt = 0; attempt < 2; attempt++) {\n        try {\n          var response = await fetch(\"/api/catalog/search?provider=\" + encodeURIComponent(providerId) + \"&q=\" + encodeURIComponent(query));\n          var data = await response.json();\n          if (!response.ok) throw new Error(data.error || \"تعذر البحث\");\n          return { data: data, error: null, providerId: providerId };\n        } catch (error) {\n          if (attempt === 0) { await new Promise(function (res) { setTimeout(res, 800); }); continue; }\n          return { data: null, error: error.message || \"فشل البحث\", providerId: providerId };\n        }\n      }\n      return { data: null, error: \"فشل البحث\", providerId: providerId };\n    }));\n    var found = [];\n    var failed = 0;\n    batches.forEach(function (batch) {\n      if (batch.data && Array.isArray(batch.data.results)) {\n        batch.data.results.forEach(function (item) {\n          found.push({ item: item, providerName: batch.data.providerName, searchedMirror: batch.data.searchedMirror });\n        });\n        if (!batch.data.results.length) failed++;\n      } else if (batch.error) {\n        failed++;\n      }\n    });\n    // إزالة تكرار النتيجة نفسها من مصادر/مرايا متعددة: نفس العنوان\n    // المطبَّع ونفس النوع يُعرض مرة واحدة — يُفضَّل الإدخال الذي يحمل بوستراً.\n    var dedupedFound = [];\n    var seenFound = {};\n    found.forEach(function (entry) {\n      var key = normTitle(entry.item.title) + \"|\" + (entry.item.kind || \"\");\n      var prev = seenFound[key];\n      if (!prev) { seenFound[key] = entry; dedupedFound.push(entry); return; }\n      if (!prev.item.thumbnail && entry.item.thumbnail) {\n        var at = dedupedFound.indexOf(prev);\n        if (at >= 0) dedupedFound[at] = entry;\n        seenFound[key] = entry;\n      }\n    });\n    found = dedupedFound;\n    if (!found.length) {\n      alert.className = \"alert show info\";\n      alert.textContent = \"لم تظهر نتائج في المصادر المتاحة.\" + (failed ? \" بعض المصادر غير متاحة حالياً.\" : \"\");\n      return;\n    }\n    alert.className = \"alert show success\";\n    alert.textContent = \"تم العثور على \" + found.length + \" نتيجة من \" + batches.filter(function (b) { return b.data && b.data.results && b.data.results.length; }).length + \" مصدر.\" + (failed ? \" تعذّر البحث في بعض المصادر.\" : \"\");\n    results.innerHTML = found.map(function (entry) {\n      var item = entry.item;\n      var added = item.kind === \"series\" ? alreadyAdded(item) : null;\n      var action = item.kind === \"series\"\n        ? (added\n          ? '<span class=\"catalog-actions\"><a class=\"btn small ghost\" href=\"/series?provider=' + encodeURIComponent(item.providerId) + '&url=' + encodeURIComponent(item.url) + '\">عرض المسلسل</a><a class=\"btn small\" href=\"/series?playlist=' + encodeURIComponent(added.playlistId) + '\">في المكتبة ✓</a></span>'\n          : '<span class=\"catalog-actions\"><a class=\"btn small ghost\" href=\"/series?provider=' + encodeURIComponent(item.providerId) + '&url=' + encodeURIComponent(item.url) + '\">عرض المسلسل</a><button class=\"btn small catalog-import-series\" type=\"button\" data-provider=\"' + catalogEscape(item.providerId) + '\" data-url=\"' + catalogEscape(item.url) + '\">إضافة للمكتبة</button></span>')\n        : '<span class=\"subtitle\">حلقة من المصدر — أضف صفحة المسلسل للمكتبة لمشاهدتها داخل AniDoa</span>';\n      var poster = item.thumbnail ? '<img class=\"catalog-poster\" src=\"' + catalogEscape(item.thumbnail) + '\" alt=\"\" loading=\"lazy\">' : '<div class=\"catalog-poster catalog-poster-fallback\">🎬</div>';\n      return '<div class=\"catalog-result\">' + poster + '<span class=\"catalog-title\"><b>' + catalogEscape(item.title) + '</b><small>' +\n        (item.kind === \"episode\" ? \"حلقة\" : \"صفحة مسلسل\") + \" · \" + catalogEscape(entry.providerName) +\n        '</small></span>' + action + '</div>';\n    }).join(\"\");\n  } catch (err) {\n    alert.className = \"alert show error\";\n    alert.textContent = err.message || \"فشل البحث.\";\n  } finally {\n    btn.disabled = false;\n    btn.textContent = \"بحث\";\n  }\n}\ndocument.getElementById(\"catalogSearch\").addEventListener(\"submit\", function (e) { e.preventDefault(); runCatalogSearch(); });\ndocument.getElementById(\"catalogResults\").addEventListener(\"click\", async function (e) {\n  var importButton = e.target.closest(\".catalog-import-series\");\n  if (importButton) {\n    importButton.disabled = true;\n    importButton.textContent = \"جارٍ الاستيراد...\";\n    try {\n      var imported = await fetch(\"/api/catalog/import\", {\n        method: \"POST\",\n        headers: { \"Content-Type\": \"application/json\" },\n        body: JSON.stringify({ providerId: importButton.dataset.provider, url: importButton.dataset.url })\n      });\n      var importData = await imported.json();\n      if (!imported.ok) throw new Error(importData.error || \"تعذر استيراد المسلسل.\");\n      if (importData.series) SERIES_INDEX.push(importData.series);\n      importButton.disabled = true;\n      importButton.textContent = \"في المكتبة ✓\";\n      importButton.classList.remove(\"catalog-import-series\");\n      document.getElementById(\"catalogAlert\").className = \"alert show success\";\n      document.getElementById(\"catalogAlert\").textContent = \"تمت إضافة \" + importData.series.title + \" إلى المكتبة.\";\n      setTimeout(function () { window.location.reload(); }, 900);\n    } catch (error) {\n      document.getElementById(\"catalogAlert\").className = \"alert show error\";\n      document.getElementById(\"catalogAlert\").textContent = error.message || \"فشل الاستيراد.\";\n      importButton.disabled = false;\n      importButton.textContent = \"إضافة للمكتبة\";\n    }\n    return;\n  }\n});\n" +
+    "async function runCatalogSearch() {\n  var selectedProvider = document.getElementById(\"catalogProvider\").value;\n  var providers = selectedProvider === \"all\" ? [\"anime4up\", \"witanime\", \"animxin\"] : [selectedProvider];\n  var query = document.getElementById(\"catalogQuery\").value.trim();\n  var btn = document.getElementById(\"catalogBtn\");\n  var alert = document.getElementById(\"catalogAlert\");\n  var results = document.getElementById(\"catalogResults\");\n  btn.disabled = true;\n  btn.textContent = \"جارٍ البحث...\";\n  alert.className = \"alert show info\";\n  alert.textContent = \"جارٍ البحث في المصادر المختارة...\";\n  results.innerHTML = \"\";\n  try {\n    var batches = await Promise.all(providers.map(async function (providerId) {\n      for (var attempt = 0; attempt < 2; attempt++) {\n        try {\n          var response = await fetch(\"/api/catalog/search?provider=\" + encodeURIComponent(providerId) + \"&q=\" + encodeURIComponent(query));\n          var data = await response.json();\n          if (!response.ok) throw new Error(data.error || \"تعذر البحث\");\n          return { data: data, error: null, providerId: providerId };\n        } catch (error) {\n          if (attempt === 0) { await new Promise(function (res) { setTimeout(res, 800); }); continue; }\n          return { data: null, error: error.message || \"فشل البحث\", providerId: providerId };\n        }\n      }\n      return { data: null, error: \"فشل البحث\", providerId: providerId };\n    }));\n    var found = [];\n    var failed = 0;\n    batches.forEach(function (batch) {\n      if (batch.data && Array.isArray(batch.data.results)) {\n        batch.data.results.forEach(function (item) {\n          found.push({ item: item, providerName: batch.data.providerName, searchedMirror: batch.data.searchedMirror });\n        });\n        if (!batch.data.results.length) failed++;\n      } else if (batch.error) {\n        failed++;\n      }\n    });\n    // إزالة تكرار النتيجة نفسها من مصادر/مرايا متعددة: نفس العنوان\n    // المطبَّع ونفس النوع يُعرض مرة واحدة — يُفضَّل الإدخال الذي يحمل بوستراً.\n    var dedupedFound = [];\n    var seenFound = {};\n    found.forEach(function (entry) {\n      var key = normTitle(entry.item.title) + \"|\" + (entry.item.kind || \"\");\n      var prev = seenFound[key];\n      if (!prev) { seenFound[key] = entry; dedupedFound.push(entry); return; }\n      if (!prev.item.thumbnail && entry.item.thumbnail) {\n        var at = dedupedFound.indexOf(prev);\n        if (at >= 0) dedupedFound[at] = entry;\n        seenFound[key] = entry;\n      }\n    });\n    found = dedupedFound;\n    if (!found.length) {\n      alert.className = \"alert show info\";\n      alert.textContent = \"لم تظهر نتائج في المصادر المتاحة.\" + (failed ? \" بعض المصادر غير متاحة حالياً.\" : \"\");\n      return;\n    }\n    alert.className = \"alert show success\";\n    alert.textContent = \"تم العثور على \" + found.length + \" نتيجة من \" + batches.filter(function (b) { return b.data && b.data.results && b.data.results.length; }).length + \" مصدر.\" + (failed ? \" تعذّر البحث في بعض المصادر.\" : \"\");\n    results.innerHTML = found.map(function (entry) {\n      var item = entry.item;\n      var added = item.kind === \"series\" ? alreadyAdded(item) : null;\n      var action = item.kind === \"series\"\n        ? (added\n          ? '<span class=\"catalog-actions\"><a class=\"btn small ghost\" href=\"/series?provider=' + encodeURIComponent(item.providerId) + '&url=' + encodeURIComponent(item.url) + '\">عرض المسلسل</a><a class=\"btn small\" href=\"/series?playlist=' + encodeURIComponent(added.playlistId) + '\">في المكتبة ✓</a></span>'\n          : '<span class=\"catalog-actions\"><a class=\"btn small ghost\" href=\"/series?provider=' + encodeURIComponent(item.providerId) + '&url=' + encodeURIComponent(item.url) + '\">عرض المسلسل</a><button class=\"btn small catalog-import-series\" type=\"button\" data-provider=\"' + catalogEscape(item.providerId) + '\" data-url=\"' + catalogEscape(item.url) + '\">إضافة للمكتبة</button></span>')\n        : '<span class=\"subtitle\">حلقة من المصدر — أضف صفحة المسلسل للمكتبة لمشاهدتها داخل AniDoa</span>';\n      var poster = item.thumbnail ? '<img class=\"catalog-poster\" src=\"' + catalogEscape(item.thumbnail) + '\" alt=\"\" loading=\"lazy\">' : '<div class=\"catalog-poster catalog-poster-fallback\">🎬</div>';\n      var seasonChips = (item.seasons && item.seasons.length > 1) ? '<span class=\"season-picker\">' + item.seasons.map(function (s) { var label = (typeof s.season === 'number') ? ((s.kind === 'part' ? 'الجزء ' : 'الموسم ') + s.season) : 'الصفحة الأساسية'; return '<a class=\"chip\" href=\"/series?provider=' + encodeURIComponent(s.providerId || item.providerId) + '&url=' + encodeURIComponent(s.url || '') + '\">' + catalogEscape(label) + '</a>'; }).join(' ') + '</span>' : '';\n      return '<div class=\"catalog-result\">' + poster + '<span class=\"catalog-title\"><b>' + catalogEscape(item.title) + '</b><small>' +\n        (item.kind === \"episode\" ? \"حلقة\" : \"صفحة مسلسل\") + \" · \" + catalogEscape(entry.providerName) +\n        '</small>' + seasonChips + '</span>' + action + '</div>';\n    }).join(\"\");\n  } catch (err) {\n    alert.className = \"alert show error\";\n    alert.textContent = err.message || \"فشل البحث.\";\n  } finally {\n    btn.disabled = false;\n    btn.textContent = \"بحث\";\n  }\n}\ndocument.getElementById(\"catalogSearch\").addEventListener(\"submit\", function (e) { e.preventDefault(); runCatalogSearch(); });\ndocument.getElementById(\"catalogResults\").addEventListener(\"click\", async function (e) {\n  var importButton = e.target.closest(\".catalog-import-series\");\n  if (importButton) {\n    importButton.disabled = true;\n    importButton.textContent = \"جارٍ الاستيراد...\";\n    try {\n      var imported = await fetch(\"/api/catalog/import\", {\n        method: \"POST\",\n        headers: { \"Content-Type\": \"application/json\" },\n        body: JSON.stringify({ providerId: importButton.dataset.provider, url: importButton.dataset.url })\n      });\n      var importData = await imported.json();\n      if (!imported.ok) throw new Error(importData.error || \"تعذر استيراد المسلسل.\");\n      if (importData.series) SERIES_INDEX.push(importData.series);\n      importButton.disabled = true;\n      importButton.textContent = \"في المكتبة ✓\";\n      importButton.classList.remove(\"catalog-import-series\");\n      document.getElementById(\"catalogAlert\").className = \"alert show success\";\n      document.getElementById(\"catalogAlert\").textContent = \"تمت إضافة \" + importData.series.title + \" إلى المكتبة.\";\n      setTimeout(function () { window.location.reload(); }, 900);\n    } catch (error) {\n      document.getElementById(\"catalogAlert\").className = \"alert show error\";\n      document.getElementById(\"catalogAlert\").textContent = error.message || \"فشل الاستيراد.\";\n      importButton.disabled = false;\n      importButton.textContent = \"إضافة للمكتبة\";\n    }\n    return;\n  }\n});\n" +
     "document.getElementById('refreshLatestBtn').addEventListener('click', async function () {\n  var btn = this; btn.disabled = true; btn.textContent = 'جارٍ التحديث...';\n  var syncEl = document.getElementById('syncStatus');\n  try {\n    var res = await fetch('/api/catalog/refresh-latest', { method: 'POST' });\n    var data = await res.json();\n    if (!res.ok) throw new Error((data && data.error) || 'فشل التحديث.');\n    window.location.reload();\n  } catch (err) {\n    if (syncEl) syncEl.textContent = 'فشل التحديث — جرّب لاحقاً.';\n    btn.disabled = false; btn.textContent = 'تحديث الآن';\n  }\n});\n" +
     "(function () {\n  try {\n    var q = new URLSearchParams(window.location.search).get('q');\n    if (q) {\n      var input = document.getElementById('catalogQuery');\n      input.value = q;\n      runCatalogSearch();\n      document.getElementById('catalog-panel').scrollIntoView();\n    }\n  } catch (e) {}\n})();\n" +
     "function showAlert(id, msg, kind) {\n  var el = document.getElementById(id);\n  el.textContent = msg;\n  el.className = 'alert show ' + (kind || 'info');\n}\n" +
@@ -452,6 +460,26 @@ function relationsSectionsHtml() {
   );
 }
 
+/**
+ * نطاقات ترقيم الحلقات: كل 100 حلقة نطاق (1–100، 101–200، ...).
+ * تُستخدم في صفحة المسلسل وصفحة المشاهدة معاً حتى لا تُعرض مئات
+ * الأزرار دفعة واحدة في المسلسلات الطويلة (Batch 2).
+ */
+export const EPISODE_PAGE_SIZE = 100;
+
+export function episodePageRanges(total) {
+  const count = Math.max(0, Math.floor(Number(total) || 0));
+  const ranges = [];
+  for (let start = 1; start <= count; start += EPISODE_PAGE_SIZE) {
+    ranges.push({ page: ranges.length + 1, start, end: Math.min(start + EPISODE_PAGE_SIZE - 1, count) });
+  }
+  return ranges;
+}
+
+export function episodeRangeLabel(range) {
+  return range.start + "–" + range.end;
+}
+
 function relationsLoaderScript() {
   return (
     "function escapeText(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;');}\n" +
@@ -470,9 +498,25 @@ function relationsLoaderScript() {
     "  grid.innerHTML=entries.map(relCard).join('');\n" +
     "  section.style.display='';\n" +
     "}\n" +
+    "function loadRelationsFallback(){\n" +
+    "  if(typeof PROVIDER_ID==='undefined'||!PROVIDER_ID)return;\n" +
+    "  fetch('/api/catalog/browse?provider='+encodeURIComponent(PROVIDER_ID)).then(function(r){return r.json();}).then(function(data){\n" +
+    "    var entries=(data&&data.series)||[];\n" +
+    "    var norm=function(s){return String(s||'').toLowerCase().replace(/[^a-z0-9\\u0600-\\u06ff]+/g,' ').replace(/\\s+/g,' ').trim();};\n" +
+    "    var self=norm(typeof SERIES_TITLE!=='undefined'?SERIES_TITLE:'');\n" +
+    "    var picks=entries.filter(function(e){\n" +
+    "      if(!e||!e.title)return false;\n" +
+    "      var t=norm(e.title);\n" +
+    "      if(self&&(t===self||t.indexOf(self)===0||self.indexOf(t)===0))return false;\n" +
+    "      return true;\n" +
+    "    }).slice(0,8).map(function(e){return {title:e.title,coverImage:e.thumbnail||null,episodes:(typeof e.episodeCount==='number'?e.episodeCount:null),format:null};});\n" +
+    "    if(picks.length)renderRelSection('relRecsSection','relRecs',picks);\n" +
+    "  }).catch(function(){});\n" +
+    "}\n" +
     "function loadRelations(){\n" +
     "  fetch((typeof RELATIONS_URL !== 'undefined' && RELATIONS_URL) || ('/api/relations?playlist='+encodeURIComponent(PLAYLIST_ID))).then(function(r){return r.json();}).then(function(data){\n" +
-    "    if(!data||!data.matched)return;\n" +
+    "    var recsShown=false;\n" +
+    "    if(data&&data.matched){\n" +
     "    if(data.synopsis){var syn=document.getElementById('seriesSynopsis'); if(syn)syn.textContent=data.synopsis;}\n" +
     "    var meta=document.getElementById('seriesMetaExtra');\n" +
     "    if(meta){\n" +
@@ -484,9 +528,11 @@ function relationsLoaderScript() {
     "    }\n" +
     "    renderRelSection('relNextSection','relNext',data.nextSeason);\n" +
     "    renderRelSection('relMoviesSection','relMovies',data.movies);\n" +
-    "    renderRelSection('relRecsSection','relRecs',data.recommendations);\n" +
-    "    renderRelSection('relRelatedSection','relRelated',data.related);\n" +
-    "  }).catch(function(){});\n" +
+    "    if(data.recommendations&&data.recommendations.length){renderRelSection('relRecsSection','relRecs',data.recommendations);recsShown=true;}\n" +
+    "    if(data.related&&data.related.length){renderRelSection('relRelatedSection','relRelated',data.related);recsShown=true;}\n" +
+    "    }\n" +
+    "    if(!recsShown)loadRelationsFallback();\n" +
+    "  }).catch(function(){loadRelationsFallback();});\n" +
     "}\n" +
     "function markWatchedEpisode(){\n" +
     "  try{\n" +
@@ -499,9 +545,36 @@ function relationsLoaderScript() {
   );
 }
 
-function episodeGridHtml(series, episodes, currentIndex, extraQuery) {
-  const items = episodes
-    .map((ep, i) => {
+function episodeGridHtml(series, episodes, currentIndex, extraQuery, options) {
+  const opts = options || {};
+  const ranges = episodePageRanges(episodes.length);
+  // أكثر من 100 حلقة: نطاقات 1–100، 101–200، ... — يُعرض نطاق واحد
+  // فقط مع أزرار تنقّل بين النطاقات (Batch 2). بلا rangeHref (أو
+  // 100 حلقة فأقل) يُعرض كل شيء كما كان.
+  const hasRanges = ranges.length > 1 && typeof opts.rangeHref === "function";
+  let pageEpisodes = episodes;
+  let selectedRange = 1;
+  let rangeTabsHtml = "";
+  let rangeNote = "";
+  if (hasRanges) {
+    selectedRange = Math.max(1, Math.min(Number.isInteger(opts.selectedRange) ? opts.selectedRange : 1, ranges.length));
+    const range = ranges[selectedRange - 1];
+    pageEpisodes = episodes.slice(range.start - 1, range.end);
+    rangeNote = " — الحلقات " + episodeRangeLabel(range);
+    rangeTabsHtml =
+      '<div class="range-tabs" role="tablist" aria-label="نطاق الحلقات">' +
+      ranges
+        .map(
+          (r) =>
+            '<a class="range-tab' + (r.page === selectedRange ? " active" : "") + '" href="' + escapeHtml(opts.rangeHref(r.page)) + '"' + (r.page === selectedRange ? ' aria-current="true"' : "") + ">" + episodeRangeLabel(r) + "</a>"
+        )
+        .join("") +
+      "</div>";
+  }
+  const rangeStart = hasRanges ? ranges[selectedRange - 1].start - 1 : 0;
+  const items = pageEpisodes
+    .map((ep, j) => {
+      const i = rangeStart + j;
       const href =
         "/watch?playlist=" + encodeURIComponent(series.playlistId) + "&episode=" + encodeURIComponent(ep.videoId) + (extraQuery || "");
       const label = typeof ep.episodeNumber === "number" ? ep.episodeNumber : i + 1;
@@ -511,7 +584,8 @@ function episodeGridHtml(series, episodes, currentIndex, extraQuery) {
     })
     .join("");
   return (
-    '<section class="episodes"><h2>كل الحلقات (' + episodes.length + ")</h2>" +
+    '<section class="episodes"><h2>كل الحلقات (' + episodes.length + ")" + rangeNote + "</h2>" +
+    rangeTabsHtml +
     '<div class="ep-grid">' + items + "</div></section>"
   );
 }
@@ -560,6 +634,24 @@ export function renderLibraryPage(kind, browseResults) {
         ? '<img class="thumb" src="' + escapeHtml(item.thumbnail) + '" alt="" loading="lazy">'
         : '<div class="thumb" style="aspect-ratio:16/9;background:#1B2438;display:flex;align-items:center;justify-content:center;font-size:32px">🎬</div>';
       const seriesUrl = "/series?provider=" + encodeURIComponent(item.providerId) + "&url=" + encodeURIComponent(item.url);
+      // مواسم العمل نفسه (من دمج التصفح): بطاقة واحدة مع منتقي مواسم.
+      const seasonsHtml =
+        Array.isArray(item.seasons) && item.seasons.length > 1
+          ? '<div class="season-picker">' +
+            item.seasons
+              .map((s) => {
+                const label =
+                  typeof s.season === "number"
+                    ? (s.kind === "part" ? "الجزء " : "الموسم ") + s.season
+                    : "الصفحة الأساسية";
+                const href =
+                  "/series?provider=" + encodeURIComponent(s.providerId || item.providerId) +
+                  "&url=" + encodeURIComponent(s.url || "");
+                return '<a class="chip" href="' + href + '">' + escapeHtml(label) + "</a>";
+              })
+              .join("") +
+            "</div>"
+          : "";
       return (
         '<article class="card" data-title="' + escapeHtml((item.title || "").toLowerCase()) + '">' +
         '<a href="' + seriesUrl + '">' + thumb + "</a>" +
@@ -567,6 +659,7 @@ export function renderLibraryPage(kind, browseResults) {
         '<div class="card-title"><a href="' + seriesUrl + '">' + escapeHtml(item.title || "مسلسل بدون عنوان") + "</a></div>" +
         '<div class="card-meta"><span class="badge green">' + escapeHtml(item.providerName || "") + "</span>" +
         (typeof item.episodeCount === "number" && item.episodeCount > 0 ? "<span>📺 " + item.episodeCount + " حلقة</span>" : "") + "</div>" +
+        seasonsHtml +
         '<div class="card-actions"><a class="btn small" href="' + seriesUrl + '">عرض المسلسل</a></div>' +
         "</div></article>"
       );
@@ -625,6 +718,44 @@ export function renderSeriesPage(series, episodes, options) {
     : "/api/relations?title=" + encodeURIComponent(series.title || "") +
       (series.providerId ? "&provider=" + encodeURIComponent(series.providerId) : "") +
       (series.sourceUrl ? "&url=" + encodeURIComponent(series.sourceUrl) : "");
+  const seasonBadge =
+    typeof opts.currentSeason === "number"
+      ? '<span class="badge">' + (opts.seasonKind === "part" ? "الجزء " : "الموسم ") + opts.currentSeason + "</span>"
+      : "";
+  // منتقي المواسم: موسم واحد أو أكثر من نفس العمل في مصدره — الشريحة
+  // النشطة هي الموسم المعروض حالياً (بالرابط أو برقم الموسم).
+  const seasons = Array.isArray(opts.seasons) ? opts.seasons : [];
+  const seasonsHtml =
+    seasons.length > 1
+      ? '<section class="seasons"><h2>المواسم (' + seasons.length + ")</h2>" +
+        '<div class="season-picker">' +
+        seasons
+          .map((s) => {
+            const label =
+              typeof s.season === "number"
+                ? (s.kind === "part" ? "الجزء " : "الموسم ") + s.season
+                : "الصفحة الأساسية";
+            const active =
+              (s.url && series.sourceUrl && s.url === series.sourceUrl) ||
+              (typeof opts.currentSeason === "number" && s.season === opts.currentSeason);
+            const href =
+              "/series?provider=" + encodeURIComponent(s.providerId || series.providerId || "") +
+              "&url=" + encodeURIComponent(s.url || "");
+            return '<a class="chip' + (active ? " active" : "") + '" href="' + href + '">' + escapeHtml(label) + "</a>";
+          })
+          .join("") +
+        "</div></section>"
+      : "";
+  const rangeBase =
+    (typeof opts.rangeBaseUrl === "string" && opts.rangeBaseUrl) ||
+    (inLibrary
+      ? "/series?playlist=" + encodeURIComponent(playlistId)
+      : series.providerId && series.sourceUrl
+        ? "/series?provider=" + encodeURIComponent(series.providerId) + "&url=" + encodeURIComponent(series.sourceUrl)
+        : "");
+  const rangeHref = rangeBase
+    ? (page) => rangeBase + (rangeBase.includes("?") ? "&" : "?") + "range=" + page
+    : null;
   const body =
     '<a class="btn small ghost" href="/" style="margin-top:16px;display:inline-block">← الرئيسية</a>' +
     '<section class="series-hero">' +
@@ -633,6 +764,7 @@ export function renderSeriesPage(series, episodes, options) {
     "<h1>" + escapeHtml(series.title || "مسلسل") + "</h1>" +
     '<div class="series-meta"><span class="badge green">📺 ' + eps.length + " حلقة</span>" +
     '<span class="badge">' + escapeHtml(sourceLabel) + "</span>" +
+    seasonBadge +
     (series.truncated ? '<span class="badge">أول 2000 حلقة</span>' : "") +
     '<span class="badge green" id="seriesMetaExtra" style="display:none"></span></div>' +
     '<p class="series-synopsis" id="seriesSynopsis"></p>' +
@@ -644,11 +776,13 @@ export function renderSeriesPage(series, episodes, options) {
     "</div>" +
     '<div id="seriesAlert" class="alert"></div>' +
     "</div></section>" +
-    episodeGridHtml(series, eps, -1, "") +
+    seasonsHtml +
+    episodeGridHtml(series, eps, -1, "", { selectedRange: opts.range || 1, rangeHref }) +
     relationsSectionsHtml();
   const script =
     "<script>\n" +
     "var PLAYLIST_ID = " + safeJsonForHtml(playlistId) + ";\n" +
+    "var SERIES_TITLE = " + safeJsonForHtml(series.title || "") + ";\n" +
     "var RELATIONS_URL = " + safeJsonForHtml(relationsUrl) + ";\n" +
     "var IN_LIBRARY = " + (inLibrary ? "true" : "false") + ";\n" +
     "var PROVIDER_ID = " + safeJsonForHtml(series.providerId || "") + ";\n" +
@@ -668,7 +802,8 @@ export function renderSeriesPage(series, episodes, options) {
   return layout(series.title || "مسلسل", body, script, "");
 }
 
-export function renderExternalWatchPage(series, episode, episodes, playerConfig) {
+export function renderExternalWatchPage(series, episode, episodes, playerConfig, options) {
+  const watchOpts = options || {};
   const eps = Array.isArray(episodes) ? episodes : [];
   const index = eps.findIndex((item) => item.videoId === episode.videoId);
   const current = index >= 0 ? index : 0;
@@ -733,13 +868,26 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig)
     '<div class="field"><label for="srtText">أو الصق نص الترجمة</label><textarea id="srtText" rows="8" placeholder="الصق محتوى ملف SRT أو VTT هنا"></textarea></div>' +
     '<button class="btn" id="manualBtn" type="button">ترجم الآن</button></div>' +
     episodeNavHtml(series, eps, current, "") +
-    episodeGridHtml(series, eps, current, "") +
+    episodeGridHtml(series, eps, current, "", {
+      // بلا نطاق مطلوب: نطاق الحلقة الحالية حتى تبقى ظاهرة في الشبكة.
+      selectedRange: Number.isInteger(watchOpts.range)
+        ? watchOpts.range
+        : Math.floor(current / EPISODE_PAGE_SIZE) + 1,
+      rangeHref: ((page) => {
+        const base =
+          (typeof watchOpts.rangeBaseUrl === "string" && watchOpts.rangeBaseUrl) ||
+          "/watch?playlist=" + encodeURIComponent(series.playlistId) +
+            "&episode=" + encodeURIComponent(episode.videoId);
+        return base + (base.includes("?") ? "&" : "?") + "range=" + page;
+      }),
+    }) +
     relationsSectionsHtml();
 
   const script =
     "<script>\n" +
     "var CURRENT_VIDEO_ID = " + safeJsonForHtml(episode.videoId) + ";\n" +
     "var PLAYLIST_ID = " + safeJsonForHtml(series.playlistId) + ";\n" +
+    "var SERIES_TITLE = " + safeJsonForHtml(series.title || "") + ";\n" +
     "var PROVIDER_ID = " + safeJsonForHtml(series.providerId || episode.providerId || "") + ";\n" +
     "var PLAYERS = " + safeJsonForHtml(players) + ";\n" +
     "var CURRENT_PLAYER_INDEX = " + selectedIndex + ";\n" +
