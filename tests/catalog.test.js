@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -1129,5 +1129,214 @@ describe("Anime4Up browse archives + A4SL server resolution + private DM rejecti
     assert.ok(browse.series.length >= 4, "expected series from all three archives, got " + browse.series.length);
     assert.ok(browse.series.some((item) => item.title.includes("Black Clover")));
     assert.ok(browse.series.every((item) => item.thumbnail && item.thumbnail.startsWith("https://animee4up.com/")));
+  });
+});
+
+describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", () => {
+  it("normalizeSeriesName strips the Anime4Up Arabic wrapper so cross-provider titles match", () => {
+    assert.equal(normalizeSeriesName("جميع حلقات انمي One Piece مترجمة اونلاين"), "one piece");
+    assert.equal(normalizeSeriesName("One Piece"), "one piece");
+    assert.equal(normalizeSeriesName("انمي One Piece مترجمة"), "one piece");
+    assert.equal(normalizeSeriesName("جميع حلقات انمي Shrouding the Heavens مترجمة اون لاين"), "shrouding the heavens");
+  });
+
+  it("seriesSearchQuery strips the Arabic wrapper for cross-provider search", () => {
+    assert.equal(seriesSearchQuery("جميع حلقات انمي One Piece مترجمة اونلاين"), "One Piece");
+    assert.equal(seriesSearchQuery("Shrouding the Heavens"), "Shrouding the Heavens");
+  });
+
+  it("dedupeCatalogItems merges the same series across providers, preferring poster then episodes", () => {
+    const merged = dedupeCatalogItems([
+      { providerId: "anime4up", title: "جميع حلقات انمي One Piece مترجمة اونلاين", url: "https://animee4up.com/anime/one-piece-gfjgfh/", thumbnail: "", kind: "series", episodeCount: 51 },
+      { providerId: "animxin", title: "One Piece", url: "https://animxin.asia/one-piece/", thumbnail: "https://animxin.asia/poster.jpg", kind: "series", episodeCount: 40 },
+      { providerId: "anime4up", title: "One Piece Film Red", url: "https://animee4up.com/anime/one-piece-film-red/", thumbnail: "", kind: "series" },
+    ]);
+    assert.equal(merged.length, 2);
+    assert.equal(merged[0].providerId, "animxin");
+    assert.equal(merged[0].thumbnail, "https://animxin.asia/poster.jpg");
+    assert.equal(merged[1].title, "One Piece Film Red");
+  });
+
+  it("dedupeCatalogItems merges episodes by series + number but keeps different episodes apart", () => {
+    const merged = dedupeCatalogItems([
+      { providerId: "anime4up", title: "One Piece الحلقة 1158", url: "https://animee4up.com/episode/one-piece-1158/", thumbnail: "", kind: "episode", episodeNumber: 1158 },
+      { providerId: "witanime", title: "One Piece Episode 1158", url: "https://witanime.site/episode-1158/", thumbnail: "https://witanime.site/p.jpg", kind: "episode", episodeNumber: 1158 },
+      { providerId: "anime4up", title: "One Piece الحلقة 1159", url: "https://animee4up.com/episode/one-piece-1159/", thumbnail: "", kind: "episode", episodeNumber: 1159 },
+      { providerId: "anime4up", title: "الحلقة 10", url: "https://animee4up.com/episode/x-10/", thumbnail: "", kind: "episode" },
+      { providerId: "witanime", title: "الحلقة 10", url: "https://witanime.site/episode-y-10/", thumbnail: "", kind: "episode" },
+    ]);
+    assert.equal(merged.length, 4);
+    assert.equal(merged[0].providerId, "witanime");
+    assert.equal(merged[0].thumbnail, "https://witanime.site/p.jpg");
+  });
+
+  it("dedupeLatestAcrossProviders merges the same series + episode but never bare episode numbers", () => {
+    const merged = dedupeLatestAcrossProviders([
+      { providerId: "anime4up", episodes: [
+        { title: "One Piece", seriesTitle: "One Piece", episodeNumber: 1158, url: "https://animee4up.com/episode/one-piece-1158/", thumbnail: "" },
+        { title: "الحلقة 10", url: "https://animee4up.com/episode/a-10/", thumbnail: "" },
+      ] },
+      { providerId: "witanime", episodes: [
+        { title: "One Piece الحلقة 1158", url: "https://witanime.site/one-piece-1158/", thumbnail: "https://witanime.site/p.jpg" },
+        { title: "الحلقة 10", url: "https://witanime.site/episode-b-10/", thumbnail: "" },
+      ] },
+    ]);
+    assert.equal(merged[0].episodes.length, 1);
+    assert.equal(merged[0].episodes[0].title, "الحلقة 10");
+    assert.equal(merged[1].episodes.length, 2);
+    // The One Piece copy kept is the one with the poster (witanime), kept in its own provider list.
+    const keptOnePiece = [...merged[0].episodes, ...merged[1].episodes].find((e) => (e.seriesTitle || e.title || "").includes("One Piece"));
+    assert.equal(keptOnePiece.thumbnail, "https://witanime.site/p.jpg");
+  });
+
+  it("dedupeSeriesIndexEntries merges the same library title across providers, preferring more episodes", () => {
+    const merged = dedupeSeriesIndexEntries([
+      { playlistId: "SRC_" + "a".repeat(24), title: "One Piece", providerId: "animxin", episodeCount: 40, thumbnail: "" },
+      { playlistId: "SRC_" + "b".repeat(24), title: "جميع حلقات انمي One Piece مترجمة اونلاين", providerId: "anime4up", episodeCount: 51, thumbnail: "https://animee4up.com/p.jpg" },
+      { playlistId: "SRC_" + "c".repeat(24), title: "Shrouding the Heavens", providerId: "animxin", episodeCount: 192, thumbnail: "" },
+    ]);
+    assert.equal(merged.length, 2);
+    assert.equal(merged[0].providerId, "anime4up");
+    assert.equal(merged[0].episodeCount, 51);
+  });
+
+  it("fetchProviderBrowse merges split season entries under the base title", async () => {
+    const browse = await fetchProviderBrowse("anime4up", async (url) => {
+      const u = String(url);
+      if (u.includes("/anime-type/tv2/")) {
+        return new Response(
+          '<a href="https://animee4up.com/anime/black-clover/"><img src="https://animee4up.com/bc.jpg">Black Clover</a>' +
+          '<a href="https://animee4up.com/anime/black-clover-2nd-season/">Black Clover 2nd Season</a>',
+          { status: 200 }
+        );
+      }
+      if (u.includes("/anime/black-clover")) {
+        return new Response('<meta property="og:image" content="https://animee4up.com/bc.jpg" />', { status: 200 });
+      }
+      return new Response("", { status: 200 });
+    });
+    assert.equal(browse.series.length, 1);
+    assert.equal(browse.series[0].title, "Black Clover");
+  });
+
+  it("mergePlayerLists dedupes the same video across primary and alternative lists", () => {
+    const merged = mergePlayerLists(
+      [{ playerType: "videa", videaVideoId: "AbCdEf1234567890", label: "Videa" }],
+      [
+        { playerType: "videa", videaVideoId: "AbCdEf1234567890", label: "Videa", alternative: true },
+        { playerType: "dailymotion", dailymotionVideoId: "k7eni3msyGj23aNgt3s", label: "Dailymotion", alternative: true },
+      ]
+    );
+    assert.equal(merged.length, 2);
+    assert.equal(merged[0].alternative, undefined);
+    assert.equal(merged[1].playerType, "dailymotion");
+  });
+
+  it("A4SL detailed records a 403 per server, an unsupported host, and follows redirects with cookies", async () => {
+    const VIDEA_HASH = "b".repeat(64);
+    const VOE_HASH = "a".repeat(64);
+    const html =
+      '<script>const episodeId = 118182;</script>' +
+      '<li data-watch="' + VOE_HASH + '"><bdi class="watch-server-name">voe.sx</bdi></li>' +
+      '<li data-watch="' + VIDEA_HASH + '"><bdi class="watch-server-name">videa</bdi></li>';
+    const seen = [];
+    const detailed = await resolveAnime4UpServerPlayersDetailed(html, "https://animee4up.com/episode/one-piece-1158/", async (url, init) => {
+      seen.push({ url: String(url), method: init && init.method, redirect: init && init.redirect, cookie: init && init.headers && init.headers.Cookie });
+      if (String(init.body || "").includes("id=" + VIDEA_HASH)) {
+        return new Response("blocked", { status: 403 });
+      }
+      return new Response(JSON.stringify({ play: "https://voe.sx/e/abc123" }), { status: 200 });
+    }, { cookies: "cf_clearance=xyz; session=abc" });
+    assert.equal(detailed.players.length, 0);
+    assert.equal(detailed.attempts.length, 2);
+    const videaAttempt = detailed.attempts.find((a) => a.name === "videa");
+    assert.equal(videaAttempt.status, 403);
+    assert.equal(videaAttempt.error, "HTTP 403");
+    assert.deepEqual(detailed.unsupported, [{ serverName: "voe.sx", host: "voe.sx" }]);
+    assert.ok(seen.every((c) => c.redirect === "follow"), "POST must follow redirects");
+    assert.ok(seen.every((c) => c.cookie === "cf_clearance=xyz; session=abc"), "POST must carry episode-page cookies");
+    assert.ok(seen.every((c) => c.method === "POST"));
+  });
+
+  it("fetchProviderEpisode retries A4SL on a second mirror when the first mirror's POSTs all fail", async () => {
+    const VIDEA_HASH = "b".repeat(64);
+    const html =
+      '<script>const episodeId = 118182;</script>' +
+      '<li data-watch="' + VIDEA_HASH + '"><bdi class="watch-server-name">videa</bdi></li>';
+    const result = await fetchProviderEpisode("anime4up", "https://animee4up.com/episode/one-piece-1158/", async (url, init) => {
+      const u = String(url);
+      if (init && init.method === "POST") {
+        if (u.startsWith("https://animee4up.com/")) return new Response("blocked", { status: 403 });
+        return new Response(JSON.stringify({ play: "https://videa.hu/player?v=AbCdEf1234567890" }), { status: 200 });
+      }
+      return new Response(html, { status: 200 });
+    });
+    assert.equal(result.players.length, 1);
+    assert.equal(result.players[0].playerType, "videa");
+    assert.equal(result.players[0].videaVideoId, "AbCdEf1234567890");
+  });
+
+  it("fetchProviderEpisode reports A4SL per-server failures instead of failing silently", async () => {
+    const VIDEA_HASH = "b".repeat(64);
+    const html =
+      '<script>const episodeId = 118182;</script>' +
+      '<li data-watch="' + VIDEA_HASH + '"><bdi class="watch-server-name">videa</bdi></li>';
+    await assert.rejects(
+      fetchProviderEpisode("anime4up", "https://animee4up.com/episode/one-piece-1158/", async (url, init) => {
+        if (init && init.method === "POST") return new Response("blocked", { status: 403 });
+        return new Response(html, { status: 200 });
+      }),
+      (error) => {
+        assert.match(error.message, /videa: HTTP 403/);
+        return true;
+      }
+    );
+  });
+
+  it("fetchEpisodeAlternatives gathers the same episode from another provider and dedupes", async () => {
+    const VIDEA_HASH = "b".repeat(64);
+    const A4SL_HTML =
+      '<script>const episodeId = 118182;</script>' +
+      '<li data-watch="' + VIDEA_HASH + '"><bdi class="watch-server-name">videa</bdi></li>';
+    const fetchImpl = async (url, init) => {
+      const u = String(url);
+      if (init && init.method === "POST") {
+        return new Response(JSON.stringify({ play: "https://videa.hu/player?v=AbCdEf1234567890" }), { status: 200 });
+      }
+      if (u.includes("animee4up.com/?s=")) {
+        return new Response('<a href="https://animee4up.com/anime/one-piece-gfjgfh/">One Piece</a>', { status: 200 });
+      }
+      if (u.includes("animee4up.com/anime/one-piece-gfjgfh/")) {
+        return new Response('<a href="https://animee4up.com/episode/one-piece-1158/">One Piece الحلقة 1158</a>', { status: 200 });
+      }
+      if (u.includes("animee4up.com/episode/")) return new Response(A4SL_HTML, { status: 200 });
+      if (u.includes("witanime")) return new Response("<html></html>", { status: 200 });
+      return new Response("<html></html>", { status: 404 });
+    };
+    const alternatives = await fetchEpisodeAlternatives({
+      seriesTitle: "جميع حلقات انمي One Piece مترجمة اونلاين",
+      episodeNumber: 1158,
+      excludeProviderId: "animxin",
+      fetchImpl,
+    });
+    assert.equal(alternatives.players.length, 1);
+    assert.equal(alternatives.players[0].playerType, "videa");
+    assert.equal(alternatives.players[0].sourceProviderId, "anime4up");
+    assert.equal(alternatives.players[0].sourceProviderName, "Anime4Up");
+    const a4 = alternatives.sources.find((s) => s.providerId === "anime4up");
+    assert.equal(a4.status, "ok");
+    const wit = alternatives.sources.find((s) => s.providerId === "witanime");
+    assert.equal(wit.status, "no-series");
+  });
+
+  it("fetchEpisodeAlternatives returns a reason instead of searching without an episode number", async () => {
+    const alternatives = await fetchEpisodeAlternatives({
+      seriesTitle: "One Piece",
+      episodeNumber: null,
+      excludeProviderId: "animxin",
+      fetchImpl: async () => { throw new Error("must not fetch"); },
+    });
+    assert.equal(alternatives.players.length, 0);
+    assert.equal(alternatives.reason, "no-episode-number");
   });
 });

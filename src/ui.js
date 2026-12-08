@@ -354,7 +354,7 @@ export function renderHome(seriesList) {
     "<script>\n" +
     "var SERIES_INDEX = " + safeJsonForHtml(list) + ";\n" +
     "function catalogEscape(value) {\n  return String(value || \"\").replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\").replace(/\"/g, \"&quot;\").replace(/'/g, \"&#39;\");\n}\n" +
-    "function normTitle(s){return String(s||'').toLowerCase().replace(/\\s+/g,' ').trim();}\n" +
+    "function normTitle(s){var t=String(s||'').toLowerCase().replace(/[^a-z0-9\\u0600-\\u06ff]+/g,' ').replace(/\\s+/g,' ').trim();t=t.replace(/^(?:جميع حلقات(?: انمي)?|انمي)\\s+/,'').replace(/\\s+(?:مترجمة(?: اون\\s?لاين)?|اون\\s?لاين)\\s*$/,'').trim();return t;}\n" +
     "function alreadyAdded(item){\n  if(!item)return null;\n  var url=item.url||'';\n  for(var i=0;i<SERIES_INDEX.length;i++){\n    var e=SERIES_INDEX[i];\n    if(e.sourceUrl && url && e.sourceUrl===url)return e;\n    if(e.title && item.title && normTitle(e.title)===normTitle(item.title))return e;\n  }\n  return null;\n}\n" +
     "function swiperCardHtml(card){\n" +
     "  var thumb=card.thumbnail?'<img class=\"poster\" src=\"'+catalogEscape(card.thumbnail)+'\" alt=\"\" loading=\"lazy\">':'<div class=\"poster-fallback\">🎬</div>';\n" +
@@ -679,6 +679,14 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig)
     ? Math.max(0, Math.min(playerConfig.selectedPlayerIndex, players.length - 1))
     : 0;
   const selected = players[selectedIndex] || players[0];
+  // سقوط المصدر الأساسي: يُقال بصراحة في الصفحة — لا يُعرض البديل
+  // وكأنه المصدر الأصلي.
+  const primaryUnavailable = !!playerConfig.primaryUnavailable;
+  const primaryName = playerConfig.primaryProviderName || "";
+  const playingSource = (selected && selected.sourceProviderName) || "";
+  const primaryNotice = primaryUnavailable
+    ? '<div class="alert show error" style="margin-top:12px">المصدر الأساسي' + (primaryName ? " (" + escapeHtml(primaryName) + ")" : "") + " غير متاح — جرّب البديل" + (playingSource ? ": يُعرض الآن مشغل من " + escapeHtml(playingSource) : "") + ".</div>"
+    : "";
   let playerEmbedUrl = selected.embedUrl || "";
   if (selected.playerType === "videa" && playerConfig.apiKey) {
     const embed = new URL(playerEmbedUrl);
@@ -696,19 +704,21 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig)
       const href = "/watch?playlist=" + encodeURIComponent(series.playlistId) + "&episode=" + encodeURIComponent(episode.videoId) + "&player=" + playerIndex;
       const verified = item.verified ? " ✓" : "";
       const arabic = item.hasArabicTrack ? " • عربي ✓" : "";
-      return '<a class="chip' + (active ? " active" : "") + '" href="' + href + '">' + escapeHtml(item.label || item.playerType) + " " + (playerIndex + 1) + verified + arabic + "</a>";
+      const source = item.sourceProviderName ? " • " + escapeHtml(item.sourceProviderName) : "";
+      return '<a class="chip' + (active ? " active" : "") + '" href="' + href + '">' + escapeHtml(item.label || item.playerType) + " " + (playerIndex + 1) + source + verified + arabic + "</a>";
     }).join("") +
     (players.length > 1
       ? '<button class="chip" id="nextPlayerBtn" type="button">جرّب المشغل التالي</button>'
       : "") +
     "</div>" +
-    '<p class="player-note">المشغل الحالي: ' + escapeHtml(selected.label || selected.playerType) + ". إن لم يعمل، جرّب المشغل التالي من الأزرار أعلاه.</p></div>";
+    '<p class="player-note">المشغل الحالي: ' + escapeHtml(selected.label || selected.playerType) + (selected.sourceProviderName ? " من " + escapeHtml(selected.sourceProviderName) : "") + ". إن لم يعمل، جرّب المشغل التالي من الأزرار أعلاه.</p></div>";
   const dailymotionBootstrap = 'function startPlayer(){var tag=document.createElement("script");tag.src="https://geo.dailymotion.com/libs/player/' + escapeHtml(selected.playerId) + '.js";tag.onload=function(){if(!window.dailymotion||!window.dailymotion.createPlayer){tryNextPlayer("تعذر تحميل مشغل Dailymotion.");return;}var playerWatchdog=setTimeout(function(){tryNextPlayer("تعذر تشغيل الفيديو داخل AniDoa.");},20000);window.dailymotion.createPlayer("dm-player",{video:' + safeJsonForHtml(selected.dailymotionVideoId || "") + '}).then(function(player){clearTimeout(playerWatchdog);currentPlayer=player;showStatus("المشغل جاهز. جارٍ فحص مسارات الترجمة...","success");player.getState().then(function(state){syncArabicFromTracks(state&&state.videoSubtitlesList||[]);updateSubtitleSourceUI();}).catch(function(){updateSubtitleSourceUI();});setInterval(function(){if(!currentPlayer||stateBusy)return;stateBusy=true;currentPlayer.getState().then(function(state){if(state&&typeof state.videoTime==="number")renderCue(state.videoTime);if(state&&state.videoSubtitlesList){syncArabicFromTracks(state.videoSubtitlesList);}tickCount++;if(tickCount%10===0&&subtitleSource){applySubtitleSource(subtitleSource);}}).catch(function(){}).finally(function(){stateBusy=false;});},300);setTimeout(function(){if(subtitleSource)applySubtitleSource(subtitleSource);},1000);setTimeout(function(){if(subtitleSource)applySubtitleSource(subtitleSource);},3000);}).catch(function(){clearTimeout(playerWatchdog);tryNextPlayer("تعذر تشغيل الفيديو داخل AniDoa.");});};tag.onerror=function(){tryNextPlayer("تعذر تحميل مكتبة المشغل.");};document.head.appendChild(tag);}';
   const videaBootstrap = 'function startPlayer(){var key=' + safeJsonForHtml(playerConfig.apiKey || "") + ';if(!key){showStatus("مشغل Videa ظاهر، لكن مزامنة الترجمة تحتاج مفتاح PlayerAPI مجاني من Videa مع السماح بدومين موقعك.","info");document.getElementById("manualBtn").disabled=true;return;}var videaWatchdog=setTimeout(function(){tryNextPlayer("تعذر تشغيل الفيديو داخل AniDoa.");},20000);window.videaPlayerAPILoaded=function(){try{currentPlayer=new VIDEA.VideaPlayer({iframeID:"videa_player_iframe",events:{onReady:function(){clearTimeout(videaWatchdog);showStatus("مشغل Videa جاهز والترجمة متزامنة.","success");updateSubtitleSourceUI();setInterval(function(){if(!currentPlayer||stateBusy)return;stateBusy=true;try{var time=currentPlayer.getCurrentTime();if(typeof time==="number")renderCue(time);}catch(e){}finally{stateBusy=false;}},300);},onKeyError:function(){tryNextPlayer("مفتاح Videa غير صحيح أو الدومين غير مسموح به.");document.getElementById("manualBtn").disabled=true;}}});}catch(e){tryNextPlayer("تعذر تهيئة Videa PlayerAPI.");}};var api=document.createElement("script");api.src="https://videa.hu/static/api/player_api_v1.0.3.js?key="+encodeURIComponent(key)+"&callback=videaPlayerAPILoaded";api.onerror=function(){tryNextPlayer("تعذر تحميل Videa PlayerAPI.");};document.head.appendChild(api);}';
   const playerBootstrap = selected.playerType === "videa" ? videaBootstrap : dailymotionBootstrap;
   const body =
     '<a class="btn small ghost" href="/series?playlist=' + encodeURIComponent(series.playlistId) + '" style="margin-top:16px;display:inline-block">← العودة إلى صفحة المسلسل</a>' +
     seriesHeroHtml(series, episode, eps, current) +
+    primaryNotice +
     '<div class="player-wrap">' + playerMarkup +
     '<div class="subtitle-overlay" id="subtitleOverlay" aria-live="off"><span id="subtitleText" style="display:none"></span></div></div>' +
     playerChoices +

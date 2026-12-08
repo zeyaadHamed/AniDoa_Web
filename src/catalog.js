@@ -1117,7 +1117,177 @@ export function normalizeSeriesName(title) {
     .toLowerCase()
     .replace(/[^a-z0-9\u0600-\u06ff]+/g, " ")
     .replace(/\s+/g, " ")
+    .trim()
+    // غلاف عربي حول العنوان الإنجليزي في صفحات Anime4Up
+    // ("جميع حلقات انمي One Piece مترجمة اونلاين") — ليس جزءاً من
+    // الاسم، وإبقاؤه يمنع دمج العمل نفسه عبر المصادر.
+    .replace(/^(?:جميع حلقات(?: انمي)?|انمي)\s+/i, "")
+    .replace(/\s+(?:مترجمة(?: اون\s?لاين)?|اون\s?لاين)\s*$/i, "")
     .trim();
+}
+
+/**
+ * إزالة تكرار عناصر كتالوج (مسلسلات أو حلقات) عبر المصادر: نفس الاسم
+ * المطبَّع ونفس النوع — ونفس رقم الحلقة للحلقات — يُعرض مرة واحدة.
+ * يُفضَّل الإدخال الذي يحمل بوستراً، ثم الأعلى حلقات، ثم الأقصر عنواناً
+ * (العنوان بلا غلاف عربي أو زوائد — "One Piece" لا "جميع حلقات انمي
+ * One Piece مترجمة اونلاين").
+ */
+function catalogItemRank(item) {
+  return [
+    item && item.thumbnail ? 1 : 0,
+    typeof item.episodeCount === "number" ? item.episodeCount : -1,
+    -String((item && item.title) || "").length,
+  ];
+}
+
+function catalogItemBetter(candidate, current) {
+  const a = catalogItemRank(candidate);
+  const b = catalogItemRank(current);
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return a[i] > b[i];
+  }
+  return false;
+}
+
+export function dedupeCatalogItems(items) {
+  const seen = new Map();
+  const out = [];
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!item || typeof item !== "object") continue;
+    // الحلقة تُقارن باسم مسلسلها لا بعنوانها الكامل: "One Piece
+    // الحلقة 1158" و"One Piece Episode 1158" العمل نفسه.
+    const name =
+      item.kind === "episode"
+        ? normalizeSeriesName(latestEpisodeSeriesTitle(item))
+        : normalizeSeriesName(item.title);
+    if (!name) {
+      // بلا اسم قابل للمقارنة ("الحلقة 10" وحدها): لا تُدمج — تُحفظ.
+      out.push(item);
+      continue;
+    }
+    let key = name + "|" + (item.kind || "");
+    if (item.kind === "episode") {
+      // حلقة بلا رقم لا تُدمج عبر المصادر: رقمها هو دليل تطابقها،
+      // وبدونه قد تكون أي حلقة من المسلسل نفسه.
+      const episodeNumber =
+        typeof item.episodeNumber === "number"
+          ? item.episodeNumber
+          : parseEpisodeNumber(item.title, item.url);
+      key += "|" + (typeof episodeNumber === "number" ? episodeNumber : String(item.url || ""));
+    }
+    const prev = seen.get(key);
+    if (!prev) {
+      seen.set(key, item);
+      out.push(item);
+      continue;
+    }
+    if (catalogItemBetter(item, prev)) {
+      seen.set(key, item);
+      out[out.indexOf(prev)] = item;
+    }
+  }
+  return out;
+}
+
+/**
+ * اسم المسلسل من بطاقة حلقة في "أحدث الحلقات": بطاقات Anime4Up تحمله
+ * صراحة (seriesTitle)، أما غيرها فيُشتق بحذف جزء "الحلقة N" من العنوان.
+ * عنوان بلا اسم مسلسل ("الحلقة 10" وحدها) يُرجع "" — لا يجوز دمجها مع
+ * حلقة أخرى تحمل الرقم نفسه لمجرد تشابه الرقم.
+ */
+export function latestEpisodeSeriesTitle(episode) {
+  if (episode && typeof episode.seriesTitle === "string" && episode.seriesTitle.trim()) {
+    return episode.seriesTitle.trim();
+  }
+  let series = String((episode && episode.title) || "")
+    .replace(/\s*(?:episode|ep|الحلقة|حلقة)\s*[-#:–—]?\s*\d{1,4}.*$/i, "")
+    .trim();
+  series = series
+    .replace(/^(?:episode|ep|الحلقة|حلقة)\s*[-#:–—]?\s*\d{1,4}\s*[-–—:]?\s*/i, "")
+    .trim();
+  return series;
+}
+
+/**
+ * إزالة تكرار "أحدث الحلقات" عبر المصادر: نفس المسلسل ونفس رقم الحلقة
+ * بطاقة واحدة، ويُفضَّل الإدخال الذي يحمل بوستراً. البنية لكل مصدر
+ * تُحفَظ كما هي (لتبقى الصفحة الرئيسية مقسّمة أنمي/دونغهوا) — تُحذف
+ * النسخ المكررة فقط.
+ */
+export function dedupeLatestAcrossProviders(results) {
+  const list = Array.isArray(results) ? results : [];
+  const seen = new Map();
+  const kept = new Set();
+  for (const result of list) {
+    if (!result || !Array.isArray(result.episodes)) continue;
+    for (const episode of result.episodes) {
+      if (!episode || typeof episode !== "object") continue;
+      const episodeNumber =
+        typeof episode.episodeNumber === "number"
+          ? episode.episodeNumber
+          : parseEpisodeNumber(episode.title, episode.url);
+      const series = latestEpisodeSeriesTitle(episode);
+      const key =
+        series && typeof episodeNumber === "number"
+          ? normalizeSeriesName(series) + "|" + episodeNumber
+          : "";
+      if (!key) {
+        kept.add(episode);
+        continue;
+      }
+      const prev = seen.get(key);
+      if (!prev) {
+        seen.set(key, episode);
+        kept.add(episode);
+        continue;
+      }
+      if (!prev.thumbnail && episode.thumbnail) {
+        seen.set(key, episode);
+        kept.delete(prev);
+        kept.add(episode);
+      }
+    }
+  }
+  return list.map((result) =>
+    result && Array.isArray(result.episodes)
+      ? { ...result, episodes: result.episodes.filter((episode) => kept.has(episode)) }
+      : result
+  );
+}
+
+/**
+ * إزالة تكرار فهرس المكتبة (series:index) عبر المصادر: العمل نفسه تحت
+ * معرّفين من مصدرين مختلفين إدخال واحد، ويُفضَّل الأعلى حلقات ثم صاحب
+ * البوستر. قراءة فقط — لا تحذف مفاتيح KV، فالاستيراد ينظّفها أصلاً.
+ */
+export function dedupeSeriesIndexEntries(entries) {
+  const seen = new Map();
+  const out = [];
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    if (!entry || typeof entry !== "object") continue;
+    const key = normalizeSeriesName(entry.title);
+    if (!key) {
+      out.push(entry);
+      continue;
+    }
+    const prev = seen.get(key);
+    if (!prev) {
+      seen.set(key, entry);
+      out.push(entry);
+      continue;
+    }
+    const prevCount = typeof prev.episodeCount === "number" ? prev.episodeCount : 0;
+    const nextCount = typeof entry.episodeCount === "number" ? entry.episodeCount : 0;
+    const better =
+      nextCount > prevCount ||
+      (nextCount === prevCount && entry.thumbnail && !prev.thumbnail);
+    if (better) {
+      seen.set(key, entry);
+      out[out.indexOf(prev)] = entry;
+    }
+  }
+  return out;
 }
 
 /**
@@ -1267,19 +1437,36 @@ export async function fetchProviderBrowse(providerId, fetchImpl = fetch) {
   });
   // إزالة التكرار بالاسم المطبَّع: المسلسل نفسه قد يظهر بسلَغين مختلفين
   // (صفحة بديلة، أو لاحقة "-indonesia-english-sub") فيتكرر عنوانه.
-  // يُبقي الإدخال الذي يحمل بوستراً، ثم الأطول عنواناً.
+  // يُبقي الإدخال الذي يحمل بوستراً، ثم الأطول عنواناً. وإدخالات الموسم
+  // المنفصلة ("Black Clover 2nd Season" بجانب "Black Clover") تُدمج
+  // بالاسم الأساسي، ويُبقي عنوان القاعدة لا عنوان الموسم.
   const byName = new Map();
   for (const item of series) {
-    const key = normalizeSeriesName(item.title);
+    // الاسم الأساسي من العنوان نفسه لا من السلَغ: سلَغ المصدر قد يختلف
+    // إملائياً عن العنوان ("mortals" مقابل "mortal's") فيفكّ دمجاً
+    // صحيحاً، بينما لاحقة الموسم في العنوان نفسه دليل دمج آمن.
+    const base = baseSeriesTitle(item.title, "");
+    const key = normalizeSeriesName(base || item.title);
     if (!key) continue;
     const existing = byName.get(key);
     if (!existing) {
       byName.set(key, item);
       continue;
     }
-    if (!existing.thumbnail && item.thumbnail) byName.set(key, item);
-    else if (!existing.thumbnail && !item.thumbnail && item.title.length > existing.title.length) {
-      existing.title = item.title;
+    const itemIsBase = normalizeSeriesName(item.title) === key;
+    const existingIsBase = normalizeSeriesName(existing.title) === key;
+    if (itemIsBase && !existingIsBase) {
+      // عنوان القاعدة وصل بعد عنوان موسم: يُبقي القاعدة ويورث البوستر.
+      byName.set(key, { ...item, thumbnail: item.thumbnail || existing.thumbnail });
+    } else if (!existingIsBase && !itemIsBase) {
+      // موسمان مختلفان بلا عنوان قاعدة: يُفضَّل صاحب البوستر.
+      if (!existing.thumbnail && item.thumbnail) byName.set(key, item);
+      else if (!existing.thumbnail && !item.thumbnail && item.title.length > existing.title.length) {
+        existing.title = item.title;
+      }
+    } else if (!existing.thumbnail && item.thumbnail) {
+      // عنوان القاعدة موجود أصلاً: يُكمل البوستر فقط دون تغيير العنوان.
+      existing.thumbnail = item.thumbnail;
     }
   }
   let deduped = [...byName.values()];
@@ -1539,6 +1726,9 @@ export function extractMirrorSelectPlayers(html, finalUrl, maxPlayers = 8) {
 const ANIME4UP_SERVER_PREFERENCE = ["videa", "anime4up1", "anime4up2", "megamax", "megamax 2"];
 const ANIME4UP_RESOLVE_ATTEMPTS = 6;
 const ANIME4UP_RESOLVE_MAX_PLAYERS = 3;
+// مهلة حلّ A4SL أطول من مهلة الجلب العامة: الـ POST قد يتبع إعادة
+// توجيه قبل أن يرد، والمهلة القصيرة كانت تُسقطه صامتاً.
+const ANIME4UP_RESOLVE_TIMEOUT_MS = 15000;
 
 export function parseAnime4UpServers(html) {
   const text = String(html || "");
@@ -1563,9 +1753,21 @@ function anime4UpServerRank(name) {
   return rank === -1 ? ANIME4UP_SERVER_PREFERENCE.length : rank;
 }
 
-export async function resolveAnime4UpServerPlayers(html, finalUrl, fetchImpl = fetch) {
+/**
+ * حلّ خوادم Anime4Up مع تشخيص كامل لكل محاولة (نسخة مفصّلة):
+ * تُرجع { players, attempts, unsupported } حيث attempts سجل لكل خادم
+ * { name, status, error } — حالة HTTP أو 0 عند فشل الشبكة، وسبب واضح
+ * ("HTTP 403"، "timeout"، "no play URL"، "unsupported host …") — حتى
+ * لا يبتلع الفشل صامتاً كما كان. unsupported تسجّل الخوادم التي حلّت
+ * إلى مضيف لا مشغّل له في AniDoa (megamax.me، voe.sx، mega.nz…) مع
+ * اسم المضيف، ليظهر في رسالة الفشل بصراحة بدل "لا يوجد مشغل".
+ * الـ POST يتبع إعادة التوجيه (كانت redirect:"error" تُسقط أي POST
+ * يُعاد توجيهه)، بمهلة 15 ثانية، ويحمل كوكيز صفحة الحلقة (options.cookies)
+ * كما يفعل متصفح الموقع نفسه.
+ */
+export async function resolveAnime4UpServerPlayersDetailed(html, finalUrl, fetchImpl = fetch, options = {}) {
   const { episodeId, servers } = parseAnime4UpServers(html);
-  if (!episodeId || servers.length === 0) return [];
+  if (!episodeId || servers.length === 0) return { players: [], attempts: [], unsupported: [] };
   const playerIdMatch = String(html || "").match(/geo\.dailymotion\.com\/player\/([A-Za-z0-9_-]+)\.html/);
   const playerIdFallback = playerIdMatch ? playerIdMatch[1] : "xhojl";
   const ordered = servers
@@ -1578,52 +1780,81 @@ export async function resolveAnime4UpServerPlayers(html, finalUrl, fetchImpl = f
     resolveUrl.hash = "";
     resolveUrl.searchParams.set("a4sl_media", "1");
   } catch {
-    return [];
+    return { players: [], attempts: [], unsupported: [] };
   }
+  const cookies = typeof options.cookies === "string" ? options.cookies.trim() : "";
   const attempts = await Promise.all(
     ordered.map(async (server) => {
+      const record = { name: server.name, status: 0, error: "" };
       try {
         const body = new URLSearchParams({ ep: episodeId, kind: "watch", id: server.hash });
+        const headers = {
+          ...CATALOG_HEADERS,
+          Accept: "application/json",
+          "Content-Type": "application/x-www-form-urlencoded",
+          Referer: finalUrl,
+        };
+        if (cookies) headers.Cookie = cookies;
         const response = await fetchImpl(resolveUrl.toString(), {
           method: "POST",
-          redirect: "error",
-          signal: AbortSignal.timeout(TIMEOUT_MS),
-          headers: {
-            ...CATALOG_HEADERS,
-            Accept: "application/json",
-            "Content-Type": "application/x-www-form-urlencoded",
-            Referer: finalUrl,
-          },
+          redirect: "follow",
+          signal: AbortSignal.timeout(ANIME4UP_RESOLVE_TIMEOUT_MS),
+          headers,
           body: body.toString(),
         });
-        if (!response.ok) return null;
+        record.status = typeof response.status === "number" ? response.status : 0;
+        if (!response.ok) {
+          record.error = "HTTP " + record.status;
+          return { ...record, player: null, unsupportedHost: "" };
+        }
         let data;
         try {
           data = await response.json();
         } catch {
-          return null;
+          record.error = "invalid response";
+          return { ...record, player: null, unsupportedHost: "" };
         }
         const play = data && typeof data.play === "string" ? data.play.trim() : "";
-        if (!play) return null;
+        if (!play) {
+          record.error = "no play URL";
+          return { ...record, player: null, unsupportedHost: "" };
+        }
         const player = playerFromEmbedUrl(play, finalUrl, playerIdFallback);
-        if (!player) return null;
-        return { ...player, serverName: server.name };
-      } catch {
-        return null;
+        if (!player) {
+          let host = "";
+          try { host = new URL(play).hostname; } catch { host = ""; }
+          record.error = host ? "unsupported host " + host : "unsupported embed";
+          return { ...record, player: null, unsupportedHost: host };
+        }
+        return { ...record, player: { ...player, serverName: server.name }, unsupportedHost: "" };
+      } catch (error) {
+        record.error = error && error.name === "TimeoutError" ? "timeout" : (error && error.name ? error.name : "unreachable");
+        return { ...record, player: null, unsupportedHost: "" };
       }
     })
   );
   const players = [];
   const seen = new Set();
-  for (const player of attempts) {
-    if (!player) continue;
-    const videoKey = player.playerType + ":" + (player.dailymotionVideoId || player.videaVideoId || "");
+  const unsupported = [];
+  const attemptRecords = [];
+  for (const attempt of attempts) {
+    attemptRecords.push({ name: attempt.name, status: attempt.status, error: attempt.error });
+    if (attempt.unsupportedHost) {
+      unsupported.push({ serverName: attempt.name, host: attempt.unsupportedHost });
+    }
+    if (!attempt.player) continue;
+    const videoKey = attempt.player.playerType + ":" + (attempt.player.dailymotionVideoId || attempt.player.videaVideoId || "");
     if (seen.has(videoKey)) continue;
     seen.add(videoKey);
-    players.push(player);
+    players.push(attempt.player);
     if (players.length >= ANIME4UP_RESOLVE_MAX_PLAYERS) break;
   }
-  return players;
+  return { players, attempts: attemptRecords, unsupported };
+}
+
+export async function resolveAnime4UpServerPlayers(html, finalUrl, fetchImpl = fetch, options = {}) {
+  const detailed = await resolveAnime4UpServerPlayersDetailed(html, finalUrl, fetchImpl, options);
+  return detailed.players;
 }
 
 export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = fetch) {
@@ -1642,9 +1873,12 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
     ...provider.mirrors.filter((mirror) => new URL(mirror).hostname !== requested.hostname),
   ];
   const failures = [];
-  // A4SL تُحلّ مرة واحدة لأول صفحة حلقة تُجلب بنجاح: الصفحة نفسها
-  // على كل المرايا، فإعادة الحلّ على كل مرآة مضيعة طلبات.
-  let anime4UpResolved = false;
+  // A4SL يُحلّ على كل صفحة حلقة تُجلب بنجاح حتى ينجح (بحد 3 صفحات):
+  // الحلّ مرة واحدة فقط على أول مرآة كان يُسقط الحلقة إن فشل POST
+  // من تلك المرآة مع أن مرآة أخرى قد تحلّها — وكل فشل يُسجَّل الآن.
+  let a4slMirrorAttempts = 0;
+  let a4slFoundPlayers = false;
+  const a4slDiagnostics = [];
   for (const origin of orderedMirrors) {
     const candidate = new URL(requested.pathname + requested.search + requested.hash, origin);
     try {
@@ -1658,6 +1892,27 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
       if (!isAllowedProviderHost(provider, finalHost)) {
         failures.push(origin + " redirected outside configured mirrors");
         continue;
+      }
+
+      // كوكيز صفحة الحلقة تُحمل إلى POST الخاص بـ A4SL كما يفعل
+      // متصفح الموقع نفسه (قد تطلبها حماية الموقع من الروبوتات).
+      let cookieHeader = "";
+      try {
+        const headers = response.headers;
+        if (headers) {
+          if (typeof headers.getSetCookie === "function") {
+            cookieHeader = headers
+              .getSetCookie()
+              .map((cookie) => String(cookie).split(";")[0].trim())
+              .filter(Boolean)
+              .join("; ");
+          } else if (typeof headers.get === "function") {
+            const raw = headers.get("set-cookie");
+            if (raw) cookieHeader = String(raw).split(";")[0].trim();
+          }
+        }
+      } catch {
+        cookieHeader = "";
       }
 
       const html = await response.text();
@@ -1711,15 +1966,24 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
       }
       // Anime4Up: صفحات الحلقات بلا <iframe> ولا قائمة مرايا — الخوادم
       // تُحلّ عبر نقطة A4SL الخاصة بالموقع (POST ?a4sl_media=1)،
-      // ويُفضَّل videa لأنه مدعوم أصلاً في AniDoa.
-      if (players.length < 8 && providerId === "anime4up" && !anime4UpResolved) {
-        anime4UpResolved = true;
-        for (const serverPlayer of await resolveAnime4UpServerPlayers(html, finalUrl, fetchImpl)) {
+      // ويُفضَّل videa لأنه مدعوم أصلاً في AniDoa. يُعاد الحلّ على
+      // صفحة مرآة أخرى إن فشل على الأولى، حتى 3 صفحات.
+      if (players.length < 8 && providerId === "anime4up" && !a4slFoundPlayers && a4slMirrorAttempts < 3) {
+        a4slMirrorAttempts++;
+        const detailed = await resolveAnime4UpServerPlayersDetailed(html, finalUrl, fetchImpl, { cookies: cookieHeader });
+        for (const attempt of detailed.attempts) {
+          if (attempt.error) a4slDiagnostics.push(origin + " A4SL " + attempt.name + ": " + attempt.error);
+        }
+        for (const unsupported of detailed.unsupported) {
+          a4slDiagnostics.push(origin + " A4SL " + unsupported.serverName + ": خادم غير قابل للتضمين داخل AniDoa (" + unsupported.host + ")");
+        }
+        for (const serverPlayer of detailed.players) {
           const videoKey = serverPlayer.playerType + ":" + (serverPlayer.dailymotionVideoId || serverPlayer.videaVideoId || "");
           if (seen.has(videoKey)) continue;
           seen.add(videoKey);
           players.push(serverPlayer);
         }
+        if (detailed.players.length) a4slFoundPlayers = true;
       }
       if (players.length) {
         const validated = await validatePlayers(players, fetchImpl);
@@ -1732,10 +1996,10 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
             ...validated[0],
           };
         }
-        failures.push(origin + " all extracted players failed validation");
+        failures.push(origin + " all extracted players failed validation" + (a4slDiagnostics.length ? " [" + a4slDiagnostics.join("; ") + "]" : ""));
         continue;
       }
-      failures.push(origin + " no supported public embed found");
+      failures.push(origin + " no supported public embed found" + (a4slDiagnostics.length ? " [" + a4slDiagnostics.join("; ") + "]" : ""));
     } catch (error) {
       failures.push(origin + " " + (error && error.name === "TimeoutError" ? "timeout" : "unreachable"));
     }
@@ -1744,4 +2008,147 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
     "تعذر الوصول إلى صفحة الحلقة أو لم يظهر مشغل مدعوم عبر مرايا المصدر المعلنة. " +
     (failures.length ? failures.join("; ") : "")
   );
+}
+
+/**
+ * دمج قوائم مشغّلات (أساسية + بدائل) دون تكرار الفيديو نفسه: نفس
+ * النوع ونفس معرّف الفيديو يُعرض مرة واحدة، والأولوية للقائمة الأولى.
+ */
+export function mergePlayerLists(primaryPlayers, alternativePlayers) {
+  const seen = new Set();
+  const merged = [];
+  for (const player of [...(primaryPlayers || []), ...(alternativePlayers || [])]) {
+    if (!player || typeof player !== "object") continue;
+    const videoKey = player.playerType + ":" + (player.dailymotionVideoId || player.videaVideoId || "");
+    if (!videoKey || videoKey.endsWith(":")) continue;
+    if (seen.has(videoKey)) continue;
+    seen.add(videoKey);
+    merged.push(player);
+  }
+  return merged;
+}
+
+/**
+ * استعلام بحث عن مسلسل من عنوانه المخزّن: يُجرَّد الغلاف العربي
+ * ("جميع حلقات انمي X مترجمة اونلاين" ← "X") حتى يجده البحث في
+ * مصدر آخر لا يستخدم الغلاف نفسه.
+ */
+export function seriesSearchQuery(title) {
+  let text = cleanCatalogTitle(title || "");
+  text = text
+    .replace(/^(?:جميع حلقات(?: انمي)?|انمي)\s+/i, "")
+    .replace(/\s+(?:مترجمة(?: اون\s?لاين)?|اون\s?لاين)\s*$/i, "")
+    .trim();
+  return text;
+}
+
+// مهلة إجمالية لجمع بدائل الحلقة من المصادر الأخرى: صفحة المشاهدة لا
+// يجوز أن تنتظر المصادر البطيئة إلى الأبد — ما يُجمع خلالها يُعرض،
+// وما تأخر يُسجَّل كـ timeout في حالة المصدر.
+const EPISODE_ALTERNATIVES_DEADLINE_MS = 12000;
+
+/**
+ * بدائل حلقة من كل المصادر الأخرى: يُبحث عن المسلسل نفسه بالعنوان في
+ * كل مصدر غير الأساسي، وتُجلب حلقته بالرقم نفسه، وتُجمع مشغّلاتها.
+ * تُرجع { players, sources } حيث sources حالة كل مصدر
+ * (ok / no-series / no-episode / no-players / error / timeout) مع
+ * تفصيل عند الفشل — حتى يُقال للمشاهد أي مصدر جُرّب ولماذا لم يعمل.
+ * كل مشغّل بديل يحمل sourceProviderId/sourceProviderName ليُوسم في
+ * صفحة المشاهدة. لا يُخترع مشغّل: مصدر بلا حلقة مطابقة يُسجَّل فقط.
+ */
+export async function fetchEpisodeAlternatives({
+  seriesTitle,
+  episodeNumber,
+  excludeProviderId,
+  fetchImpl = fetch,
+  deadlineMs = EPISODE_ALTERNATIVES_DEADLINE_MS,
+} = {}) {
+  const target = typeof episodeNumber === "number" ? episodeNumber : null;
+  const query = seriesSearchQuery(seriesTitle);
+  const sources = [];
+  if (target === null || query.length < 2) {
+    return {
+      players: [],
+      sources,
+      reason: target === null ? "no-episode-number" : "no-search-query",
+    };
+  }
+  const budget = Number.isFinite(deadlineMs) ? deadlineMs : EPISODE_ALTERNATIVES_DEADLINE_MS;
+  const deadline = Date.now() + budget;
+  const attempts = PROVIDERS.filter((provider) => provider.id !== excludeProviderId).map(
+    async (provider) => {
+      const status = { providerId: provider.id, providerName: provider.name, status: "pending", players: 0, detail: "" };
+      const attempt = (async () => {
+        let search;
+        try {
+          search = await searchProviderCatalog(provider.id, query, fetchImpl);
+        } catch (error) {
+          return { ...status, status: "error", detail: error && error.message ? error.message : "search failed" };
+        }
+        if (Date.now() > deadline) return { ...status, status: "timeout" };
+        const wanted = normalizeSeriesName(query);
+        const seriesHits = (search.results || []).filter((item) => item && item.kind === "series");
+        const hit =
+          seriesHits.find((item) => normalizeSeriesName(item.title) === wanted) ||
+          seriesHits.find((item) => {
+            const name = normalizeSeriesName(item.title);
+            return name.startsWith(wanted) || wanted.startsWith(name);
+          });
+        if (!hit) return { ...status, status: "no-series" };
+        let found;
+        try {
+          found = await fetchProviderSeries(provider.id, hit.url, fetchImpl, false);
+        } catch (error) {
+          return { ...status, status: "error", detail: error && error.message ? error.message : "series fetch failed" };
+        }
+        if (Date.now() > deadline) return { ...status, status: "timeout" };
+        const episode = (found.episodes || []).find((item) => item.episodeNumber === target);
+        if (!episode) return { ...status, status: "no-episode" };
+        let episodeResult;
+        try {
+          episodeResult = await fetchProviderEpisode(provider.id, episode.url, fetchImpl);
+        } catch (error) {
+          return { ...status, status: "no-players", detail: error && error.message ? error.message : "episode fetch failed" };
+        }
+        const players = (episodeResult.players || []).map((player) => ({
+          ...player,
+          sourceProviderId: provider.id,
+          sourceProviderName: provider.name,
+          alternative: true,
+        }));
+        return {
+          ...status,
+          status: players.length ? "ok" : "no-players",
+          players: players.length,
+          sourceSeriesUrl: hit.url,
+          playerList: players,
+        };
+      })();
+      return Promise.race([
+        attempt,
+        new Promise((resolve) =>
+          setTimeout(() => resolve({ ...status, status: "timeout" }), Math.max(0, deadline - Date.now()))
+        ),
+      ]);
+    }
+  );
+  const settled = await Promise.all(attempts);
+  const players = [];
+  const seenVideos = new Set();
+  for (const result of settled) {
+    sources.push({
+      providerId: result.providerId,
+      providerName: result.providerName,
+      status: result.status,
+      players: result.players || 0,
+      detail: result.detail || "",
+    });
+    for (const player of result.playerList || []) {
+      const videoKey = player.playerType + ":" + (player.dailymotionVideoId || player.videaVideoId || "");
+      if (seenVideos.has(videoKey)) continue;
+      seenVideos.add(videoKey);
+      players.push(player);
+    }
+  }
+  return { players, sources };
 }

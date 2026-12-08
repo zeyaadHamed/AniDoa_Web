@@ -1904,3 +1904,124 @@ test("GET /api/catalog/browse serves the last good list when a refresh returns n
     globalThis.fetch = originalFetch;
   }
 });
+
+test("Batch 1: watch falls through to another provider when the primary episode is private (2026-12-08)", async () => {
+  const VIDEO_ID = "DM_" + "e".repeat(24);
+  const series = {
+    playlistId: PLAYLIST_ID,
+    title: "Shrouding the Heavens",
+    providerId: "animxin",
+    sourceType: "provider",
+    sourceUrl: "https://animxin.asia/shrouding-the-heavens/",
+    episodes: [
+      { videoId: VIDEO_ID, title: "Shrouding the Heavens Episode 192", sourceUrl: "https://animxin.asia/shrouding-the-heavens-episode-192/", position: 0, episodeNumber: 192, providerId: "animxin", sourceType: "provider" },
+    ],
+  };
+  const env = { ANIDOA_KV: makeKv({ ["playlist:" + PLAYLIST_ID]: JSON.stringify(series) }) };
+  const VIDEA_HASH = "b".repeat(64);
+  const A4SL_HTML =
+    '<script>const episodeId = 118182;</script>' +
+    '<li data-watch="' + VIDEA_HASH + '"><bdi class="watch-server-name">videa</bdi></li>';
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (init && init.method === "POST") {
+      return new Response(JSON.stringify({ play: "https://videa.hu/player?v=AbCdEf1234567890" }), { status: 200 });
+    }
+    if (url.includes("api.dailymotion.com/video/private111?fields=private,status")) {
+      return new Response(JSON.stringify({ private: true, status: "published" }), { status: 200 });
+    }
+    if (url.includes("dailymotion.com/services/oembed")) return new Response("{}", { status: 200 });
+    if (url.includes("/subtitles")) return new Response(JSON.stringify({ list: [] }), { status: 200 });
+    if (url.includes("animee4up.com/?s=")) {
+      return new Response('<a href="https://animee4up.com/anime/shrouding-the-heavens/">Shrouding the Heavens</a>', { status: 200 });
+    }
+    if (url.includes("animee4up.com/anime/shrouding-the-heavens/")) {
+      return new Response('<a href="https://animee4up.com/episode/shrouding-192/">Shrouding the Heavens الحلقة 192</a>', { status: 200 });
+    }
+    if (url.includes("animee4up.com/episode/")) return new Response(A4SL_HTML, { status: 200 });
+    if (url.includes("animxin.asia") || url.includes("animexin.dev") || url.includes("animexin.vip")) {
+      return new Response('<iframe src="https://geo.dailymotion.com/player/xhojl.html?video=private111"></iframe>', { status: 200 });
+    }
+    return new Response("<html></html>", { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/watch?playlist=" + PLAYLIST_ID + "&episode=" + VIDEO_ID),
+      env
+    );
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(html, /المصدر الأساسي.*غير متاح — جرّب البديل/);
+    assert.ok(html.includes("AbCdEf1234567890"), "expected the Anime4Up Videa alternative to play");
+    assert.ok(html.includes("Anime4Up"), "alternative source must be named on the page");
+    assert.ok(!html.includes("private111"), "the dead private player must not be shown");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Batch 1: /api/catalog/latest merges the same episode across providers into one card (2026-12-08)", async () => {
+  const anime4upLatest = {
+    providerId: "anime4up",
+    providerName: "Anime4Up",
+    episodes: [{ title: "One Piece الحلقة 1158", url: "https://animee4up.com/episode/one-piece-1158/", thumbnail: "" }],
+  };
+  const witanimeLatest = {
+    providerId: "witanime",
+    providerName: "WIT",
+    episodes: [{ title: "One Piece الحلقة 1158", url: "https://witanime.site/one-piece-1158/", thumbnail: "https://witanime.site/p.jpg" }],
+  };
+  const env = {
+    ANIDOA_KV: makeKv({
+      "catalog:latest:anime4up": JSON.stringify(anime4upLatest),
+      "catalog:latest:witanime": JSON.stringify(witanimeLatest),
+      "catalog:latest:animxin": JSON.stringify({ providerId: "animxin", providerName: "AnimXin", episodes: [] }),
+    }),
+  };
+  const response = await worker.fetch(new Request("https://anidoa.test/api/catalog/latest"), env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  const total = body.providers.reduce((sum, p) => sum + (p.episodes || []).length, 0);
+  assert.equal(total, 1);
+});
+
+test("Batch 1: /api/catalog/search provider=all merges the Arabic-wrapped title with the plain one (2026-12-08)", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("animee4up.com/?s=")) {
+      return new Response('<a href="https://animee4up.com/anime/one-piece-gfjgfh/">جميع حلقات انمي One Piece مترجمة اونلاين</a>', { status: 200 });
+    }
+    if (url.includes("animxin.asia/?s=") || url.includes("animexin.dev/?s=")) {
+      return new Response('<a href="https://animxin.asia/one-piece/">One Piece</a>', { status: 200 });
+    }
+    return new Response("<html></html>", { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/api/catalog/search?provider=all&q=one%20piece"),
+      { ANIDOA_KV: makeKv() }
+    );
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.results.length, 1);
+    assert.equal(body.results[0].title, "One Piece");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Batch 1: /api/series merges the same title from two providers into one entry (2026-12-08)", async () => {
+  const index = [
+    { playlistId: "SRC_" + "a".repeat(24), title: "One Piece", providerId: "animxin", episodeCount: 40, thumbnail: "" },
+    { playlistId: "SRC_" + "b".repeat(24), title: "جميع حلقات انمي One Piece مترجمة اونلاين", providerId: "anime4up", episodeCount: 51, thumbnail: "https://animee4up.com/p.jpg" },
+  ];
+  const env = { ANIDOA_KV: makeKv({ "series:index": JSON.stringify(index) }) };
+  const response = await worker.fetch(new Request("https://anidoa.test/api/series"), env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.series.length, 1);
+  assert.equal(body.series[0].providerId, "anime4up");
+  assert.equal(body.series[0].episodeCount, 51);
+});

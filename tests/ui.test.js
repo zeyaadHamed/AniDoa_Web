@@ -549,3 +549,43 @@ describe("renderLibraryPage", () => {
     assert.equal(html.split("حلقة</span>").length - 1, 1, "only the series with a count must show one");
   });
 });
+
+describe("Batch 1: watch-page fallthrough notice + alternative source labels (2026-12-08)", () => {
+  const series = {
+    playlistId: "SRC_" + "a".repeat(24),
+    title: "Shrouding the Heavens",
+    providerId: "animxin",
+    thumbnail: "https://example.com/poster.jpg",
+  };
+  const episodes = [
+    { videoId: "DM_" + "e".repeat(24), title: "Shrouding the Heavens Episode 192", position: 0 },
+  ];
+
+  it("says plainly when the primary source is unavailable and an alternative is playing", () => {
+    const html = renderExternalWatchPage(series, episodes[0], episodes, {
+      players: [
+        { playerType: "videa", videaVideoId: "AbCdEf1234567890", label: "Videa", sourceProviderId: "anime4up", sourceProviderName: "Anime4Up", alternative: true },
+      ],
+      selectedPlayerIndex: 0,
+      primaryUnavailable: true,
+      primaryProviderName: "AnimXin / AnimeXin",
+    });
+    assert.ok(html.includes("المصدر الأساسي"), "fallthrough notice missing");
+    assert.ok(html.includes("غير متاح — جرّب البديل"), "exact fallthrough wording missing");
+    assert.ok(html.includes("Anime4Up"), "alternative source name missing from the notice");
+    assert.ok(html.includes("AbCdEf1234567890"), "alternative Videa player missing");
+  });
+
+  it("labels each player chip with its source and shows no notice when the primary works", () => {
+    const html = renderExternalWatchPage(series, episodes[0], episodes, {
+      players: [
+        { playerType: "dailymotion", playerId: "xhojl", dailymotionVideoId: "k3bfVnc1ZofnF7Nb81E", label: "Dailymotion", sourceProviderId: "animxin", sourceProviderName: "AnimXin / AnimeXin", verified: true },
+        { playerType: "videa", videaVideoId: "AbCdEf1234567890", label: "Videa", sourceProviderId: "anime4up", sourceProviderName: "Anime4Up", alternative: true },
+      ],
+      selectedPlayerIndex: 0,
+    });
+    assert.ok(!html.includes("المصدر الأساسي"), "no fallthrough notice when the primary works");
+    assert.ok(html.includes("Dailymotion 1 • AnimXin / AnimeXin"), "primary chip must name its source");
+    assert.ok(html.includes("Videa 2 • Anime4Up"), "alternative chip must name its source");
+  });
+});

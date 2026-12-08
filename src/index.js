@@ -39,7 +39,7 @@
 
 import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT, createSubtitleDebug, filterGarbageCues, fetchDmArabicCues, computeCaptionOffset, SUB_CACHE_VERSION, normalizeCueTimings } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
-import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName } from "./catalog.js";
+import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
 import { translateSubtitles, getActiveModel } from "./translator.js";
 import { renderHome, renderExternalWatchPage, renderErrorPage, renderLibraryPage, renderSeriesPage, logoSVG } from "./ui.js";
@@ -860,7 +860,8 @@ async function getSeriesRelations(env, playlistId) {
 
 async function handleHome(env) {
   const seriesList = await listSeriesIndex(env);
-  return htmlResponse(renderHome(seriesList));
+  // العمل نفسه من مصدرين بطاقة واحدة في الرئيسية (يُفضَّل الأعلى حلقات).
+  return htmlResponse(renderHome(dedupeSeriesIndexEntries(seriesList)));
 }
 
 const BROWSE_TTL_MS = 60 * 60 * 1000;
@@ -933,7 +934,15 @@ async function handleLibrary(kind, env) {
       return { providerId: id, providerName: (provider && provider.name) || id, series: [], error: (error && error.message) || "تعذر جلب القائمة." };
     }
   }));
-  return htmlResponse(renderLibraryPage(kind, results));
+  // المسلسل نفسه في مصدرين بطاقة واحدة: يُدمج عبر المصادر قبل العرض
+  // (مع بقاء بنية كل مصدر — شارة المصدر ورسائل الخطأ — كما هي).
+  const allSeries = results.flatMap((result) => Array.isArray(result.series) ? result.series : []);
+  const kept = new Set(dedupeCatalogItems(allSeries));
+  const mergedResults = results.map((result) => ({
+    ...result,
+    series: (Array.isArray(result.series) ? result.series : []).filter((item) => kept.has(item)),
+  }));
+  return htmlResponse(renderLibraryPage(kind, mergedResults));
 }
 
 /**
@@ -1134,32 +1143,97 @@ async function handleWatch(env, url) {
     episode = episodes[0];
   }
   if (series.sourceType === "provider" || episode.sourceType === "provider") {
+    const providerId = series.providerId || episode.providerId;
+    const providerName = (getProvider(providerId) && getProvider(providerId).name) || providerId || "المصدر";
+    const requestedPlayer = Number.parseInt(url.searchParams.get("player") || "0", 10);
+    const renderMergedWatch = (candidate, primary, alternatives) => {
+      const primaryPlayers = primary && primary.ok
+        ? (primary.player.players || []).map((item) => ({
+          ...item,
+          sourceProviderId: providerId,
+          sourceProviderName: primary.player.providerName || providerName,
+        }))
+        : [];
+      const merged = mergePlayerLists(primaryPlayers, (alternatives && alternatives.players) || []);
+      if (!merged.length) return null;
+      const playerIndex = Number.isInteger(requestedPlayer)
+        ? Math.max(0, Math.min(requestedPlayer, merged.length - 1))
+        : 0;
+      const selectedPlayer = merged[playerIndex] || merged[0];
+      return htmlResponse(renderExternalWatchPage(series, candidate, episodes, {
+        ...(primary && primary.player ? primary.player : {}),
+        ...selectedPlayer,
+        players: merged,
+        selectedPlayerIndex: playerIndex,
+        primaryUnavailable: !(primary && primary.ok),
+        primaryProviderName: providerName,
+        alternativeSources: (alternatives && alternatives.sources) || [],
+        apiKey: env && env.VIDEA_API_KEY || "",
+      }));
+    };
+    const alternativesNote = (alternatives) =>
+      (alternatives && Array.isArray(alternatives.sources) && alternatives.sources.length
+        ? " البدائل التي جُرّبت: " + alternatives.sources.map((source) => {
+          const label = source.providerName || source.providerId;
+          if (source.status === "ok") return label + " يعمل (" + source.players + " مشغل)";
+          if (source.status === "no-series") return label + " لا يحمل هذا المسلسل";
+          if (source.status === "no-episode") return label + " لا يحمل هذه الحلقة";
+          if (source.status === "timeout") return label + " انتهت مهلته";
+          if (source.status === "error" || source.status === "no-players") return label + " بلا مشغل قابل للتضمين" + (source.detail ? " (" + source.detail.slice(0, 200) + ")" : "");
+          return label + " " + source.status;
+        }).join("؛ ")
+        : "");
+    const episodeNumberOf = (candidate) =>
+      typeof candidate.episodeNumber === "number"
+        ? candidate.episodeNumber
+        : parseEpisodeNumber(candidate.title, candidate.sourceUrl);
+    // بحلقة محددة: المصدر الأساسي والبدائل تُجلب متوازية — سقوط الأساسي
+    // لا يمنع عرض بديل يعمل، ويُقال ذلك في الصفحة بصراحة.
+    if (videoId) {
+      const [primary, alternatives] = await Promise.all([
+        fetchProviderEpisode(providerId, episode.sourceUrl)
+          .then((player) => ({ ok: true, player }))
+          .catch((error) => ({ ok: false, error })),
+        fetchEpisodeAlternatives({ seriesTitle: series.title, episodeNumber: episodeNumberOf(episode), excludeProviderId: providerId })
+          .catch(() => ({ players: [], sources: [] })),
+      ]);
+      const rendered = renderMergedWatch(episode, primary, alternatives);
+      if (rendered) return rendered;
+      const primaryMessage = primary.error && primary.error.message ? primary.error.message : "المشغل غير مدعوم.";
+      return htmlResponse(renderErrorPage("تعذر تشغيل الحلقة داخل AniDoa", primaryMessage + " لم نتمكن من إيجاد مشغل يسمح بالتضمين داخل الموقع لهذه الحلقة." + alternativesNote(alternatives), 502));
+    }
     // بلا حلقة محددة: جرّب أحدث الحلقات الحقيقية أولاً — روابط الحلقات
     // القديمة المخزّنة قد تكون 404 (سلَغ قديمة ميتة) بينما الأحدث حيّ،
     // فلا يجوز أن تفشل الصفحة بسبب أول إدخال فقط.
-    // بحلقة محددة: جرّب تلك الحلقة فقط.
-    const candidates = videoId ? [episode] : episodes.slice(-3).reverse();
+    const candidates = episodes.slice(-3).reverse();
     const attempted = [];
     let lastError = null;
     for (const candidate of candidates) {
       try {
         const player = await fetchProviderEpisode(series.providerId || candidate.providerId, candidate.sourceUrl);
-        const requestedPlayer = Number.parseInt(url.searchParams.get("player") || "0", 10);
-        const playerIndex = Number.isInteger(requestedPlayer) ? Math.max(0, Math.min(requestedPlayer, player.players.length - 1)) : 0;
-        const selectedPlayer = player.players[playerIndex] || player.players[0];
-        return htmlResponse(renderExternalWatchPage(series, candidate, episodes, {
-          ...player,
-          ...selectedPlayer,
-          players: player.players,
-          selectedPlayerIndex: playerIndex,
-          apiKey: env && env.VIDEA_API_KEY || "",
-        }));
+        const alternatives = await fetchEpisodeAlternatives({
+          seriesTitle: series.title,
+          episodeNumber: episodeNumberOf(candidate),
+          excludeProviderId: series.providerId || candidate.providerId,
+        }).catch(() => ({ players: [], sources: [] }));
+        const rendered = renderMergedWatch(candidate, { ok: true, player }, alternatives);
+        if (rendered) return rendered;
       } catch (error) {
         lastError = error;
         attempted.push((candidate.title || candidate.videoId) + " — " + (candidate.sourceUrl || "بلا رابط"));
       }
     }
-    return htmlResponse(renderErrorPage("تعذر تشغيل الحلقة داخل AniDoa", (lastError && lastError.message ? lastError.message : "المشغل غير مدعوم.") + " لم نتمكن من إيجاد مشغل يسمح بالتضمين داخل الموقع لهذه الحلقة. الروابط التي جُرّبت: " + attempted.join(" ؛ ")), 502);
+    // كل الحلقات الأحدث فشلت في المصدر الأساسي: جرّب بدائل أحدث حلقة
+    // من المصادر الأخرى قبل إعلان الفشل.
+    const newest = candidates[0] || episode;
+    const fallbackAlternatives = await fetchEpisodeAlternatives({
+      seriesTitle: series.title,
+      episodeNumber: episodeNumberOf(newest),
+      excludeProviderId: providerId,
+    }).catch(() => ({ players: [], sources: [] }));
+    const fallbackRendered = renderMergedWatch(newest, { ok: false, error: lastError }, fallbackAlternatives);
+    if (fallbackRendered) return fallbackRendered;
+    return htmlResponse(renderErrorPage("تعذر تشغيل الحلقة داخل AniDoa", (lastError && lastError.message ? lastError.message : "المشغل غير مدعوم.") + " لم نتمكن من إيجاد مشغل يسمح بالتضمين داخل الموقع لهذه الحلقة. الروابط التي جُرّبت: " + attempted.join(" ؛ ") + alternativesNote(fallbackAlternatives)), 502);
   }
   // مسلسلات يوتيوب القديمة (إن وُجدت في KV) غير مدعومة بعد الآن:
   // التشغيل داخل AniDoa من المصادر الثلاثة فقط.
@@ -1233,7 +1307,8 @@ export default {
         const providers = ["anime4up", "witanime", "animxin"];
         const results = await Promise.all(providers.map((id) => kvGetJson(env, "catalog:latest:" + id)));
         const syncState = await getSyncState(env);
-        return jsonResponse({ providers: results.filter(Boolean), sync: syncState });
+        // نفس الحلقة من مصدرين بطاقة واحدة في الرئيسية.
+        return jsonResponse({ providers: dedupeLatestAcrossProviders(results.filter(Boolean)), sync: syncState });
       }
 
       if (path === "/api/catalog/refresh-latest" && method === "POST") {
@@ -1321,16 +1396,8 @@ export default {
                 }
               })
             );
-            const seen = new Map();
-            for (const batch of batches) {
-              for (const item of batch.results || []) {
-                const key = normalizeSeriesName(item.title) + "|" + (item.kind || "");
-                const prev = seen.get(key);
-                if (!prev) { seen.set(key, item); continue; }
-                if (!prev.thumbnail && item.thumbnail) seen.set(key, item);
-              }
-            }
-            return jsonResponse({ providerId: "all", providerName: "كل المصادر", query, results: [...seen.values()] });
+            const merged = dedupeCatalogItems(batches.flatMap((batch) => batch.results || []));
+            return jsonResponse({ providerId: "all", providerName: "كل المصادر", query, results: merged });
           }
           const result = await searchProviderCatalog(provider, query);
           return jsonResponse(result);
@@ -1346,7 +1413,7 @@ export default {
 
       if (path === "/api/series" && method === "GET") {
         const seriesList = await listSeriesIndex(env);
-        return jsonResponse({ series: seriesList });
+        return jsonResponse({ series: dedupeSeriesIndexEntries(seriesList) });
       }
 
       if (path === "/api/series" && method === "DELETE") {
