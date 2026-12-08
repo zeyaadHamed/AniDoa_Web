@@ -225,3 +225,12 @@ test("stepCatalogIndex rejects unknown providers", async () => {
   const env = { ANIDOA_KV: makeKv() };
   await assert.rejects(() => stepCatalogIndex(env, "nope", mockFetch({})), /غير معروف/);
 });
+
+test("searchCatalogIndex strips a gibberish slug suffix from index titles (Batch C Push 3, 2026-12-08)", () => {
+  const entries = {
+    "naruto shippuuden sgtfr": { providerId: "anime4up", title: "Naruto Shippuuden Sgtfr", url: "https://animee4up.com/anime/naruto-shippuuden-sgtfr/", thumbnail: "", kind: "series" },
+  };
+  const found = searchCatalogIndex(entries, "naruto shippuden", 10);
+  assert.equal(found.length, 1);
+  assert.equal(found[0].title, "Naruto Shippuuden");
+});

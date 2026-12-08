@@ -1072,6 +1072,7 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
     "var subtitleSource = null; var overlayEnabled = false; var playerHasArabic = (PLAYERS[CURRENT_PLAYER_INDEX] && PLAYERS[CURRENT_PLAYER_INDEX].hasArabicTrack === true); var subtitleSourceResolved = false; var tickCount = 0;\n" +
     "function showStatus(message, kind) { var el=document.getElementById(\"subStatus\"); el.textContent=message; el.className=\"alert show \"+(kind||\"info\"); }\n" +
     "function tryNextPlayer(message) {\n" +
+    "  timerBase=0;timerRunning=false;updateTimerButtons();\n" +
     "  var next = CURRENT_PLAYER_INDEX + 1;\n" +
     "  if (next < PLAYERS.length) {\n" +
     "    showStatus((message || \"هذا المشغل لا يعمل.\") + \" جرّب المشغل التالي تلقائياً...\", \"info\");\n" +
@@ -1105,7 +1106,7 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
     "    overlayEnabled=true;\n" +
     "    try{if(currentPlayer&&currentPlayer.setSubtitles){try{currentPlayer.setSubtitles(null);}catch(e){try{currentPlayer.setSubtitles(\"\");}catch(e2){}}}}catch(e){}\n" +
     "    if(isGenericIframePlayer()){startGenericTimerTicker();}\n" +
-    "    if(note)note.textContent=isGenericIframePlayer()?(subtitles.length?(\"ترجمة AniDoa بمؤقّت يدوي — اضغط «تشغيل الترجمة» مع بدء الفيديو، واضبط بـ ± 0.5 ثانية.\"+(arabicDmPlayerLabel()?\" للترجمة المدمجة جرّب \"+arabicDmPlayerLabel()+\" (عربي ✓).\":\"\")):\"لا توجد ترجمة AniDoa محفوظة لهذه الحلقة — ارفع ملف SRT من الأسفل لترجمته.\"):(!playerHasArabic&&subtitles.length)?\"المشغل الحالي لا يوفر مساراً عربياً — ترجمة AniDoa مفعّلة بدلاً منه.\":(subtitles.length?\"ترجمة AniDoa مفعّلة (مترجمة بالذكاء الاصطناعي).\":\"لا توجد ترجمة AniDoa محفوظة بعد.\");\n" +
+    "    if(note)note.textContent=isGenericIframePlayer()?(subtitles.length?(\"ترجمة AniDoa بمؤقّت يدوي — اضغط «تشغيل الترجمة» مع بدء الفيديو، واضبط بـ ± 0.5 ثانية. إن تجمّد الفيديو أو بقي عند 0:00 فالمؤقّت يعرض سطوراً بلا مزامنة — أوقفه وجرّب المشغل التالي.\"+(arabicDmPlayerLabel()?\" للترجمة المدمجة جرّب \"+arabicDmPlayerLabel()+\" (عربي ✓).\":\"\")):\"لا توجد ترجمة AniDoa محفوظة لهذه الحلقة — ارفع ملف SRT من الأسفل لترجمته.\"):(!playerHasArabic&&subtitles.length)?\"المشغل الحالي لا يوفر مساراً عربياً — ترجمة AniDoa مفعّلة بدلاً منه.\":(subtitles.length?\"ترجمة AniDoa مفعّلة (مترجمة بالذكاء الاصطناعي).\":\"لا توجد ترجمة AniDoa محفوظة بعد.\");\n" +
     "    if(isGenericIframePlayer()&&subtitles.length){showStatus(\"ترجمة AniDoa جاهزة — اضغط «تشغيل الترجمة» مع بدء الفيديو.\",\"success\");}\n" +
     "    else if(PROVIDER_ID===\"anime4up\"||PROVIDER_ID===\"witanime\"||PROVIDER_ID===\"shahiid\"){showStatus(\"المشغل يعمل. لا يوجد مسار عربي مدمج؛ يمكنك ترجمة ملف SRT من الأسفل.\",\"info\");}\n" +
     "    else{showStatus(subtitles.length?\"ترجمة AniDoa العربية مفعّلة.\":\"المشغل يعمل. لا توجد ترجمة AniDoa محفوظة بعد.\",\"success\");}\n" +
@@ -1141,8 +1142,9 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
     "function updateSync(){document.getElementById('syncLabel').textContent=(offset>=0?'+':'')+offset.toFixed(1)+'s';}\n" +
     "document.getElementById('syncPlus').addEventListener('click',function(){offset=Math.round((offset+0.5)*10)/10;updateSync();});\n" +
     "document.getElementById('syncMinus').addEventListener('click',function(){offset=Math.round((offset-0.5)*10)/10;updateSync();});\n" +
-    "document.getElementById('timerPlayBtn').addEventListener('click',function(){if(timerRunning){timerBase=timerNow();timerRunning=false;}else{timerStartedAt=Date.now();timerRunning=true;startGenericTimerTicker();}updateTimerButtons();});\n" +
+    "document.getElementById('timerPlayBtn').addEventListener('click',function(){if(timerRunning){timerBase=timerNow();timerRunning=false;}else{timerStartedAt=Date.now();timerRunning=true;startGenericTimerTicker();showStatus(\"المؤقّت يدوي — يعمل فقط بينما الفيديو يعمل؛ أوقفه إن توقّف الفيديو أو بقي عند 0:00.\",\"info\");}updateTimerButtons();});\n" +
     "document.getElementById('timerResetBtn').addEventListener('click',function(){timerBase=0;timerStartedAt=Date.now();renderCue(0);});\n" +
+    "document.addEventListener('visibilitychange',function(){if(document.hidden&&timerRunning){timerBase=timerNow();timerRunning=false;updateTimerButtons();showStatus(\"أُوقف المؤقّت لأن التبويب لم يعد ظاهراً — اضغط «تشغيل الترجمة» عند العودة.\",\"info\");}});\n" +
     "document.getElementById('srcDmBtn').addEventListener('click',function(){setSubtitleSource('dm');});\n" +
     "document.getElementById('srcAiBtn').addEventListener('click',function(){setSubtitleSource('ai');});\n" +
     "document.getElementById('srtFile').addEventListener('change',function(e){var file=e.target.files&&e.target.files[0];if(!file)return;var reader=new FileReader();reader.onload=function(){document.getElementById('srtText').value=String(reader.result||'');};reader.readAsText(file);});\n" +

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, normalizeProviderSeriesUrl, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isSynopsisBoilerplate, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks, humanizeSlug, fixBareEpisodeTitles } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, normalizeProviderSeriesUrl, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isSynopsisBoilerplate, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks, shahiidSeasonLinkScore, shahiidSeasonSlugCandidates, stripSlugGibberishSuffix, humanizeSlug, fixBareEpisodeTitles } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -2526,5 +2526,129 @@ describe("Final batch: episode pagination survives percent-encoding case (2026-1
     // محلل URL يرمّز ☆ بهكس كبير %E2%98%86 بينما الصفحة تكتبها صغيرة.
     assert.equal(seriesEpisodePageCount(html, "https://animee4up.com/anime/yuu%E2%98%86yuu%E2%98%86hakusho/"), 3);
     assert.equal(seriesEpisodePageCount(html, "https://animee4up.com/anime/yuu☆yuu☆hakusho/"), 3);
+  });
+});
+
+describe("Batch C Push 3: Shahiid wrong-series + blocked embeds + player order + Sgtfr title (2026-12-08)", () => {
+  it("shahiidSeasonLinkScore: 0 exact, 1 same family, 2 unrelated", () => {
+    const wanted = "dragon-ball-z-دراغون-بول-زد";
+    assert.equal(shahiidSeasonLinkScore("https://shahiid-anime.net/seasons/dragon-ball-z-دراغون-بول-زد/", wanted), 0);
+    assert.equal(shahiidSeasonLinkScore("https://shahiid-anime.net/seasons/دراغون-بول-زد-الحلقات-الخاصة-1/", wanted), 1);
+    assert.equal(shahiidSeasonLinkScore("https://shahiid-anime.net/seasons/dragon-ball-z-kai/", wanted), 1);
+    assert.equal(shahiidSeasonLinkScore("https://shahiid-anime.net/seasons/cyberpunk-edgerunners/", wanted), 2);
+    assert.equal(shahiidSeasonLinkScore("https://shahiid-anime.net/seasons/one-piece-gyojin-tou-hen/", "one-piece-ون-بيس"), 1);
+    assert.equal(shahiidSeasonLinkScore("https://shahiid-anime.net/seasons/ون-بيس-one-piece-مترجم/", "one-piece-ون-بيس"), 0);
+  });
+
+  it("rankShahiidSeasonLinks puts an unrelated series last even when it leads the archive", () => {
+    const ranked = rankShahiidSeasonLinks([
+      "https://shahiid-anime.net/seasons/cyberpunk-edgerunners/",
+      "https://shahiid-anime.net/seasons/دراغون-بول-زد-الحلقات-الخاصة-1/",
+      "https://shahiid-anime.net/seasons/dragon-ball-z-دراغون-بول-زد/",
+    ], "dragon-ball-z-دراغون-بول-زد");
+    assert.equal(ranked[0], "https://shahiid-anime.net/seasons/dragon-ball-z-دراغون-بول-زد/");
+    assert.equal(ranked[2], "https://shahiid-anime.net/seasons/cyberpunk-edgerunners/");
+  });
+
+  it("shahiidSeasonSlugCandidates: full slug, Latin-only, Arabic-only", () => {
+    assert.deepEqual(
+      shahiidSeasonSlugCandidates("dragon-ball-z-دراغون-بول-زد"),
+      ["dragon-ball-z-دراغون-بول-زد", "dragon-ball-z", "دراغون-بول-زد"]
+    );
+    assert.deepEqual(shahiidSeasonSlugCandidates("one-piece-ون-بيس"), ["one-piece-ون-بيس", "one-piece", "ون-بيس"]);
+    assert.deepEqual(shahiidSeasonSlugCandidates(""), []);
+  });
+
+  it("fetchProviderSeries never merges an unrelated series from a /seasons/?serie= archive (DBZ vs Cyberpunk)", async () => {
+    const calls = [];
+    const fetchImpl = async (input) => {
+      const url = decodeURIComponent(String(input));
+      calls.push(url);
+      if (url === "https://shahiid-anime.net/series/dragon-ball-z-دراغون-بول-زد/") {
+        return {
+          ok: true, status: 200,
+          url: "https://shahiid-anime.net/seasons/?serie=37349",
+          text: async () => '<html><head><title>مواسم الأنمي Archive – Shahiid Anime</title></head><body>' +
+            '<a href="/seasons/دراغون-بول-زد-الحلقات-الخاصة-1/">Dragon Ball Z Specials 1</a>' +
+            '<a href="/seasons/دراغون-بول-زد-الحلقات-الخاصة-2/">Dragon Ball Z Specials 2</a>' +
+            '<a href="/seasons/cyberpunk-edgerunners/">Cyberpunk: Edgerunners</a>' +
+            '</body></html>',
+        };
+      }
+      if (url === "https://shahiid-anime.net/seasons/دراغون-بول-زد/") {
+        return {
+          ok: true, status: 200, url,
+          text: async () => '<html><head><meta property="og:title" content="Dragon Ball Z kai مدبلج" /></head><body>' +
+            '<a href="/episodes/dragon-ball-z-kai-1/">Dragon Ball Z kai الحلقة 1</a>' +
+            '<a href="/episodes/dragon-ball-z-kai-2/">Dragon Ball Z kai الحلقة 2</a>' +
+            '</body></html>',
+        };
+      }
+      if (url.includes("الحلقات-الخاصة")) {
+        return {
+          ok: true, status: 200, url,
+          text: async () => '<html><head><meta property="og:title" content="Dragon Ball Z الحلقات الخاصة مترجمة" /></head><body>' +
+            '<a href="/episodes/dragon-ball-z-special-1/">Dragon Ball Z الحلقة الخاصة 1</a>' +
+            '</body></html>',
+        };
+      }
+      return { ok: false, status: 404, url, text: async () => "not found" };
+    };
+    const series = await fetchProviderSeries("shahiid", "https://shahiid-anime.net/series/dragon-ball-z-دراغون-بول-زد/", fetchImpl);
+    assert.equal(series.episodeCount, 2, "the Arabic-only /seasons/ candidate (Kai) merges");
+    assert.match(series.title, /kai/i, "title comes from the merged Kai season, not the archive");
+    assert.ok(!/cyberpunk/i.test(series.title), "never the Cyberpunk page");
+    assert.ok(series.episodes.every((ep) => !/cyberpunk/i.test(ep.url)), "no Cyberpunk episodes");
+    assert.ok(!calls.some((u) => u.includes("cyberpunk")), "the unrelated Cyberpunk link must never even be fetched");
+  });
+
+  it("validatePlayersDetailed drops a copyright-blocked ok.ru embed and a Cloudflare-challenged Rumble embed", async () => {
+    const players = [
+      { playerType: "okru", okruVideoId: "19012139289159", embedUrl: "https://ok.ru/videoembed/19012139289159", label: "Ok.ru 1" },
+      { playerType: "rumble", rumbleVideoId: "v7h0zxo", embedUrl: "https://rumble.com/embed/v7h0zxo/?pub=4qfz5q", label: "Rumble 1" },
+      { playerType: "share4max", embedUrl: "https://share4max.example/iframe/VnjFsoOYPadOD", label: "Share4Max" },
+    ];
+    const detailed = await validatePlayersDetailed(players, async (url) => {
+      const target = String(url);
+      if (target.includes("ok.ru/videoembed/19012139289159")) {
+        return new Response('<div class="vp_video_stub_txt">Видео заблокировано из-за нарушений авторских прав</div><script>OK.VideoPlayer.yandexError(\'copyrightsRestricted\')</script>', { status: 200, headers: { "Content-Type": "text/html" } });
+      }
+      if (target.includes("rumble.com/embed/v7h0zxo")) {
+        return new Response('<html><head><title>Just a moment...</title></head><body><script src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script></body></html>', { status: 403, headers: { "Content-Type": "text/html" } });
+      }
+      return new Response("<html><body>player</body></html>", { status: 200, headers: { "Content-Type": "text/html" } });
+    });
+    assert.equal(detailed.players.length, 1);
+    assert.equal(detailed.players[0].playerType, "share4max", "the only playable first player survives");
+    assert.deepEqual(
+      detailed.dropped.map((entry) => entry.playerType + ":" + entry.reason).sort(),
+      ["okru:blocked", "rumble:blocked"]
+    );
+    assert.ok(detailed.dropped.every((entry) => entry.reasonLabel));
+  });
+
+  it("validatePlayersDetailed orders verified players by type reliability: ok.ru above Rumble above Odysee", async () => {
+    const players = [
+      { playerType: "odysee", embedUrl: "https://odysee.com/$/embed/x:1", label: "Odysee 1" },
+      { playerType: "share4max", embedUrl: "https://share4max.example/iframe/a", label: "Share4Max" },
+      { playerType: "rumble", embedUrl: "https://rumble.com/embed/v1/", label: "Rumble 1" },
+      { playerType: "okru", embedUrl: "https://ok.ru/videoembed/1", label: "Ok.ru 1" },
+    ];
+    const detailed = await validatePlayersDetailed(players, async () => new Response("<html>player</html>", { status: 200 }));
+    assert.deepEqual(detailed.players.map((p) => p.playerType), ["okru", "rumble", "odysee", "share4max"]);
+  });
+
+  it("stripSlugGibberishSuffix drops a vowel-less random slug suffix and keeps real words", () => {
+    assert.equal(stripSlugGibberishSuffix("Naruto Shippuuden Sgtfr"), "Naruto Shippuuden");
+    assert.equal(stripSlugGibberishSuffix("One Piece Gfjgfh"), "One Piece");
+    assert.equal(stripSlugGibberishSuffix("Dragon Ball Z Kai"), "Dragon Ball Z Kai");
+    assert.equal(stripSlugGibberishSuffix("Naruto Uef"), "Naruto Uef", "vowel-ful gibberish cannot be told from a real word — only the live page title fixes it");
+    assert.equal(stripSlugGibberishSuffix("Sgtfr"), "Sgtfr");
+    assert.equal(stripSlugGibberishSuffix(""), "");
+  });
+
+  it("humanizeSlug drops the random suffix when deriving a title from a slug", () => {
+    assert.equal(humanizeSlug("naruto-shippuuden-sgtfr"), "Naruto Shippuuden");
+    assert.equal(humanizeSlug("one-piece-gfjgfh"), "One Piece");
   });
 });

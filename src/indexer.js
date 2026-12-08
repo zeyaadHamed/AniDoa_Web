@@ -24,6 +24,7 @@
 import {
   normalizeSeriesName,
   humanizeSlug,
+  stripSlugGibberishSuffix,
   parseCatalogLinks,
   seriesSlugFromEpisodeUrl,
   normalizeProviderSeriesUrl,
@@ -493,7 +494,10 @@ export function searchCatalogIndex(entries, query, limit) {
   const out = [];
   for (const item of scored) {
     if (out.length >= max) break;
-    const entry = { ...item.entry, kind: "series", fromIndex: true };
+    // عنوان الفهرس المشتق من السلَغ قد يحمل لاحقة عشوائية
+    // ("Naruto Shippuuden Sgtfr") — تُنظَّف عند العرض حتى قبل
+    // إعادة بناء الفهرس (Batch C Push 3).
+    const entry = { ...item.entry, title: stripSlugGibberishSuffix(item.entry.title), kind: "series", fromIndex: true };
     const urlKey = String(entry.url || "").toLowerCase().replace(/\/+$/, "");
     if (urlKey) {
       if (seenUrls.has(urlKey)) continue;

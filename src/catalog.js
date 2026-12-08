@@ -1118,25 +1118,67 @@ function shahiidSlugTokens(slug) {
 }
 
 /**
+ * درجة صلة رابط موسم Shahiid بسلَغ المسلسل المطلوب (Batch C Push 3،
+ * 2026-12-08 — تعميم إصلاح One Piece): 0 مطابق تماماً، 1 من عائلة
+ * المسلسل نفسها (يحتوي كل رموز المطلوب، أو كل رموزه اللاتينية، أو
+ * كل رموزه العربية — موسم فرعي/خاص/مدبلج)، 2 بلا أي صلة (Cyberpunk
+ * في صفحة Dragon Ball Z كان يُدمج لأنه أول 3 روابط في الأرشيف).
+ * درجة 2 لا تُدمج أبداً — صفحة بلا موسم مطابق تعرض "تعذر القراءة"
+ * بدل صفحة مسلسل آخر.
+ */
+export function shahiidSeasonLinkScore(url, requestedSlug) {
+  if (!requestedSlug) return 2;
+  const wanted = shahiidSlugTokens(requestedSlug);
+  if (!wanted.size) return 2;
+  let slug = "";
+  try { slug = seriesSlugFromUrl("shahiid", url); } catch { slug = ""; }
+  const tokens = shahiidSlugTokens(slug);
+  if (!tokens.size) return 2;
+  if (tokens.size === wanted.size) {
+    let exact = true;
+    for (const token of wanted) { if (!tokens.has(token)) { exact = false; break; } }
+    if (exact) return 0;
+  }
+  let allWanted = true;
+  for (const token of wanted) { if (!tokens.has(token)) { allWanted = false; break; } }
+  if (allWanted) return 1;
+  const latinWanted = [...wanted].filter((t) => /^[a-z0-9]+$/.test(t));
+  const arabicWanted = [...wanted].filter((t) => /[\u0600-\u06FF]/.test(t));
+  if (latinWanted.length && latinWanted.every((t) => tokens.has(t))) return 1;
+  if (arabicWanted.length && arabicWanted.every((t) => tokens.has(t))) return 1;
+  return 2;
+}
+
+/**
  * ترتيب روابط مواسم Shahiid حسب تطابق سلَغها مع سلَغ المسلسل المطلوب
- * (بعد تجريد علامات الموسم): المطابق أولاً، ثم الباقي بترتيب الصفحة.
+ * (بعد تجريد علامات الموسم): المطابق أولاً، ثم عائلة المسلسل، ثم
+ * غير المطابق بترتيب الصفحة.
  */
 export function rankShahiidSeasonLinks(links, requestedSlug) {
   if (!requestedSlug) return [...links];
-  const wanted = shahiidSlugTokens(requestedSlug);
-  const scored = links.map((url, index) => {
-    let slug = "";
-    try { slug = seriesSlugFromUrl("shahiid", url); } catch { slug = ""; }
-    const tokens = shahiidSlugTokens(slug);
-    let score = 1;
-    if (wanted.size && tokens.size === wanted.size) {
-      score = 0;
-      for (const token of wanted) { if (!tokens.has(token)) { score = 1; break; } }
-    }
-    return { url, score, index };
-  });
+  const scored = links.map((url, index) => ({ url, score: shahiidSeasonLinkScore(url, requestedSlug), index }));
   scored.sort((a, b) => (a.score - b.score) || (a.index - b.index));
   return scored.map((item) => item.url);
+}
+
+/**
+ * مرشّحات /seasons/ من سلَغ /series/ المطلوب: السلَغ الكامل، ثم
+ * اللاتيني وحده، ثم العربي وحده — الموسم الحقيقي على Shahiid قد
+ * يحمل سلَغاً بلغة واحدة بينما /series/ يحمل الاسمين معاً (DBZ:
+ * /seasons/دراغون-بول-زد/ هو موسم Kai المدبلج، بينما /series/
+ * dragon-ball-z-دراغون-بول-زد/ يعيد توجيهاً لأرشيف عام).
+ */
+export function shahiidSeasonSlugCandidates(requestedSlug) {
+  const slug = String(requestedSlug || "").trim();
+  if (!slug) return [];
+  const parts = slug.split(/[\s-]+/).filter(Boolean);
+  const latin = parts.filter((p) => /^[a-z0-9]+$/i.test(p));
+  const arabic = parts.filter((p) => /[\u0600-\u06FF]/.test(p));
+  const out = [];
+  for (const candidate of [slug, latin.join("-"), arabic.join("-")]) {
+    if (candidate && !out.includes(candidate)) out.push(candidate);
+  }
+  return out;
 }
 
 export function compareSeasonedEpisodes(a, b) {
@@ -1310,19 +1352,19 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
     // «أحدث الحلقات») لا تنتمي لهذا المسلسل — تُلغى قبل دمج المواسم.
     if (isSerieArchive) episodes = [];
     let mergedShahiidBaseTitle = "";
-    for (const seasonUrl of rankedSeasonLinks) {
+    // دمج موسم واحد من رابط /seasons/<slug>/ (يُستخدم للمرشّحات ثم
+    // لروابط الأرشيف): يجلب الصفحة ويستخرج حلقاتها ويقبلها فقط إن
+    // طابقت قاعدة الاسم الأساسي لأول موسم دُمج بعد تجريد علامات الموسم.
+    const mergeShahiidSeason = async (seasonUrl) => {
       try {
         const seasonResponse = await fetchImpl(seasonUrl, catalogFetchOptions());
-        if (!seasonResponse.ok) continue;
+        if (!seasonResponse.ok) return false;
         const seasonHtml = await seasonResponse.text();
         const seasonEpisodes = extractSeriesEpisodes(seasonHtml, seasonResponse.url || seasonUrl, providerId);
-        if (!seasonEpisodes.length) continue;
-        // قاعدة الاسم الأساسي: أرشيف /seasons/?serie=N قد يضم إدخالات
-        // مختلفة (Gyojin/Heroines بجانب One Piece) — يُدمج فقط الموسم
-        // الذي يطابق اسم أول موسم دُمج بعد تجريد علامات الموسم.
+        if (!seasonEpisodes.length) return false;
         const seasonTitleMatch = seasonHtml.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i);
         const seasonBase = seasonTitleMatch && seasonTitleMatch[1] ? shahiidBaseTitle(seasonTitleMatch[1]) : "";
-        if (mergedShahiidBaseTitle && seasonBase && seasonBase !== mergedShahiidBaseTitle) continue;
+        if (mergedShahiidBaseTitle && seasonBase && seasonBase !== mergedShahiidBaseTitle) return false;
         if (!mergedShahiidBaseTitle && seasonBase) mergedShahiidBaseTitle = seasonBase;
         shahiidSeasonsMerged = true;
         // وسم حلقات هذا الموسم برقمه حتى لا تتداخل أرقام الحلقات بين
@@ -1345,9 +1387,27 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
         }
         episodes.sort(compareSeasonedEpisodes);
         episodes.forEach((item, index) => { item.position = index; });
+        return true;
       } catch {
         // يُتجاهل — يُجرب الموسم التالي.
+        return false;
       }
+    };
+    // لا رابط موسم مطابق تماماً في الأرشيف؟ جرّب صفحات /seasons/
+    // المرشّحة من السلَغ نفسه قبل قبول مواسم قريبة الاسم — الموسم
+    // الحقيقي قد يحمل سلَغاً بلغة واحدة (DBZ: /seasons/دراغون-بول-زد/).
+    const hasExactArchiveMatch = rankedSeasonLinks.some((u) => shahiidSeasonLinkScore(u, requestedSlug) === 0);
+    if (!hasExactArchiveMatch) {
+      for (const candidate of shahiidSeasonSlugCandidates(requestedSlug)) {
+        const candidateUrl = "https://shahiid-anime.net/seasons/" + encodeURIComponent(candidate) + "/";
+        if (await mergeShahiidSeason(candidateUrl)) break;
+      }
+    }
+    // روابط الأرشيف: تُدمج فقط مواسم العائلة نفسها (درجة 0/1) — رابط
+    // بلا أي صلة (Cyberpunk في صفحة Dragon Ball Z) لا يُدمج أبداً.
+    for (const seasonUrl of rankedSeasonLinks) {
+      if (shahiidSeasonLinkScore(seasonUrl, requestedSlug) === 2) continue;
+      await mergeShahiidSeason(seasonUrl);
     }
     // صفحة الموسم الأول بلا لاحقة رقم (عنوان بلا "الموسم" وسلَغ بلا
     // رقم) — إن دُمج أكثر من موسم ولم يُعرف موسم 1، فالبلا رقم هو 1.
@@ -1940,6 +2000,24 @@ export function normalizeSeriesName(title) {
  * ← "Yuu Yuu Hakusho". تُزال اللواحق العربية (مترجم/مدبلج) وعلامات
  * الفصل (شرطة/شرطة سفلية/☆) وتُكبَّر أوائل الكلمات اللاتينية.
  */
+/**
+ * لاحقة عشوائية في سلَغات Anime4Up ("naruto-shippuuden-sgtfr" ←
+ * "Naruto Shippuuden Sgtfr"، "one-piece-gfjgfh" ← "One Piece
+ * Gfjgfh"): الكلمة الأخيرة لاتينية بلا أي حرف علّة (aeiouy) وطولها
+ * ≥ 3 لا تكون كلمة إنجليزية حقيقية — تُحذف. لواحق فيها علّة
+ * ("Naruto Uef") لا تُميَّز بهذه القاعدة وتبقى؛ إصلاحها الوحيد
+ * عنوان الصفحة الحي (og:title) عند فتح المسلسل أو استيراده.
+ */
+export function stripSlugGibberishSuffix(title) {
+  const words = String(title || "").split(" ").filter(Boolean);
+  if (words.length < 2) return String(title || "");
+  const last = words[words.length - 1];
+  if (/^[a-z]+$/i.test(last) && last.length >= 3 && !/[aeiouy]/i.test(last)) {
+    return words.slice(0, -1).join(" ");
+  }
+  return String(title || "");
+}
+
 export function humanizeSlug(slug) {
   let s = String(slug || "");
   try {
@@ -1955,10 +2033,11 @@ export function humanizeSlug(slug) {
     .replace(/\s+/g, " ")
     .trim();
   if (!s) return "";
-  return s
+  const titled = s
     .split(" ")
     .map((word) => (/[a-z]/i.test(word) ? word.charAt(0).toUpperCase() + word.slice(1) : word))
     .join(" ");
+  return stripSlugGibberishSuffix(titled);
 }
 
 /**
@@ -2529,39 +2608,75 @@ const DROPPED_REASON_LABELS = {
   unpublished: "غير منشور",
   gone: "محذوف (410)",
   forbidden: "محظور (403)",
+  blocked: "محظور (حقوق نشر أو تحدي تحقق)",
 };
 
-async function probeGenericEmbed(embedUrl, fetchImpl) {
-  const probe = async (method) => {
-    try {
-      const response = await fetchImpl(embedUrl, {
-        method,
-        redirect: "follow",
-        signal: AbortSignal.timeout(4000),
-      });
-      return { status: typeof response.status === "number" ? response.status : 0, ok: !!response.ok };
-    } catch (error) {
-      return { status: 0, ok: false, networkError: true };
+// علامات في جسم صفحة التضمين تدل أن الفيديو محظور رغم أن HTTP يعيد
+// 200 (Ok.ru يعيد 200 مع stub "محظور بسبب حقوق النشر"، وصفحة تحدي
+// Cloudflare تعيد 200/403 مع "Just a moment" — كلاهما لا يُشغَّل).
+const GENERIC_EMBED_BLOCK_MARKERS = [
+  "copyrightsRestricted",
+  "Видео заблокировано",
+  "Video has been blocked",
+  "blocked due to author",
+];
+const GENERIC_EMBED_CHALLENGE_MARKERS = [
+  "challenges.cloudflare.com",
+  "Just a moment",
+];
+
+// قراءة مقيّدة من جسم الرد (128KB تكفي لعلامات الحظر) حتى لا يُقرأ
+// كامل صفحة تضمين ثقيلة بحثاً عن سطر واحد.
+async function readBoundedBody(response, maxBytes = 128 * 1024) {
+  try {
+    if (response && response.body && typeof response.body.getReader === "function") {
+      const reader = response.body.getReader();
+      const chunks = [];
+      let total = 0;
+      while (total < maxBytes) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) { chunks.push(value); total += value.length; }
+      }
+      try { await reader.cancel(); } catch { /* يُتجاهل */ }
+      const out = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.length; }
+      return new TextDecoder().decode(out);
     }
-  };
-  const head = await probe("HEAD");
-  if (head.networkError) return { keep: true, verified: false };
-  if (head.status === 405 || head.status === 501) {
-    const get = await probe("GET");
-    if (get.networkError) return { keep: true, verified: false };
-    return probeResultToDecision(get);
-  }
-  return probeResultToDecision(head);
+  } catch { /* يقع للبديل النصي */ }
+  try {
+    const text = await response.text();
+    return String(text || "").slice(0, maxBytes);
+  } catch { return ""; }
 }
 
-function probeResultToDecision(result) {
-  if (result.ok) return { keep: true, verified: true };
-  if (result.status === 404) return { keep: false, reason: "deleted" };
-  if (result.status === 410) return { keep: false, reason: "gone" };
+async function probeGenericEmbed(embedUrl, fetchImpl) {
+  let response;
+  try {
+    response = await fetchImpl(embedUrl, {
+      method: "GET",
+      redirect: "follow",
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch {
+    return { keep: true, verified: false };
+  }
+  const status = typeof response.status === "number" ? response.status : 0;
+  if (status === 404) return { keep: false, reason: "deleted" };
+  if (status === 410) return { keep: false, reason: "gone" };
+  // تضمين محظور يعيد 200 بجسم يحمل علامة الحظر — فحص الحالة وحده
+  // كان يمرّره "متحقَّقاً" فيُعرض أول مشغل بلا فيديو (Cyberpunk ep 1
+  // على Ok.ru: "Video has been blocked due to author's rights").
+  const body = await readBoundedBody(response);
+  if (GENERIC_EMBED_BLOCK_MARKERS.some((m) => body.includes(m))) return { keep: false, reason: "blocked" };
+  if (GENERIC_EMBED_CHALLENGE_MARKERS.some((m) => body.includes(m))) return { keep: false, reason: "blocked" };
+  if (response.ok) return { keep: true, verified: true };
   // 403 على رابط تضمين عام ليست دليل حذف — غالباً جدار بوت يمنع
-  // فحص HEAD من IP السيرفر بينما الفيديو يعمل في المتصفح (Rumble
+  // فحص GET من IP السيرفر بينما الفيديو يعمل في المتصفح (Rumble
   // أعاد 403 من الـ Worker لفيديو يعيد 200 من المتصفح، 2026-12-08).
-  // يُبقى المشغل غير متحقَّق منه بدل إسقاطه؛ الحذف الحقيقي 404/410.
+  // يُبقى المشغل غير متحقَّق منه بدل إسقاطه؛ الحذف الحقيقي 404/410،
+  // والمحظور يُكشف من جسم الرد أعلاه لا من الحالة.
   return { keep: true, verified: false };
 }
 
@@ -2582,10 +2697,16 @@ function probeResultToDecision(result) {
  *   المشغل الذي يحمل مساراً عربياً (hasArabicTrack) يُقدَّم على غيره،
  *   لأن ترجمته التلقائية مضبوطة على الفيديو نفسه (لا إزاحة توقيت).
  * - مشغّلات iframe العامة (Ok.ru / Rumble / Share4Max) تُفحص برابط
- *   التضمين نفسه (انظر probeGenericEmbed أعلاه).
+ *   التضمين نفسه (انظر probeGenericEmbed أعلاه): جسم الرد يُفحص
+ *   بحثاً عن علامات الحظر (Ok.ru محظور حقوق نشر يعيد 200) وعن
+ *   صفحة تحدي Cloudflare (Rumble متحدٍّ يعيد 403/200 بلا فيديو) —
+ *   كلاهما يُسقط المشغل بدل عرضه أولاً بلا فيديو.
  * - Videa لا يوفر نقطة تحقق عامة، فيُقبل كما هو ويُترك للتبديل اليدوي.
- * - الترتيب: المتحقَّق منها أولاً، ثم من يحمل عربياً، فالمشغل الافتراضي
- *   هو الأرجح للعمل وللترجمة معاً.
+ * - الترتيب: المتحقَّق منها أولاً، ثم من يحمل عربياً، ثم موثوقية نوع
+ *   المشغل (Ok.ru ثم Videa ثم Dailymotion ثم Rumble ثم Odysee ثم
+ *   Share4Max — Odysee ثبت عدم تشغيله فيلم Imperial Path بينما
+ *   Ok.ru 2 شغّله، 2026-12-08)، فالمشغل الافتراضي هو الأرجح للعمل
+ *   وللترجمة معاً.
  */
 export async function validatePlayersDetailed(players, fetchImpl = fetch) {
   const dropped = [];
@@ -2665,10 +2786,24 @@ export async function validatePlayersDetailed(players, fetchImpl = fetch) {
     })
   );
   const kept = checked.filter(Boolean);
+  // موثوقية نوع المشغل عند تساوي التحقق والعربي (Batch C Push 3):
+  // Odysee أسفل Ok.ru — ثبت عدم تشغيله فيلم Imperial Path بينما
+  // Ok.ru 2 شغّله؛ Rumble أسفل Dailymotion — تحدي Cloudflare جمّد
+  // Shrouding ep 192 عند 0:00 في فحص المتصفح.
+  const PLAYER_TYPE_RANK = {
+    okru: 0,
+    videa: 1,
+    yandex: 1,
+    dailymotion: 2,
+    rumble: 3,
+    odysee: 4,
+    share4max: 5,
+  };
   kept.sort(
     (a, b) =>
       (b.verified === true ? 1 : 0) - (a.verified === true ? 1 : 0) ||
-      (b.hasArabicTrack ? 1 : 0) - (a.hasArabicTrack ? 1 : 0)
+      (b.hasArabicTrack ? 1 : 0) - (a.hasArabicTrack ? 1 : 0) ||
+      (PLAYER_TYPE_RANK[a.playerType] ?? 5) - (PLAYER_TYPE_RANK[b.playerType] ?? 5)
   );
   return { players: kept, dropped };
 }

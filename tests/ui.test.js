@@ -1079,3 +1079,39 @@ describe("Batch C Push 2: posters load in real browsers + mobile nav fits + dele
     assert.ok(seriesHtml.includes("30000"), "series-page delete confirm must also be 30s");
   });
 });
+
+describe("Batch C Push 3: state-aware timer subtitles (2026-12-08)", () => {
+  const series = {
+    playlistId: "SRC_" + "a".repeat(24),
+    title: "Timer Test",
+    providerId: "animxin",
+    thumbnail: "https://example.com/poster.jpg",
+  };
+  const episodes = [
+    { videoId: "DM_" + "b".repeat(24), title: "Episode One", position: 0 },
+  ];
+  const player = {
+    playerId: "xhojl",
+    dailymotionVideoId: "k3bfVnc1ZofnF7Nb81E",
+    episodeUrl: "https://animxin.asia/episode-1/",
+  };
+  const html = renderExternalWatchPage(series, episodes[0], episodes, player);
+
+  it("pauses the timer when the tab is hidden instead of running lines on a free clock", () => {
+    assert.ok(html.includes("visibilitychange"), "tab-hide listener missing");
+    assert.ok(html.includes("أُوقف المؤقّت لأن التبويب لم يعد ظاهراً"), "tab-hide pause message missing");
+    assert.ok(html.includes("if(document.hidden&&timerRunning){timerBase=timerNow();timerRunning=false;"), "timer must freeze at its current position when hidden");
+  });
+
+  it("resets the timer when switching players, since the new video starts at 0", () => {
+    const start = html.indexOf("function tryNextPlayer");
+    assert.ok(start >= 0, "tryNextPlayer missing");
+    const body = html.slice(start, start + 400);
+    assert.ok(body.includes("timerBase=0;timerRunning=false;updateTimerButtons();"), "player switch must reset the timer");
+  });
+
+  it("says plainly the timer is manual and must stop when the video is frozen at 0:00", () => {
+    assert.ok(html.includes("المؤقّت يدوي — يعمل فقط بينما الفيديو يعمل؛ أوقفه إن توقّف الفيديو أو بقي عند 0:00"), "timer-start warning missing");
+    assert.ok(html.includes("إن تجمّد الفيديو أو بقي عند 0:00 فالمؤقّت يعرض سطوراً بلا مزامنة — أوقفه وجرّب المشغل التالي"), "frozen-video warning missing from the note");
+  });
+});
