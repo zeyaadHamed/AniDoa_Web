@@ -278,7 +278,25 @@ export function parseCatalogLinks(html, pageUrl, providerId, query, maxResults) 
     // w1.anime4up.rest داخل صفحة animee4up.com) — يُقبل أي مضيف من مرايا
     // المصدر نفسه، لا مضيف الصفحة فقط.
     if (!isAllowedProviderHost(provider, target.hostname)) continue;
-    if (target.href === page.href || seen.has(target.href)) continue;
+    if (target.href === page.href) continue;
+    if (seen.has(target.href)) {
+      // الرابط نفسه قد يظهر مرتين في البطاقة الواحدة: مرة رابط البوستر
+      // بنص شارات («TV 8.14 مكتمل» في Shahiid) ومرة رابط العنوان
+      // بالاسم الحقيقي. يُفضَّل العنوان الأطول عندما يكون المحفوظ شارةً
+      // فقط (يبدأ بتقييم رقمي أو كلمة حالة وحدها)، ويُؤخذ البوستر إن
+      // كان المحفوظ بلا صورة.
+      const beforeWindowDup = cleanHtml.slice(Math.max(0, anchorStart - 600), anchorStart);
+      const prevCloseDup = beforeWindowDup.toLowerCase().lastIndexOf("</a>");
+      const beforeHtmlDup = prevCloseDup === -1 ? beforeWindowDup : beforeWindowDup.slice(prevCloseDup + 4);
+      const existing = results.find((r) => r.url === target.href);
+      if (existing) {
+        const dupThumb = extractAnchorThumbnail(innerHtml, page, (match[1] || "") + " " + (match[5] || ""), beforeHtmlDup);
+        if (!existing.thumbnail && dupThumb) existing.thumbnail = dupThumb;
+        const badgeOnly = /^[\d.]+/.test(existing.title) || /^(مكتمل|مترجم|مدبلج)$/.test(existing.title);
+        if (badgeOnly && title.length > existing.title.length) existing.title = title.slice(0, 180);
+      }
+      continue;
+    }
     if (/\/(?:wp-content|wp-includes|category|tag|author|page)\//i.test(target.pathname)) continue;
     if (/^(?:home|login|register|contact|privacy|terms|next|previous|read more|view all)$/i.test(title)) continue;
     if (q && !(title.toLocaleLowerCase().includes(q) || target.pathname.toLocaleLowerCase().includes(q.replace(/\s+/g, "-")))) continue;

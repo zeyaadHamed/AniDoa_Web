@@ -1798,3 +1798,19 @@ describe("Batch 3.2: Shahiid Anime provider (2026-12-08)", () => {
     assert.equal(latest.providerId, "shahiid");
   });
 });
+
+describe("Batch 3.2 fix: poster-card duplicate links keep the real title (2026-12-08)", () => {
+  it("prefers the title link over the badge-only poster link for the same Shahiid series URL", () => {
+    const html =
+      '<a href="https://shahiid-anime.net/series/black-clover/">' +
+      '<img src="https://shahiid-anime.net/wp-content/uploads/88336l-200x283.jpg">' +
+      '<span class="poster-type type-tv">TV</span><span class="rated-poster">8.14</span>' +
+      '<span class="poster-completed">مكتمل</span></a>' +
+      '<h2><a href="https://shahiid-anime.net/series/black-clover/">Black Clover مترجم</a></h2>';
+    const results = parseCatalogLinks(html, "https://shahiid-anime.net/?s=black+clover", "shahiid", "black clover");
+    assert.equal(results.length, 1);
+    assert.equal(results[0].title, "Black Clover مترجم");
+    assert.equal(results[0].thumbnail, "https://shahiid-anime.net/wp-content/uploads/88336l-200x283.jpg");
+    assert.equal(results[0].kind, "series");
+  });
+});
