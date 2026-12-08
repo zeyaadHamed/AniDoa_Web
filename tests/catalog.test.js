@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, resolveCanonicalSeries } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -870,5 +870,109 @@ describe("homepage rebuild + urgent fixes (2026-12-08)", () => {
     const empty = await fetchProviderPopular("anime4up", async () => new Response("<html><body>no widget</body></html>", { status: 200 }));
     assert.equal(empty.entries.length, 0);
     assert.ok(empty.error);
+  });
+});
+
+describe("stale series URL canonicalization (2026-12-08)", () => {
+  it("strips a season suffix to the base title", () => {
+    assert.equal(
+      baseSeriesTitle("Black Clover 2nd Season", "https://animee4up.com/Anime/black-clover-2nd-season/"),
+      "black clover"
+    );
+    assert.equal(baseSeriesTitle("Black Clover", "https://animee4up.com/anime/black-clover-fgh/"), "");
+    assert.equal(baseSeriesTitle("One Piece", "https://animee4up.com/anime/one-piece-gfjgfh/"), "");
+    assert.equal(baseSeriesTitle("جميع حلقات انمي Black Clover 2nd Season مترجمة", ""), "Black Clover");
+    assert.equal(
+      baseSeriesTitle("Bleach: Sennen Kessen-hen - Kashin-tan", "https://animee4up.com/anime/bleach-sennen-kessen-hen-kashin-tan/"),
+      ""
+    );
+  });
+
+  it("reads the slug from a capital /Anime/ series path", () => {
+    assert.equal(
+      seriesSlugFromUrl("anime4up", "https://animee4up.com/Anime/black-clover-2nd-season/"),
+      "black-clover-2nd-season"
+    );
+  });
+
+  it("derives anime4up series URLs on the working mirror, not the dying w1 episode origin", () => {
+    assert.deepEqual(
+      deriveSeriesUrlCandidates(
+        "anime4up",
+        "https://w1.anime4up.rest/episode/%D8%A7%D9%86%D9%85%D9%8A-%D9%88%D9%86-%D8%A8%D9%8A%D8%B3-one-piece-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-1180-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/"
+      ),
+      ["https://animee4up.com/anime/%D9%88%D9%86-%D8%A8%D9%8A%D8%B3-one-piece/"]
+    );
+  });
+
+  function bcSeriesHtml(episodeCount, title, slug) {
+    let links = "";
+    for (let n = 1; n <= episodeCount; n++) {
+      links += '<a href="/episode/انمي-' + slug + '-الحلقة-' + n + '-مترجمة/">الحلقة ' + n + "</a>";
+    }
+    return '<meta property="og:title" content="' + title + '" />' + links;
+  }
+
+  function bcFetch(canonicalEpisodes) {
+    return async (url) => {
+      const u = String(url);
+      if (u.includes("/anime/black-clover-fgh/")) {
+        return new Response(
+          bcSeriesHtml(canonicalEpisodes, "جميع حلقات انمي Black Clover مترجمة اون لاين - Anime4up", "black-clover-fgh"),
+          { status: 200 }
+        );
+      }
+      if (u.includes("black-clover-2nd-season")) {
+        return new Response(
+          bcSeriesHtml(10, "جميع حلقات انمي Black Clover 2nd Season مترجمة", "black-clover-2nd-season"),
+          { status: 200 }
+        );
+      }
+      if (u.includes("/?s=")) {
+        return new Response(
+          '<a href="https://animee4up.com/anime/black-clover-fgh/">Black Clover</a>' +
+            '<a href="https://animee4up.com/anime/black-clover-2nd-season/">Black Clover 2nd Season</a>',
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+  }
+
+  it("resolves a stale season page to the canonical page with more episodes", async () => {
+    const series = await fetchProviderSeries(
+      "anime4up",
+      "https://animee4up.com/Anime/black-clover-2nd-season/",
+      bcFetch(48)
+    );
+    assert.equal(series.sourceUrl, "https://animee4up.com/anime/black-clover-fgh/");
+    assert.equal(series.episodeCount, 48);
+    assert.ok(series.title.includes("Black Clover"));
+  });
+
+  it("keeps the original page when the canonical page has fewer episodes", async () => {
+    const series = await fetchProviderSeries(
+      "anime4up",
+      "https://animee4up.com/Anime/black-clover-2nd-season/",
+      bcFetch(5)
+    );
+    assert.equal(series.sourceUrl, "https://animee4up.com/Anime/black-clover-2nd-season/");
+    assert.equal(series.episodeCount, 10);
+  });
+
+  it("does not run a search when the title has no season suffix", async () => {
+    let searches = 0;
+    const fetchImpl = async (url) => {
+      const u = String(url);
+      if (u.includes("/?s=")) searches++;
+      return new Response(
+        '<meta property="og:title" content="One Piece" />' +
+          '<a href="/episode/انمي-ون-بيس-one-piece-الحلقة-1180-مترجمة/">الحلقة 1180</a>',
+        { status: 200 }
+      );
+    };
+    const series = await fetchProviderSeries("anime4up", "https://animee4up.com/anime/one-piece-gfjgfh/", fetchImpl);
+    assert.equal(series.episodeCount, 1);
+    assert.equal(searches, 0);
   });
 });

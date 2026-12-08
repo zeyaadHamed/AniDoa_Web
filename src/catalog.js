@@ -500,7 +500,71 @@ export function alternateSeriesPathForm(seriesUrl) {
   return "";
 }
 
-export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fetch) {
+/**
+ * الاسم الأساسي لمسلسل من عنوان صفحته أو سلَغ رابطه، بعد تجريد لاحقة
+ * موسم/جزء ("Black Clover 2nd Season" ← "Black Clover"). صفحات المصدر
+ * القديمة تحمل سلَغاً قديماً وحلقات أقل من الصفحة القانونية، فيُبحث
+ * بالاسم الأساسي وتُستخدم الصفحة القانونية إن كانت أكمل. تُرجع ""
+ * إن لم تكن هناك لاحقة موسم/جزء — فلا داعي لأي بحث إضافي.
+ */
+export function baseSeriesTitle(title, seriesUrl) {
+  let text = "";
+  const slug = seriesUrl ? seriesSlugFromUrl("", seriesUrl) : "";
+  if (slug) {
+    text = slug.replace(/-/g, " ");
+  } else {
+    text = cleanCatalogTitle(title);
+    // الغلاف العربي حول العنوان الإنجليزي في صفحات Anime4Up
+    // ("جميع حلقات انمي X مترجمة اون لاين").
+    text = text.replace(/^(?:جميع حلقات(?: انمي)?|انمي)\s+/i, "").replace(/\s+(?:مترجمة(?: اون ?لاين)?|اون ?لاين)\s*$/i, "").trim();
+  }
+  if (!text) return "";
+  let prev = "";
+  let base = text;
+  while (prev !== base) {
+    prev = base;
+    base = base.replace(/\s+(?:\d+(?:st|nd|rd|th)\s+season|season\s+\d+|part\s+\d+|\d+(?:st|nd|rd|th)\s+part)\s*$/i, "").trim();
+  }
+  return base && base.toLowerCase() !== text.toLowerCase() ? base : "";
+}
+
+/**
+ * حلّ صفحة مسلسل قديمة إلى صفحتها القانونية في المصدر نفسه: يُبحث
+ * بالاسم الأساسي، فإن وُجدت نتيجة مسلسل بنفس الاسم ورابط مختلف،
+ * تُجلب صفحتها وتُستخدم فقط إن كانت تحوي حلقات أكثر. أي فشل يعيد
+ * null — تُستخدم الصفحة الأصلية كما هي، فالحلّ تحسين لا شرط.
+ */
+export async function resolveCanonicalSeries(providerId, series, fetchImpl = fetch) {
+  if (!series || typeof series.title !== "string" || !Array.isArray(series.episodes)) return null;
+  const base = baseSeriesTitle(series.title, series.sourceUrl || "");
+  if (!base) return null;
+  let search;
+  try {
+    search = await searchProviderCatalog(providerId, base, fetchImpl);
+  } catch {
+    return null;
+  }
+  const sourceSlug = series.sourceUrl ? seriesSlugFromUrl(providerId, series.sourceUrl) : "";
+  const hit = (search.results || []).find((item) => {
+    if (!item || item.kind !== "series" || !item.url) return false;
+    if (item.url.toLowerCase() === (series.sourceUrl || "").toLowerCase()) return false;
+    if (sourceSlug && seriesSlugFromUrl(providerId, item.url) === sourceSlug) return false;
+    return normalizeSeriesName(item.title) === normalizeSeriesName(base);
+  });
+  if (!hit) return null;
+  let canonical = null;
+  try {
+    canonical = await fetchProviderSeries(providerId, hit.url, fetchImpl, false);
+  } catch {
+    return null;
+  }
+  if (canonical && Array.isArray(canonical.episodes) && canonical.episodes.length > series.episodes.length) {
+    return canonical;
+  }
+  return null;
+}
+
+export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fetch, allowCanonicalize = true) {
   const provider = safeProvider(providerId);
   if (!provider) throw new Error("مصدر المسلسل غير معروف.");
   let requested;
@@ -579,7 +643,7 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
     .filter((item) => item.kind === "series" && item.url !== finalUrl && isBrowseSeriesLink(providerId, item))
     .slice(0, 8)
     .map((item) => ({ title: item.title, url: item.url, thumbnail: item.thumbnail || "" }));
-  return {
+  const result = {
     providerId,
     providerName: provider.name,
     title: cleanCatalogTitle(stripTags(titleMatch && titleMatch[1])) || provider.name,
@@ -591,6 +655,18 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
     episodeCount: episodes.length,
     fetchedAt: new Date().toISOString(),
   };
+  // رابط قديم بسلَغ قديم (مثلاً /Anime/black-clover-2nd-season/ بعشر
+  // حلقات بينما الصفحة القانونية /anime/black-clover-fgh/ فيها 48):
+  // تُحلّ إلى الصفحة القانونية إن كانت أكمل — أي فشل يُبقي الأصلية.
+  if (allowCanonicalize) {
+    try {
+      const canonical = await resolveCanonicalSeries(providerId, result, fetchImpl);
+      if (canonical) return canonical;
+    } catch {
+      // تُتجاهل — الصفحة الأصلية كافية.
+    }
+  }
+  return result;
 }
 
 export async function fetchProviderLatest(providerId, fetchImpl = fetch) {
@@ -865,7 +941,9 @@ export function seriesSlugFromUrl(providerId, seriesUrl) {
   const parts = decoded.split("/").filter(Boolean);
   if (!parts.length) return "";
   let slug = "";
-  if (parts[0] === "anime" && parts.length >= 2) slug = parts[1];
+  // مقطع "anime" في المسار قد يأتي بأحرف كبيرة (روابط التصفح القديمة
+  // /Anime/<slug>/) — يُطابَق بلا حساسية لحالة الأحرف حتى لا يضيع السلَغ.
+  if (parts[0].toLowerCase() === "anime" && parts.length >= 2) slug = parts[1];
   else if (parts.length === 1) slug = parts[0];
   return SERIES_SLUG_ALIASES[slug] || slug;
 }
@@ -905,7 +983,17 @@ export function deriveSeriesUrlCandidates(providerId, episodeUrl) {
   if (!slug) return [];
   const encoded = encodeURIComponent(slug);
   if (providerId === "witanime") return [origin + "/anime/" + encoded];
-  if (providerId === "anime4up") return [origin + "/anime/" + encoded + "/"];
+  if (providerId === "anime4up") {
+    // روابط حلقات Anime4Up نفسها تعيش على المرآة الميتة w1.anime4up.rest
+    // (تعيد توجيهاً فقط) — يُبنى رابط المسلسل على المرآة العاملة الأولى
+    // (animee4up.com) بدل أصل رابط الحلقة، حتى لا يعتمد الحلّ على مرآة
+    // تحتضر. fetchProviderSeries يجرّب كل المرايا للمسار نفسه على أي حال.
+    const provider = safeProvider(providerId);
+    if (provider && Array.isArray(provider.mirrors) && provider.mirrors.length) {
+      try { origin = new URL(provider.mirrors[0]).origin; } catch { /* يُبقى أصل الحلقة */ }
+    }
+    return [origin + "/anime/" + encoded + "/"];
+  }
   return [origin + "/" + encoded + "/", origin + "/anime/" + encoded + "/"];
 }
 

@@ -1085,6 +1085,33 @@ test("GET /api/catalog/browse returns a provider list and caches it", async () =
   }
 });
 
+test("GET /api/catalog/search?provider=all merges all providers and dedupes (2026-12-08)", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("animee4up.com")) {
+      return new Response('<a href="https://animee4up.com/anime/one-piece-gfjgfh/">One Piece</a>', { status: 200 });
+    }
+    if (url.includes("witanime")) return new Response("blocked", { status: 403 });
+    return new Response("<html><body></body></html>", { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/api/catalog/search?provider=all&q=one%20piece"),
+      env
+    );
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.providerId, "all");
+    assert.equal(body.results.length, 1);
+    assert.equal(body.results[0].title, "One Piece");
+    assert.equal(body.results[0].url, "https://animee4up.com/anime/one-piece-gfjgfh/");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("GET /api/catalog/popular serves the cached real popular list", async () => {
   const cached = {
     providerId: "animxin",

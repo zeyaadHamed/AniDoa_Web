@@ -1300,6 +1300,31 @@ export default {
         const provider = url.searchParams.get("provider") || "";
         const query = url.searchParams.get("q") || "";
         try {
+          if (provider === "all") {
+            // "كل المصادر": يُوسَّع خادمياً إلى المصادر الثلاثة وتُدمج
+            // النتائج مع إزالة التكرار (نفس العنوان+النوع مرة واحدة،
+            // ويُفضَّل الإدخال الذي يحمل بوستراً) — حتى لا يفشل البحث
+            // إن أرسل أي عميل (أو صفحة مخزّنة) provider=all حرفياً.
+            const batches = await Promise.all(
+              ["anime4up", "witanime", "animxin"].map(async (providerId) => {
+                try {
+                  return await searchProviderCatalog(providerId, query);
+                } catch (error) {
+                  return { providerId, providerName: providerId, query, results: [], error: error && error.message ? error.message : "تعذر البحث" };
+                }
+              })
+            );
+            const seen = new Map();
+            for (const batch of batches) {
+              for (const item of batch.results || []) {
+                const key = normalizeSeriesName(item.title) + "|" + (item.kind || "");
+                const prev = seen.get(key);
+                if (!prev) { seen.set(key, item); continue; }
+                if (!prev.thumbnail && item.thumbnail) seen.set(key, item);
+              }
+            }
+            return jsonResponse({ providerId: "all", providerName: "كل المصادر", query, results: [...seen.values()] });
+          }
           const result = await searchProviderCatalog(provider, query);
           return jsonResponse(result);
         } catch (error) {
