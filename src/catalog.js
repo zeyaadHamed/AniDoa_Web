@@ -837,6 +837,19 @@ export async function resolveCanonicalSeries(providerId, series, fetchImpl = fet
   return null;
 }
 
+/**
+ * صفحة Shahiid /series/<slug>/ تعيد توجيهاً إلى /seasons/?serie=<id> —
+ * أرشيف مواسم لا صفحة مسلسل. وجود معامل serie يعني أن الصفحة الحالية
+ * أرشيف، فتُستبدل حلقاتها بحلقات مواسمها.
+ */
+function hasShahiidSerieParam(url) {
+  try {
+    return new URL(url).searchParams.has("serie");
+  } catch {
+    return false;
+  }
+}
+
 export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fetch, allowCanonicalize = true) {
   const provider = safeProvider(providerId);
   if (!provider) throw new Error("مصدر المسلسل غير معروف.");
@@ -881,6 +894,11 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
   const titleMatch = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i) ||
     html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const imageMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i);
+  let seriesTitle = cleanCatalogTitle(stripTags(titleMatch && titleMatch[1])) || provider.name;
+  let seriesThumbnail = decodeEntities(imageMatch && imageMatch[1] || "");
+  // صفحة Shahiid /series/<slug>/ تعيد توجيهاً إلى أرشيف مواسم؛
+  // عنوانها وصورتها يعوَّضان من صفحة الموسم عند دمج الحلقات أدناه.
+  let shahiidSeasonsMerged = false;
   let episodes = extractSeriesEpisodes(html, finalUrl, providerId);
   if (providerId === "animxin") {
     // AnimXin يخدم المسلسل نفسه تحت /<slug>/ و /anime/<slug>/ وقد
@@ -911,6 +929,54 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
       // تُتجاهل — حلقات الصفحة الأولى كافية.
     }
   }
+  if (providerId === "shahiid" && (episodes.length === 0 || hasShahiidSerieParam(finalUrl))) {
+    // /series/<slug>/ يعيد توجيهاً إلى أرشيف مواسم (/seasons/?serie=N)
+    // بلا أي رابط حلقة؛ اتبع روابط /seasons/<slug>/ في الصفحة (حتى 3)
+    // وادمج حلقاتها. عنوان الأرشيف وصورته ليسا عنوان المسلسل، فيؤخذان
+    // من أول صفحة موسم تعطي حلقات. عند وصول أرشيف مواسم تُستبدل أي
+    // حلقات جانبية التقطتها الصفحة (شريط «أحدث الحلقات») بحلقات المواسم.
+    const seasonLinks = [...new Set([...html.matchAll(/href\s*=\s*"([^"]*\/seasons\/[^"/]+(?:\/)?)"/gi)].map((m) => {
+      try { return new URL(m[1], finalUrl).toString(); } catch { return ""; }
+    }))].filter((href) => {
+      if (!href) return false;
+      try {
+        const u = new URL(href);
+        return u.pathname !== "/seasons/" && !u.pathname.startsWith("/seasons/page/") && !u.pathname.startsWith("/seasons/feed") && !/\/feed\/?$/.test(u.pathname);
+      } catch { return false; }
+    }).slice(0, 3);
+    const isSerieArchive = hasShahiidSerieParam(finalUrl);
+    // أرشيف مواسم: أي حلقات التقطتها الصفحة نفسها جانبية (شريط
+    // «أحدث الحلقات») لا تنتمي لهذا المسلسل — تُلغى قبل دمج المواسم.
+    if (isSerieArchive) episodes = [];
+    for (const seasonUrl of seasonLinks) {
+      try {
+        const seasonResponse = await fetchImpl(seasonUrl, catalogFetchOptions());
+        if (!seasonResponse.ok) continue;
+        const seasonHtml = await seasonResponse.text();
+        const seasonEpisodes = extractSeriesEpisodes(seasonHtml, seasonResponse.url || seasonUrl, providerId);
+        if (!seasonEpisodes.length) continue;
+        shahiidSeasonsMerged = true;
+        if (episodes.length === 0) {
+          const seasonTitleMatch = seasonHtml.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i);
+          const seasonImageMatch = seasonHtml.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i);
+          if (seasonTitleMatch && seasonTitleMatch[1]) seriesTitle = cleanCatalogTitle(stripTags(seasonTitleMatch[1]));
+          if (seasonImageMatch && seasonImageMatch[1]) seriesThumbnail = decodeEntities(seasonImageMatch[1]);
+        }
+        const seen = new Set(episodes.map((item) => item.url));
+        for (const item of seasonEpisodes) {
+          if (!seen.has(item.url)) { seen.add(item.url); episodes.push(item); }
+        }
+        episodes.sort((a, b) => {
+          const an = typeof a.episodeNumber === "number" ? a.episodeNumber : Infinity;
+          const bn = typeof b.episodeNumber === "number" ? b.episodeNumber : Infinity;
+          return an - bn;
+        });
+        episodes.forEach((item, index) => { item.position = index; });
+      } catch {
+        // يُتجاهل — يُجرب الموسم التالي.
+      }
+    }
+  }
   // صفحات ترقيم الحلقات (/page/N/): المسلسلات الطويلة تعرض ~51 حلقة
   // فقط في الصفحة الأولى (One Piece: 1202 حلقة معلنة، 51 رابطاً في
   // الصفحة الأولى)، وبقية الحلقات في صفحات /page/2/ ... /page/N/ —
@@ -918,7 +984,9 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
   // في صفحة لا يُسقط الصفحات الأخرى ولا الصفحة الأولى.
   try {
     const maxPage = seriesEpisodePageCount(html, finalUrl);
-    if (maxPage >= 2) {
+    // عند دمج مواسم Shahiid لا تُجلب صفحات /seasons/page/N/ — هي
+    // صفحات أرشيف مواسم لا حلقات، وجلبها مضيعة.
+    if (maxPage >= 2 && !shahiidSeasonsMerged) {
       const seenUrls = new Set(episodes.map((item) => item.url));
       const pages = [];
       for (let n = 2; n <= Math.min(maxPage, 40); n++) pages.push(n);
@@ -969,8 +1037,8 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
   const result = {
     providerId,
     providerName: provider.name,
-    title: cleanCatalogTitle(stripTags(titleMatch && titleMatch[1])) || provider.name,
-    thumbnail: decodeEntities(imageMatch && imageMatch[1] || ""),
+    title: seriesTitle,
+    thumbnail: seriesThumbnail,
     synopsis,
     related,
     sourceUrl: finalUrl,
@@ -1266,7 +1334,8 @@ export function seriesSlugFromUrl(providerId, seriesUrl) {
   let slug = "";
   // مقطع "anime" في المسار قد يأتي بأحرف كبيرة (روابط التصفح القديمة
   // /Anime/<slug>/) — يُطابَق بلا حساسية لحالة الأحرف حتى لا يضيع السلَغ.
-  if (parts[0].toLowerCase() === "anime" && parts.length >= 2) slug = parts[1];
+  // Shahiid يضع المسلسل أيضاً تحت /series/<slug>/ و/seasons/<slug>/.
+  if ((parts[0].toLowerCase() === "anime" || parts[0].toLowerCase() === "series" || parts[0].toLowerCase() === "seasons") && parts.length >= 2) slug = parts[1];
   else if (parts.length === 1) slug = parts[0];
   return SERIES_SLUG_ALIASES[slug] || slug;
 }
@@ -1288,6 +1357,14 @@ export function seriesSlugFromEpisodeUrl(providerId, episodeUrl) {
     const match = decoded.match(/^\/episode\/(?:انمي-)?(.+?)-(?:الحلقة|episode)-/i);
     return match ? match[1] : "";
   }
+  if (providerId === "shahiid") {
+    // /episodes/<series-slug>-ep-<n>/ — والصيغة العربية
+    // /episodes/أنمي-<series-slug>-الموسم-...-الحلقة-<n>-مترجمة/.
+    const match = decoded.match(/^\/episodes\/(.+?)-ep-\d+\/?$/i);
+    if (match) return match[1];
+    const arabicMatch = decoded.match(/^\/episodes\/أنمي-(.+?)-الموسم-/);
+    return arabicMatch ? arabicMatch[1] : "";
+  }
   const match = decoded.match(/^\/([^/]+?)-episode-\d+/i);
   if (match) return match[1];
   const animeMatch = decoded.match(/^\/anime\/([^/]+?)-episode-\d+/i);
@@ -1306,6 +1383,11 @@ export function deriveSeriesUrlCandidates(providerId, episodeUrl) {
   if (!slug) return [];
   const encoded = encodeURIComponent(slug);
   if (providerId === "witanime") return [origin + "/anime/" + encoded];
+  if (providerId === "shahiid") {
+    // صفحة الموسم /seasons/<slug>/ هي التي تحمل قائمة الحلقات مباشرة؛
+    // صفحة المسلسل /series/<slug>/ تعيد توجيهاً إلى أرشيف مواسم.
+    return [origin + "/seasons/" + encoded + "/", origin + "/series/" + encoded + "/"];
+  }
   if (providerId === "anime4up") {
     // روابط حلقات Anime4Up نفسها تعيش على المرآة الميتة w1.anime4up.rest
     // (تعيد توجيهاً فقط) — يُبنى رابط المسلسل على المرآة العاملة الأولى
@@ -1397,6 +1479,8 @@ const BROWSE_DENY_SLUGS = new Set([
   "how-to-download", "help-information", "privacy-policy", "az-lists", "az-lists-2",
   "forum", "anime-type", "anime-show-dates", "register", "login", "contact", "big-brother",
   "search", "browse", "page", "list-mode", "text-mode",
+  // جذور أرشيف Shahiid ليست صفحات مسلسل: /series/ و/seasons/ و/episodes/.
+  "series", "seasons", "episodes",
 ]);
 
 /**
@@ -1414,6 +1498,12 @@ export function isBrowseSeriesLink(providerId, link) {
   }
   if (providerId === "witanime") {
     return parts.length === 2 && parts[0] === "anime" && !BROWSE_DENY_SLUGS.has(parts[1]);
+  }
+  if (providerId === "shahiid") {
+    // المسلسل تحت /anime/<slug>/ (أفلام) أو /series/<slug>/ أو
+    // /seasons/<slug>/ (مواسم تلفزيونية) — جذور الأرشيف نفسها في
+    // قائمة المنع أعلاه فلا تُقبل كمسلسل.
+    return parts.length === 2 && ["anime", "series", "seasons"].includes(parts[0]) && !BROWSE_DENY_SLUGS.has(parts[1]);
   }
   if (parts.length === 2 && parts[0] === "anime") {
     return !BROWSE_DENY_SLUGS.has(parts[1]);
@@ -2133,6 +2223,13 @@ function playerFromEmbedUrl(src, finalUrl, playerIdFallback) {
     const rumbleMatch = embed.pathname.match(/^\/embed\/(v[A-Za-z0-9]{5,12})\/?$/);
     if (rumbleMatch) {
       return { playerType: "rumble", rumbleVideoId: rumbleMatch[1], embedUrl: embed.toString(), label: "Rumble" };
+    }
+    return null;
+  }
+  if (embed.hostname === "share4max.com") {
+    const shareMatch = embed.pathname.match(/^\/iframe\/([A-Za-z0-9_-]{4,})$/);
+    if (shareMatch) {
+      return { playerType: "share4max", share4maxVideoId: shareMatch[1], embedUrl: embed.toString(), label: "Share4Max" };
     }
     return null;
   }

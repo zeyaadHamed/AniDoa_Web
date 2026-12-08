@@ -29,6 +29,13 @@
  *   2026-12-08. The uploader's Dailymotion videos are being made
  *   private account-wide (11 verified private by 2026-12-08), while the
  *   same episode pages still carry working Ok.ru/Rumble mirrors.
+ * - Shahiid Anime: shahiid-anime.net is WordPress, Arabic-subbed anime
+ *   (anime only, no donghua). Series live under /series/<slug>/ (which
+ *   redirects to a /seasons/?serie=<id> seasons archive) and seasons
+ *   under /seasons/<slug>/ (the page with the episode list); episodes
+ *   under /episodes/<slug>-ep-<n>/ with a Share4Max iframe in raw
+ *   HTML; movies under /anime/<slug>/ with up to 6 servers incl. Ok.ru
+ *   and Videa. No bot wall observed (2026-12-08).
  *
  * searchTemplate: {q} is replaced with the URL-encoded query.
  * browseUrls: listing pages used by the library pages, in priority order.
@@ -51,6 +58,14 @@ export const PROVIDERS = [
     mirrors: ["https://witanime.site", "https://www.witanime.net", "https://witanime.net"],
     searchTemplate: "/search?q={q}",
     browseUrls: ["/"],
+  },
+  {
+    id: "shahiid",
+    name: "Shahiid Anime",
+    kind: "anime",
+    mirrors: ["https://shahiid-anime.net"],
+    searchTemplate: "/?s={q}",
+    browseUrls: ["/series/", "/anime/", "/"],
   },
   {
     id: "animxin",

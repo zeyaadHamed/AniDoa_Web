@@ -510,7 +510,7 @@ test("POST /api/catalog/refresh-latest runs the sync and rotates the series wind
     const firstBody = await first.json();
     assert.equal(first.status, 200);
     assert.equal(firstBody.ok, true);
-    assert.equal(firstBody.summary.catalog.length, 3);
+    assert.equal(firstBody.summary.catalog.length, 4);
     assert.equal(firstBody.summary.series.length, 5);
     assert.deepEqual(
       firstBody.summary.series.map((entry) => entry.playlistId),

@@ -8,8 +8,9 @@
  *   KV: sub:{videoId}           → الترجمة العربية الجاهزة {videoId,source,translatedAt,offset,version,subtitles}
  *   Durable Object SQLite → عدّادات حدود الترجمة (15/ساعة لكل IP، 500/يوم إجمالاً)
  *
- * المصادر والتشغيل: التشغيل من المصادر الثلاثة فقط (Anime4Up وWIT وAnimXin) —
- * مشغلات Dailymotion/Videa المضمّنة داخل AniDoa. لا يوجد أي مسار يوتيوب:
+ * المصادر والتشغيل: التشغيل من كتالوج المصادر (Anime4Up وWIT وAnimXin
+ * وShahiid Anime) — مشغلات Dailymotion/Videa/Ok.ru/Rumble/Share4Max
+ * المضمّنة داخل AniDoa. لا يوجد أي مسار يوتيوب:
  * لا استيراد قوائم تشغيل، ولا مشغل يوتيوب، ولا سحب ترجمة من يوتيوب.
  *
  * نموذج الحماية (v2):
@@ -1078,7 +1079,7 @@ async function getBrowseData(env, providerId, forceRefresh) {
 }
 
 async function handleLibrary(kind, env) {
-  const providerIds = kind === "donghua" ? ["animxin"] : ["anime4up", "witanime"];
+  const providerIds = kind === "donghua" ? ["animxin"] : ["anime4up", "witanime", "shahiid"];
   const results = await Promise.all(providerIds.map(async (id) => {
     try {
       return await getBrowseData(env, id, false);
@@ -1324,7 +1325,7 @@ async function handleWatch(env, url) {
       404
     );
   }
-  // المكتبة فقط: المسلسلات تُضاف من البحث في المصادر الثلاثة.
+  // المكتبة فقط: المسلسلات تُضاف من البحث في المصادر.
   const series = await kvGetJson(env, "playlist:" + playlistId);
   if (!series) {
     return htmlResponse(
@@ -1466,7 +1467,7 @@ async function handleWatch(env, url) {
     return htmlResponse(renderErrorPage("تعذر تشغيل الحلقة داخل AniDoa", (lastError && lastError.message ? lastError.message : "المشغل غير مدعوم.") + " لم نتمكن من إيجاد مشغل يسمح بالتضمين داخل الموقع لهذه الحلقة. الروابط التي جُرّبت: " + attempted.join(" ؛ ") + alternativesNote(fallbackAlternatives)), 502);
   }
   // مسلسلات يوتيوب القديمة (إن وُجدت في KV) غير مدعومة بعد الآن:
-  // التشغيل داخل AniDoa من المصادر الثلاثة فقط.
+  // التشغيل داخل AniDoa من كتالوج المصادر فقط.
   return htmlResponse(
     renderErrorPage(
       "هذا المسلسل غير مدعوم بعد الآن",
@@ -1534,7 +1535,7 @@ export default {
       }
 
       if (path === "/api/catalog/latest" && method === "GET") {
-        const providers = ["anime4up", "witanime", "animxin"];
+        const providers = ["anime4up", "witanime", "animxin", "shahiid"];
         const results = await Promise.all(providers.map((id) => kvGetJson(env, "catalog:latest:" + id)));
         const syncState = await getSyncState(env);
         // نفس الحلقة من مصدرين بطاقة واحدة في الرئيسية.
@@ -1620,12 +1621,12 @@ export default {
         const query = url.searchParams.get("q") || "";
         try {
           if (provider === "all") {
-            // "كل المصادر": يُوسَّع خادمياً إلى المصادر الثلاثة وتُدمج
+            // "كل المصادر": يُوسَّع خادمياً إلى كل المصادر وتُدمج
             // النتائج مع إزالة التكرار (نفس العنوان+النوع مرة واحدة،
             // ويُفضَّل الإدخال الذي يحمل بوستراً) — حتى لا يفشل البحث
             // إن أرسل أي عميل (أو صفحة مخزّنة) provider=all حرفياً.
             const batches = await Promise.all(
-              ["anime4up", "witanime", "animxin"].map(async (providerId) => {
+              ["anime4up", "witanime", "animxin", "shahiid"].map(async (providerId) => {
                 try {
                   return await searchProviderCatalog(providerId, query);
                 } catch (error) {

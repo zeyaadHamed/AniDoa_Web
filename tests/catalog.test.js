@@ -1713,3 +1713,88 @@ describe("Batch 3: Ok.ru / Rumble players restore AnimXin playback (2026-12-08)"
     );
   });
 });
+
+describe("Batch 3.2: Shahiid Anime provider (2026-12-08)", () => {
+  it("extracts a Share4Max iframe player from a Shahiid episode page", async () => {
+    const html = '<iframe src="https://share4max.com/iframe/PFytzTz74TR4g"></iframe>';
+    const episode = await fetchProviderEpisode(
+      "shahiid",
+      "https://shahiid-anime.net/episodes/black-clover-2nd-season-ep-2/",
+      async () => new Response(html, { status: 200 })
+    );
+    assert.equal(episode.players.length, 1);
+    assert.equal(episode.players[0].playerType, "share4max");
+    assert.equal(episode.players[0].share4maxVideoId, "PFytzTz74TR4g");
+    assert.equal(episode.players[0].verified, true);
+  });
+
+  it("derives Shahiid series URLs and slugs from episode and series URLs", () => {
+    assert.deepEqual(
+      deriveSeriesUrlCandidates("shahiid", "https://shahiid-anime.net/episodes/black-clover-2nd-season-ep-2/"),
+      ["https://shahiid-anime.net/seasons/black-clover-2nd-season/", "https://shahiid-anime.net/series/black-clover-2nd-season/"]
+    );
+    assert.equal(seriesSlugFromUrl("shahiid", "https://shahiid-anime.net/series/black-clover/"), "black-clover");
+    assert.equal(seriesSlugFromUrl("shahiid", "https://shahiid-anime.net/seasons/black-clover-2nd-season/"), "black-clover-2nd-season");
+    assert.equal(seriesSlugFromEpisodeUrl("shahiid", "https://shahiid-anime.net/episodes/black-clover-2nd-season-ep-2/"), "black-clover-2nd-season");
+    assert.equal(
+      seriesSlugFromEpisodeUrl("shahiid", "https://shahiid-anime.net/episodes/%D8%A3%D9%86%D9%85%D9%8A-black-clover-%D8%A7%D9%84%D9%85%D9%88%D8%B3%D9%85-%D8%A7%D9%84%D8%AB%D8%A7%D9%86%D9%8A-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-2-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/"),
+      "black-clover"
+    );
+    assert.equal(isBrowseSeriesLink("shahiid", { providerId: "shahiid", url: "https://shahiid-anime.net/series/black-clover/", kind: "series" }), true);
+    assert.equal(isBrowseSeriesLink("shahiid", { providerId: "shahiid", url: "https://shahiid-anime.net/seasons/black-clover-2nd-season/", kind: "series" }), true);
+    assert.equal(isBrowseSeriesLink("shahiid", { providerId: "shahiid", url: "https://shahiid-anime.net/series/", kind: "series" }), false);
+    assert.equal(isBrowseSeriesLink("shahiid", { providerId: "shahiid", url: "https://shahiid-anime.net/episodes/black-clover-2nd-season-ep-2/", kind: "series" }), false);
+  });
+
+  it("searches Shahiid with /?s= and returns season and series links", async () => {
+    const html =
+      '<a href="https://shahiid-anime.net/seasons/black-clover-2nd-season/">انمي Black Clover الموسم الثاني مترجم</a>' +
+      '<a href="https://shahiid-anime.net/series/black-clover/">انمي Black Clover مترجم</a>';
+    const results = await searchProviderCatalog("shahiid", "black clover", async (url) => {
+      assert.ok(String(url).startsWith("https://shahiid-anime.net/?s=black"), "search URL: " + url);
+      return new Response(html, { status: 200 });
+    });
+    assert.equal(results.results.length, 2);
+    assert.ok(results.results.every((r) => r.kind === "series"));
+  });
+
+  it("follows Shahiid season links when /series/ redirects to a seasons archive", async () => {
+    const archiveHtml =
+      '<title>مواسم الأنمي Archive – Shahiid Anime</title>' +
+      '<a href="https://shahiid-anime.net/seasons/black-clover-%D9%85%D8%AA%D8%B1%D8%AC%D9%85/">Black Clover</a>' +
+      '<a href="https://shahiid-anime.net/seasons/black-clover-2nd-season/">Black Clover 2nd Season</a>';
+    const season1Html =
+      '<meta property="og:title" content="انمي Black Clover مترجم">' +
+      '<meta property="og:image" content="https://shahiid-anime.net/wp-content/uploads/black-clover.jpg">' +
+      '<a href="/episodes/black-clover-ep-1/">الحلقة 1</a>';
+    const season2Html =
+      '<meta property="og:title" content="انمي Black Clover Season 2 مترجم">' +
+      '<a href="/episodes/black-clover-2nd-season-ep-2/">الحلقة 2</a>' +
+      '<a href="/episodes/black-clover-2nd-season-ep-3/">الحلقة 3</a>';
+    const series = await fetchProviderSeries("shahiid", "https://shahiid-anime.net/series/black-clover/", async (url) => {
+      const u = String(url);
+      if (u.includes("/seasons/black-clover-2nd-season/")) return new Response(season2Html, { status: 200 });
+      if (u.includes("/seasons/black-clover-")) return new Response(season1Html, { status: 200 });
+      if (u.includes("/series/black-clover/")) return new Response(archiveHtml, { status: 200 });
+      return new Response("not found", { status: 404 });
+    });
+    assert.equal(series.episodeCount, 3);
+    assert.equal(series.title, "انمي Black Clover مترجم");
+    assert.equal(series.thumbnail, "https://shahiid-anime.net/wp-content/uploads/black-clover.jpg");
+    assert.deepEqual(series.episodes.map((e) => e.episodeNumber), [1, 2, 3]);
+  });
+
+  it("discovers recent episode links from the Shahiid homepage", async () => {
+    const latest = await fetchProviderLatest("shahiid", async () =>
+      new Response(
+        '<a href="/episodes/black-clover-2nd-season-ep-10/">انمي Black Clover الموسم الثاني الحلقة 10 مترجمة</a>' +
+        '<a href="/seasons/black-clover-2nd-season/">انمي Black Clover الموسم الثاني مترجم</a>',
+        { status: 200 }
+      )
+    );
+    assert.equal(latest.episodes.length, 1);
+    assert.equal(latest.episodes[0].kind, "episode");
+    assert.equal(latest.episodes[0].url, "https://shahiid-anime.net/episodes/black-clover-2nd-season-ep-10/");
+    assert.equal(latest.providerId, "shahiid");
+  });
+});
