@@ -1978,6 +1978,33 @@ export async function fetchSeriesMeta(providerId, seriesUrl, fetchImpl = fetch) 
             if (resolved.protocol === "https:") thumbnail = resolved.href;
           } catch { /* بلا بوستر */ }
         }
+        if (!thumbnail) {
+          // WIT .onl: صفحة المسلسل بلا og:image — البوستر خلفية CSS على
+          // <div class="image"> داخل بطاقة <div class="anime-card"> في
+          // الشريط الجانبي (215×300)، بينما صور الحلقات بانر 270×165.
+          const cardBg = html.match(/<div[^>]*class=["'][^"']*anime-card[^"']*["'][\s\S]{0,800}?background-image\s*:\s*url\(\s*['"]?(https?:[^'")]+)['"]?\s*\)/i);
+          const bgRaw = decodeEntities(cardBg ? cardBg[1] : "").trim();
+          if (bgRaw) {
+            try {
+              const resolved = new URL(bgRaw, finalUrl);
+              if (resolved.protocol === "https:") thumbnail = resolved.href;
+            } catch { /* بلا بوستر */ }
+          }
+        }
+        if (!thumbnail) {
+          // ملاذ أخير: أول خلفية CSS بمقاس بورتريه (الارتفاع أكبر من
+          // العرض) في الصفحة — بوستر المسلسل لا بانر الحلقات.
+          const bgAll = [...html.matchAll(/background-image\s*:\s*url\(\s*['"]?(https?:[^'")]+)['"]?\s*\)/gi)];
+          for (const bg of bgAll) {
+            const size = String(bg[1] || "").match(/-(\d+)x(\d+)\.(?:webp|jpe?g|png|gif)(?:[?#]|$)/i);
+            if (size && Number(size[2]) > Number(size[1])) {
+              try {
+                const resolved = new URL(bg[1], finalUrl);
+                if (resolved.protocol === "https:") { thumbnail = resolved.href; break; }
+              } catch { /* التالي */ }
+            }
+          }
+        }
         const episodeCount = extractSeriesEpisodes(html, finalUrl, providerId).length;
         if (episodeCount > bestEpisodeCount) bestEpisodeCount = episodeCount;
         if (thumbnail) return { thumbnail, episodeCount };

@@ -2181,6 +2181,28 @@ describe("Batch 5: Shahiid all-servers resolution + entity titles + seasons post
     assert.equal(meta.thumbnail, "https://shahiid-anime.net/wp-content/uploads/2025/11/dreamland.jpg");
     assert.ok(requested.includes("https://shahiid-anime.net/seasons/dreamland/"), "must try the /seasons/ page");
   });
+
+  it("fetchSeriesMeta reads a WIT .onl poster from the anime-card background-image when og:image is absent (2026-12-08)", async () => {
+    const html =
+      '<html><head><title>Bai Ri Cheng Wang</title></head><body>' +
+      '<aside><div class="anime-card"><div class="image" style="background-image:url(\'https://witanime.onl/wp-content/uploads/2026/08/bai-ri-cheng-wang-16-215x300.webp\');"></div></div></aside>' +
+      '<ul class="episodes-lists"><li><a href="https://witanime.onl/episode/bai-ri-cheng-wang-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/" class="image" style="background-image:url(\'https://witanime.onl/wp-content/uploads/2026/07/bai-ri-cheng-wang-270x165.webp\');"></a></li></ul>' +
+      "</body></html>";
+    const fetchImpl = async () => new Response(html, { status: 200 });
+    const meta = await fetchSeriesMeta("witanime", "https://witanime.onl/anime/bai-ri-cheng-wang/", fetchImpl);
+    assert.equal(meta.thumbnail, "https://witanime.onl/wp-content/uploads/2026/08/bai-ri-cheng-wang-16-215x300.webp");
+  });
+
+  it("fetchSeriesMeta falls back to a portrait background-image when no anime-card is present", async () => {
+    const html =
+      '<html><head><title>X</title></head><body>' +
+      '<a href="https://witanime.onl/episode/x-1/" style="background-image:url(\'https://witanime.onl/wp-content/uploads/x-270x165.webp\');"></a>' +
+      '<div style="background-image:url(\'https://witanime.onl/wp-content/uploads/x-215x300.webp\');"></div>' +
+      "</body></html>";
+    const fetchImpl = async () => new Response(html, { status: 200 });
+    const meta = await fetchSeriesMeta("witanime", "https://witanime.onl/anime/x/", fetchImpl);
+    assert.equal(meta.thumbnail, "https://witanime.onl/wp-content/uploads/x-215x300.webp");
+  });
 });
 
 describe("Batch 5 (P2): Shahiid season-archive merge keeps only the requested series (2026-12-08)", () => {
