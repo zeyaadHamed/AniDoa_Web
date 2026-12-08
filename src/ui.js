@@ -712,21 +712,39 @@ function episodeNavHtml(series, episodes, currentIndex, extraQuery) {
  * صفحة مكتبة (دونغهوا أو أنمي): شبكة بطاقات حقيقية من قوائم المصادر،
  * مع بحث فوري داخل الصفحة. كل بطاقة تفتح صفحة المسلسل الحقيقية.
  */
-export function renderLibraryPage(kind, browseResults) {
+export function renderLibraryPage(kind, browseResults, opts) {
   const isDonghua = kind === "donghua";
   const title = isDonghua ? "مكتبة الدونغهوا" : "مكتبة الأنمي";
   const subtitle = isDonghua
     ? "كل الدونغهوا من AnimXin — تصفّح القائمة، افتح أي مسلسل لعرض حلقاته، وأضفه إلى مكتبتك لمشاهدته داخل AniDoa."
     : "كل الأنمي من WIT و Anime4Up و Shahiid Anime — تصفّح القائمة، افتح أي مسلسل لعرض حلقاته، وأضفه إلى مكتبتك لمشاهدته داخل AniDoa.";
   const results = Array.isArray(browseResults) ? browseResults : [];
+  const options = opts || {};
+  const pageItems = Array.isArray(options.pageItems) ? options.pageItems : null;
+  const page = Number.isInteger(options.page) && options.page > 0 ? options.page : 1;
+  const totalPages = Number.isInteger(options.totalPages) && options.totalPages > 0 ? options.totalPages : 1;
+  const totalCount = Number.isInteger(options.totalCount) ? options.totalCount : null;
+  const basePath = typeof options.basePath === "string" && options.basePath ? options.basePath : (isDonghua ? "/library/donghua" : "/library/anime");
   const cards = [];
   const errors = [];
-  for (const result of results) {
-    const items = Array.isArray(result.series) ? result.series : [];
-    // لا تُطبع تفاصيل الخطأ الخام للزوار (مثل "HTTP 403") — سطر نظيف فقط.
-    if (!items.length && result.error) errors.push(result.providerName + " غير متاح حالياً");
-    for (const item of items) {
-      cards.push({ ...item, providerName: result.providerName });
+  if (pageItems) {
+    for (const item of pageItems) cards.push({ ...item });
+  } else {
+    for (const result of results) {
+      const items = Array.isArray(result.series) ? result.series : [];
+      // لا تُطبع تفاصيل الخطأ الخام للزوار (مثل "HTTP 403") — سطر نظيف فقط.
+      if (!items.length && result.error) errors.push(result.providerName + " غير متاح حالياً");
+      for (const item of items) {
+        cards.push({ ...item, providerName: result.providerName });
+      }
+    }
+  }
+  // أخطاء المصادر تُعرض حتى مع ترقيم الصفحات (pageItems يخفي قوائم
+  // المصادر الفارغة).
+  if (pageItems) {
+    for (const result of results) {
+      const items = Array.isArray(result.series) ? result.series : [];
+      if (!items.length && result.error) errors.push(result.providerName + " غير متاح حالياً");
     }
   }
   const cardsHtml = cards
@@ -766,16 +784,40 @@ export function renderLibraryPage(kind, browseResults) {
       );
     })
     .join("");
+  // ترقيم صفحات المكتبة الكاملة (الفهرس العميق): أرقام حول الصفحة
+  // الحالية مع السابق/التالي.
+  let pagerHtml = "";
+  if (totalPages > 1) {
+    const pageLinks = [];
+    const from = Math.max(1, page - 2);
+    const to = Math.min(totalPages, page + 2);
+    for (let p = from; p <= to; p++) {
+      pageLinks.push(
+        p === page
+          ? '<span class="chip active">' + p + "</span>"
+          : '<a class="chip" href="' + basePath + "?page=" + p + '">' + p + "</a>"
+      );
+    }
+    pagerHtml =
+      '<div class="pager" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center;margin:24px 0 8px">' +
+      (page > 1 ? '<a class="chip" href="' + basePath + "?page=" + (page - 1) + '">‹ السابقة</a>' : "") +
+      pageLinks.join("") +
+      (page < totalPages ? '<a class="chip" href="' + basePath + "?page=" + (page + 1) + '">التالية ›</a>' : "") +
+      "</div>";
+  }
   const body =
     '<section class="lib-hero"><div class="section-kicker">' + (isDonghua ? "DONGHUA LIBRARY" : "ANIME LIBRARY") + "</div>" +
     "<h1>" + title + "</h1>" +
     '<p class="subtitle">' + subtitle + "</p></section>" +
     '<div class="filter-bar"><input id="libraryFilter" type="search" placeholder="ابحث داخل هذه المكتبة..." aria-label="بحث داخل المكتبة"></div>' +
+    (totalCount !== null
+      ? '<p class="subtitle">المكتبة: ' + totalCount + ' عمل — الصفحة ' + page + ' من ' + totalPages + (totalPages > 1 ? " — البحث هنا يصفّي الصفحة الحالية فقط، وللبحث في المكتبة كاملة استخدم بحث الموقع." : "") + "</p>"
+      : "") +
     (errors.length
       ? '<div class="alert show info">' + errors.map((e) => escapeHtml(e)).join("<br>") + "</div>"
       : "") +
     (cards.length
-      ? '<div class="grid" id="libraryGrid">' + cardsHtml + "</div>"
+      ? '<div class="grid" id="libraryGrid">' + cardsHtml + "</div>" + pagerHtml
       : '<div class="empty"><b>لا توجد مسلسلات بعد</b>تعذّر جلب قوائم المصادر الآن. حدّث الصفحة بعد قليل.</div>') +
     '<div id="noLibraryResults" class="empty" style="display:none"><b>لا توجد نتائج مطابقة</b>جرّب كلمة بحث أخرى.</div>';
   const script =

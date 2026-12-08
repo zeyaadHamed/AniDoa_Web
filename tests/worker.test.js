@@ -2748,3 +2748,74 @@ test("Batch 5: GET /series?provider=anime4up&episodeUrl= resolves One Piece from
     globalThis.fetch = originalFetch;
   }
 });
+
+test("GET /library/anime excludes donghua titles, merges the deep index and paginates (Final batch)", async () => {
+  const now = new Date().toISOString();
+  const indexEntries = {};
+  for (let i = 1; i <= 65; i++) {
+    const title = "Index Anime " + String(i).padStart(3, "0");
+    indexEntries[title.toLowerCase()] = {
+      providerId: "witanime",
+      title,
+      url: "https://witanime.onl/anime/index-anime-" + String(i).padStart(3, "0") + "/",
+      thumbnail: "",
+      kind: "series",
+      fromIndex: true,
+    };
+  }
+  const seed = {
+    "browse:anime4up": JSON.stringify({
+      providerId: "anime4up", providerName: "Anime4Up", series: [
+        { providerId: "anime4up", title: "One Piece", url: "https://animee4up.com/anime/one-piece-gfjgfh/", thumbnail: "", kind: "series" },
+      ], fetchedAt: now, error: null,
+    }),
+    "browse:witanime": JSON.stringify({
+      providerId: "witanime", providerName: "WIT", series: [
+        { providerId: "witanime", title: "Shiguang Dailiren", url: "https://witanime.onl/anime/shiguang-dailiren/", thumbnail: "", kind: "series" },
+        { providerId: "witanime", title: "Naruto", url: "https://witanime.onl/anime/naruto/", thumbnail: "", kind: "series" },
+      ], fetchedAt: now, error: null,
+    }),
+    "browse:shahiid": JSON.stringify({
+      providerId: "shahiid", providerName: "Shahiid Anime", series: [
+        { providerId: "shahiid", title: "Xian Wang de Richang Shenghuo", url: "https://shahiid-anime.net/series/xian-wang/", thumbnail: "", kind: "series" },
+      ], fetchedAt: now, error: null,
+    }),
+    "catalog:index:witanime": JSON.stringify({ version: 1, entries: indexEntries, updatedAt: now }),
+    "catalog:donghua-titles:v1": JSON.stringify({ titles: ["shiguang dailiren"], count: 1, updatedAt: now }),
+  };
+  const env = { ANIDOA_KV: makeKv(seed) };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("Network should not be called for fresh browse cache"); };
+  try {
+    const page1 = await worker.fetch(new Request("https://anidoa.test/library/anime"), env);
+    const html1 = await page1.text();
+    assert.equal(page1.status, 200);
+    assert.match(html1, /المكتبة: 67 عمل/);
+    assert.match(html1, /الصفحة 1 من 2/);
+    assert.ok(!html1.includes("Shiguang Dailiren"), "donghua must not appear in the anime library");
+    assert.ok(!html1.includes("Xian Wang"), "donghua must not appear in the anime library");
+    assert.match(html1, /One Piece/);
+    assert.match(html1, /Naruto/);
+    assert.match(html1, /Index Anime 001/);
+    assert.match(html1, /href="\/library\/anime\?page=2"/);
+
+    const page2 = await worker.fetch(new Request("https://anidoa.test/library/anime?page=2"), env);
+    const html2 = await page2.text();
+    assert.equal(page2.status, 200);
+    assert.match(html2, /الصفحة 2 من 2/);
+    assert.match(html2, /Index Anime 065/);
+    assert.match(html2, /href="\/library\/anime\?page=1"/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("GET /api/catalog/index-status reports per-provider progress", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const response = await worker.fetch(new Request("https://anidoa.test/api/catalog/index-status"), env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(Object.keys(body.metas).sort(), ["anime4up", "animxin", "shahiid", "witanime"]);
+  assert.equal(body.metas.anime4up, null);
+  assert.equal(body.donghuaTitles, 0);
+});

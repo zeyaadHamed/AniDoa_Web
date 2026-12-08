@@ -452,6 +452,25 @@ describe("renderLibraryPage", () => {
     assert.ok(!html.includes("HTTP 403"), "raw HTTP error must not be printed to visitors");
     assert.ok(html.includes("لا توجد مسلسلات بعد"), "empty state missing");
   });
+
+  it("renders the total count and pager when paginating the full index (Final batch)", async () => {
+    const { renderLibraryPage } = await import("../src/ui.js");
+    const pageItems = [
+      { providerId: "anime4up", providerName: "Anime4Up", title: "One Piece", url: "https://animee4up.com/anime/one-piece-gfjgfh/", thumbnail: "", kind: "series" },
+    ];
+    const html = renderLibraryPage("anime", [
+      { providerId: "anime4up", providerName: "Anime4Up", series: pageItems, fetchedAt: new Date().toISOString(), error: null },
+    ], { page: 1, totalPages: 42, totalCount: 2459, pageItems, basePath: "/library/anime" });
+    assert.ok(html.includes("المكتبة: 2459 عمل"), "total count missing");
+    assert.ok(html.includes("الصفحة 1 من 42"), "page indicator missing");
+    assert.ok(html.includes('href="/library/anime?page=2"'), "next page link missing");
+    assert.ok(html.includes("التالية"), "next label missing");
+    const last = renderLibraryPage("anime", [
+      { providerId: "anime4up", providerName: "Anime4Up", series: pageItems, fetchedAt: new Date().toISOString(), error: null },
+    ], { page: 42, totalPages: 42, totalCount: 2459, pageItems, basePath: "/library/anime" });
+    assert.ok(last.includes('href="/library/anime?page=41"'), "previous page link missing");
+    assert.ok(!last.includes("?page=43"), "pager must not link past the last page");
+  });
 });
 
 describe("renderSeriesPage", () => {

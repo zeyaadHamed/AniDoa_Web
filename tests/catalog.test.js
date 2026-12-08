@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks, humanizeSlug, fixBareEpisodeTitles } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -2343,5 +2343,44 @@ describe("Batch 5 (P2): Shahiid season-archive merge keeps only the requested se
     assert.match(series.title, /One Piece/);
     assert.ok(!calls.some((u) => u.includes("تبليغ") || u.includes("fool-night")), "the report link must never be fetched as a season");
     assert.ok(series.episodes.every((ep) => !ep.url.includes("gyojin") && !ep.url.includes("heroines")));
+  });
+});
+
+describe("Final batch: humanizeSlug + bare WIT episode titles (2026-12-08)", () => {
+  it("humanizes slugs into readable titles", () => {
+    assert.equal(humanizeSlug("shinseiki-evangelion"), "Shinseiki Evangelion");
+    assert.equal(humanizeSlug("yuu☆yuu☆hakusho"), "Yuu Yuu Hakusho");
+    assert.equal(humanizeSlug("slam-dunk"), "Slam Dunk");
+    assert.equal(humanizeSlug("dragon-ball-z"), "Dragon Ball Z");
+    assert.equal(humanizeSlug("one-piece-مترجم"), "One Piece");
+    assert.equal(humanizeSlug(""), "");
+  });
+
+  it("prefixes bare episode titles with the series name from the URL", () => {
+    const results = [
+      { providerId: "witanime", title: "الحلقة 24", url: "https://witanime.onl/episode/shinseiki-evangelion-الحلقة-24-مترجمة/", thumbnail: "", kind: "episode" },
+      { providerId: "witanime", title: "الحلقة 1", url: "https://witanime.onl/episode/the-first-slam-dunk-الحلقة-1-مترجمة-episode/", thumbnail: "", kind: "episode" },
+      { providerId: "witanime", title: "One Piece الحلقة 1158", url: "https://witanime.onl/episode/one-piece-الحلقة-1158-مترجمة/", thumbnail: "", kind: "episode" },
+      { providerId: "witanime", title: "Naruto Shippuden", url: "https://witanime.onl/anime/naruto-shippuuden/", thumbnail: "", kind: "series" },
+    ];
+    fixBareEpisodeTitles(results, "witanime");
+    assert.equal(results[0].title, "Shinseiki Evangelion — الحلقة 24");
+    assert.equal(results[1].title, "The First Slam Dunk — الحلقة 1");
+    assert.equal(results[2].title, "One Piece الحلقة 1158");
+    assert.equal(results[3].title, "Naruto Shippuden");
+  });
+
+  it("searchProviderCatalog titles bare WIT episode rows", async () => {
+    const html =
+      '<html><body>' +
+      '<a href="https://witanime.onl/episode/shinseiki-evangelion-الحلقة-24-مترجمة/">الحلقة 24</a>' +
+      '<a href="https://witanime.onl/anime/shinseiki-evangelion/">Shinseiki Evangelion</a>' +
+      '</body></html>';
+    const result = await searchProviderCatalog("witanime", "evangelion", async () => ({
+      ok: true, status: 200, url: "https://witanime.onl/?s=evangelion", text: async () => html,
+    }));
+    const episode = result.results.find((r) => r.kind === "episode");
+    assert.ok(episode, "episode result present");
+    assert.equal(episode.title, "Shinseiki Evangelion — الحلقة 24");
   });
 });

@@ -463,6 +463,9 @@ export async function searchProviderCatalog(providerId, query, fetchImpl = fetch
       const html = await response.text();
       const results = parseCatalogLinks(html, finalUrl, providerId, normalizedQuery);
       if (results.length) {
+        // نتائج حلقات بلا عنوان مسلسل ("الحلقة 1" وحدها في WIT) تُعنوَن
+        // باسم مسلسلها المشتق من رابط الحلقة حتى تُقرأ في البحث.
+        fixBareEpisodeTitles(results, providerId);
         return { providerId, providerName: provider.name, query: normalizedQuery, results, searchedMirror: origin };
       }
       loadedWithoutResults = true;
@@ -1834,6 +1837,53 @@ export function normalizeSeriesName(title) {
     .replace(/^(?:جميع حلقات(?: انمي)?|انمي|مسلسل)\s+/i, "")
     .replace(/\s+(?:مترجم(?:ة)?(?: اون\s?لاين)?|اون\s?لاين)\s*$/i, "")
     .trim();
+}
+
+/**
+ * عنوان مقروء من سلَغ مصدر (للفهرس العميق ونتائج الحلقات العارية):
+ * "shinseiki-evangelion" ← "Shinseiki Evangelion"، و"yuu☆yuu☆hakusho"
+ * ← "Yuu Yuu Hakusho". تُزال اللواحق العربية (مترجم/مدبلج) وعلامات
+ * الفصل (شرطة/شرطة سفلية/☆) وتُكبَّر أوائل الكلمات اللاتينية.
+ */
+export function humanizeSlug(slug) {
+  let s = String(slug || "");
+  try {
+    s = decodeURIComponent(s);
+  } catch {
+    // يُبقي السلَغ المشفّر كما هو.
+  }
+  s = s
+    .replace(/[-_☆★.]+/g, " ")
+    // ملاحظة: \b في جافاسكريبت ASCII فقط فلا يطابق حدود الكلمات العربية —
+    // تُزال الكلمات العربية بحدود بداية/نهاية نص أو مسافة صريحة.
+    .replace(/(?:^|\s)(?:مترجم|مترجمة|مدبلج|مدبلجة|انمي|مسلسل|اون\s?لاين|الموسم|الجزء)(?=\s|$)/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!s) return "";
+  return s
+    .split(" ")
+    .map((word) => (/[a-z]/i.test(word) ? word.charAt(0).toUpperCase() + word.slice(1) : word))
+    .join(" ");
+}
+
+/**
+ * نتائج حلقات بلا عنوان مسلسل ("الحلقة 1" وحدها في بحث WIT): يُشتق
+ * اسم المسلسل من سلَغ رابط الحلقة فيُعرض "Shinseiki Evangelion —
+ * الحلقة 24" بدل "الحلقة 24" عارية. تُطبَّق على نتائج البحث فقط،
+ * لا على قوائم الحلقات في صفحات المسلسلات (أزرارها أرقام فقط).
+ */
+const BARE_EPISODE_TITLE = /^(?:الحلقة|episode|ep\.?)\s*\d+\s*$/i;
+
+export function fixBareEpisodeTitles(results, providerId) {
+  for (const item of Array.isArray(results) ? results : []) {
+    if (!item || item.kind !== "episode" || typeof item.title !== "string") continue;
+    if (!BARE_EPISODE_TITLE.test(item.title.trim())) continue;
+    const slug = seriesSlugFromEpisodeUrl(providerId, item.url);
+    if (!slug) continue;
+    const name = humanizeSlug(slug);
+    if (name) item.title = name + " — " + item.title.trim();
+  }
+  return results;
 }
 
 /**

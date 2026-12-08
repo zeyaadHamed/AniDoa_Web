@@ -42,6 +42,15 @@ import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, pars
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
 import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists, latestEpisodeSeriesTitle, cleanCatalogTitle } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
+import {
+  stepCatalogIndex,
+  loadCatalogIndex,
+  loadDonghuaTitleSet,
+  searchCatalogIndex,
+  isDonghuaTitle,
+  INDEX_META_KEY,
+  DONGHUA_TITLES_KEY,
+} from "./indexer.js";
 import { translateSubtitles, getActiveModel } from "./translator.js";
 import { renderHome, renderExternalWatchPage, renderErrorPage, renderLibraryPage, renderSeriesPage, logoSVG } from "./ui.js";
 import {
@@ -893,6 +902,21 @@ async function runCatalogSync(env) {
   } catch (e) {
     summary.catalog = [{ error: (e && e.message) || "فشل تحديث الكتالوج" }];
   }
+  // الفهرس العميق: خطوة مشي واحدة لكل مصدر في كل تشغيل مجدول —
+  // الأرشيف الكامل يُبنى تدريجياً خلال يومين تقريباً ثم يُعاد أسبوعياً.
+  try {
+    const steps = [];
+    for (const providerId of ["anime4up", "witanime", "shahiid", "animxin"]) {
+      try {
+        steps.push(await stepCatalogIndex(env, providerId));
+      } catch (e) {
+        steps.push({ providerId, error: (e && e.message) || "فشل خطوة الفهرس" });
+      }
+    }
+    summary.index = steps;
+  } catch (e) {
+    summary.index = [{ error: (e && e.message) || "فشل مشي الفهرس" }];
+  }
   try {
     summary.series = await refreshImportedProviderSeries(env);
   } catch (e) {
@@ -1229,6 +1253,42 @@ async function getPopularData(env, providerId, forceRefresh) {
 }
 
 /**
+ * دمج إدخالات الفهرس العميق في قائمة تصفح مصدر: القائمة المجلوبة من
+ * الصفحة الرئيسية للمصدر تحوي 20–60 عنواناً فقط؛ الفهرس يكملها بكل
+ * الأرشيف. تُدمج عند القراءة لا عند الحفظ، فيظهر نمو الفهرس فوراً.
+ * إدخالات بلا بوستر تُعرض ببطاقة بديلة حتى تُثري لاحقاً.
+ */
+async function mergeIndexIntoBrowse(env, providerId, data) {
+  if (providerId !== "anime4up" && providerId !== "witanime" && providerId !== "shahiid") return data;
+  try {
+    const entries = await loadCatalogIndex(env, providerId);
+    const keys = Object.keys(entries || {});
+    if (!keys.length) return { ...data, indexTotal: 0 };
+    const existing = new Set(
+      (Array.isArray(data.series) ? data.series : []).map((item) => normalizeSeriesName(item.title))
+    );
+    const extra = [];
+    for (const key of keys) {
+      if (existing.has(key)) continue;
+      const entry = entries[key];
+      if (!entry || !entry.url) continue;
+      extra.push({
+        providerId,
+        title: entry.title,
+        url: entry.url,
+        thumbnail: entry.thumbnail || "",
+        kind: "series",
+        fromIndex: true,
+      });
+    }
+    extra.sort((a, b) => String(a.title).localeCompare(String(b.title)));
+    return { ...data, series: [...(data.series || []), ...extra], indexTotal: keys.length };
+  } catch {
+    return data;
+  }
+}
+
+/**
  * قوائم تصفح المكتبات: تُحفظ في KV ساعة كاملة حتى تفتح صفحات المكتبة
  * فوراً، وتُحدَّث من المصدر عند انتهاء الصلاحية أو بطلب صريح.
  */
@@ -1237,7 +1297,7 @@ async function getBrowseData(env, providerId, forceRefresh) {
   const cached = await kvGetJson(env, key);
   if (!forceRefresh && cached && cached.fetchedAt && Array.isArray(cached.series)) {
     const age = Date.now() - Date.parse(cached.fetchedAt);
-    if (Number.isFinite(age) && age < BROWSE_TTL_MS) return cached;
+    if (Number.isFinite(age) && age < BROWSE_TTL_MS) return mergeIndexIntoBrowse(env, providerId, cached);
   }
   try {
     const fresh = await fetchProviderBrowse(providerId);
@@ -1246,21 +1306,63 @@ async function getBrowseData(env, providerId, forceRefresh) {
     // النتيجة الفارغة تُحفظ فوق القائمة الجيدة فتفرغ المكتبة حتى إصلاح
     // المصدر. تُعرض آخر نسخة محفوظة مع ملاحظة الخطأ بدل صفحة فارغة.
     if ((!fresh.series || fresh.series.length === 0) && cached && Array.isArray(cached.series) && cached.series.length > 0) {
-      return { ...cached, error: (fresh && fresh.error) || "تعذر تحديث القائمة — تُعرض آخر نسخة محفوظة." };
+      return mergeIndexIntoBrowse(env, providerId, { ...cached, error: (fresh && fresh.error) || "تعذر تحديث القائمة — تُعرض آخر نسخة محفوظة." });
     }
     try {
       await kvPutJson(env, key, fresh);
     } catch (e) {
       console.error("[AniDoa] Browse cache save failed:", e && e.message);
     }
-    return fresh;
+    return mergeIndexIntoBrowse(env, providerId, fresh);
   } catch (error) {
-    if (cached && Array.isArray(cached.series)) return { ...cached, error: (error && error.message) || "فشل التحديث" };
+    if (cached && Array.isArray(cached.series)) return mergeIndexIntoBrowse(env, providerId, { ...cached, error: (error && error.message) || "فشل التحديث" });
     throw error;
   }
 }
 
-async function handleLibrary(kind, env) {
+/**
+ * بحث مصدر مع استشارة فهرسه العميق: البحث الحي أولاً، ثم نتائج الفهرس
+ * التي فاتها (عناوين قديمة يفشل بحث المصدر نفسه في إيجادها، مثل
+ * "yu yu hakusho" على Anime4Up و"dragon-ball-z" على WIT). نتائج الفهرس
+ * تفتح صفحة المسلسل الحقيقية — العدد والبوستر يُجلبان حياً من الصفحة.
+ * AnimXin بلا فهرس مسلسلات (خريطة الدونغهوا للمقارنة فقط) فيُبحث حياً.
+ */
+async function searchWithIndex(env, providerId, query) {
+  let live;
+  try {
+    live = await searchProviderCatalog(providerId, query);
+  } catch (error) {
+    live = {
+      providerId,
+      providerName: providerId,
+      query,
+      results: [],
+      error: error && error.message ? error.message : "تعذر البحث",
+    };
+  }
+  if (providerId === "anime4up" || providerId === "witanime" || providerId === "shahiid") {
+    try {
+      const entries = await loadCatalogIndex(env, providerId);
+      const found = searchCatalogIndex(entries, query, 10);
+      const have = new Set(
+        (live.results || []).map((item) => normalizeSeriesName(item.title) + "|" + (item.kind || ""))
+      );
+      const extra = found.filter(
+        (item) => !have.has(normalizeSeriesName(item.title) + "|series")
+      );
+      if (extra.length) {
+        live = { ...live, results: [...(live.results || []), ...extra] };
+      }
+    } catch {
+      // الفهرس تحسين فقط — فشله لا يُفشل البحث الحي.
+    }
+  }
+  return live;
+}
+
+const LIBRARY_PAGE_SIZE = 60;
+
+async function handleLibrary(kind, env, page) {
   const providerIds = kind === "donghua" ? ["animxin"] : ["anime4up", "witanime", "shahiid"];
   const results = await Promise.all(providerIds.map(async (id) => {
     try {
@@ -1270,15 +1372,48 @@ async function handleLibrary(kind, env) {
       return { providerId: id, providerName: (provider && provider.name) || id, series: [], error: (error && error.message) || "تعذر جلب القائمة." };
     }
   }));
-  // المسلسل نفسه في مصدرين بطاقة واحدة: يُدمج عبر المصادر قبل العرض
-  // (مع بقاء بنية كل مصدر — شارة المصدر ورسائل الخطأ — كما هي).
+  // P10d — مكتبة الأنمي أنمي فقط: تُستبعد عناوين الدونغهوا التي تتسرب
+  // من WIT أساساً (Shiguang Dailiren وXian Wang وTu Bian Yingxiong
+  // Baba) بمطابقتها مع مجموعة عناوين AnimXin + قائمة احتياطية.
+  let donghuaSet = null;
+  if (kind === "anime") {
+    try {
+      donghuaSet = await loadDonghuaTitleSet(env);
+    } catch {
+      donghuaSet = new Set();
+    }
+  }
   const allSeries = results.flatMap((result) => Array.isArray(result.series) ? result.series : []);
-  const kept = new Set(dedupeCatalogItems(allSeries));
-  const mergedResults = results.map((result) => ({
-    ...result,
-    series: (Array.isArray(result.series) ? result.series : []).filter((item) => kept.has(item)),
+  const filtered = kind === "anime"
+    ? allSeries.filter((item) => !isDonghuaTitle(item.title, donghuaSet))
+    : allSeries;
+  // المسلسل نفسه في مصدرين بطاقة واحدة: يُدمج عبر المصادر قبل العرض.
+  const deduped = dedupeCatalogItems(filtered);
+  const providerNameById = new Map(
+    results.map((result) => [result.providerId, result.providerName || result.providerId])
+  );
+  // البطاقات المجلوبة (بوسترات) أولاً بترتيبها، ثم إدخالات الفهرس
+  // أبجدياً — حتى لا تدفن البطاقات الغنية تحت آلاف العناوين.
+  const scraped = deduped.filter((item) => !item.fromIndex);
+  const indexed = deduped
+    .filter((item) => item.fromIndex)
+    .sort((a, b) => String(a.title).localeCompare(String(b.title)));
+  const ordered = [...scraped, ...indexed].map((item) => ({
+    ...item,
+    providerName: providerNameById.get(item.providerId) || item.providerName || "",
   }));
-  return htmlResponse(renderLibraryPage(kind, mergedResults));
+  const totalCount = ordered.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / LIBRARY_PAGE_SIZE));
+  const currentPage = Math.max(1, Math.min(Number.isInteger(page) ? page : 1, totalPages));
+  const start = (currentPage - 1) * LIBRARY_PAGE_SIZE;
+  const pageItems = ordered.slice(start, start + LIBRARY_PAGE_SIZE);
+  return htmlResponse(renderLibraryPage(kind, results, {
+    page: currentPage,
+    totalPages,
+    totalCount,
+    pageItems,
+    basePath: kind === "donghua" ? "/library/donghua" : "/library/anime",
+  }));
 }
 
 /**
@@ -1864,6 +1999,30 @@ export default {
         return jsonResponse({ ok: true, summary });
       }
 
+      if (path === "/api/catalog/index-step" && method === "POST") {
+        const only = url.searchParams.get("provider") || "";
+        const targets = only ? [only] : ["anime4up", "witanime", "shahiid", "animxin"];
+        const steps = [];
+        for (const providerId of targets) {
+          try {
+            steps.push(await stepCatalogIndex(env, providerId));
+          } catch (error) {
+            steps.push({ providerId, error: error && error.message ? error.message : "فشل خطوة الفهرس" });
+          }
+        }
+        return jsonResponse({ ok: true, steps });
+      }
+
+      if (path === "/api/catalog/index-status" && method === "GET") {
+        const providers = ["anime4up", "witanime", "shahiid", "animxin"];
+        const metas = {};
+        for (const providerId of providers) {
+          metas[providerId] = (await kvGetJson(env, INDEX_META_KEY(providerId))) || null;
+        }
+        const donghua = await kvGetJson(env, DONGHUA_TITLES_KEY);
+        return jsonResponse({ metas, donghuaTitles: (donghua && donghua.count) || 0 });
+      }
+
       if (path === "/api/relations" && method === "GET") {
         const playlistId = url.searchParams.get("playlist") || "";
         const title = url.searchParams.get("title") || "";
@@ -1945,7 +2104,7 @@ export default {
             const batches = await Promise.all(
               ["anime4up", "witanime", "animxin", "shahiid"].map(async (providerId) => {
                 try {
-                  return await searchProviderCatalog(providerId, query);
+                  return await searchWithIndex(env, providerId, query);
                 } catch (error) {
                   return { providerId, providerName: providerId, query, results: [], error: error && error.message ? error.message : "تعذر البحث" };
                 }
@@ -1955,7 +2114,7 @@ export default {
             // مواسم العمل نفسه بطاقة واحدة مع منتقي مواسم (Batch 2).
             return jsonResponse({ providerId: "all", providerName: "كل المصادر", query, results: groupSeasonEntries(merged) });
           }
-          const result = await searchProviderCatalog(provider, query);
+          const result = await searchWithIndex(env, provider, query);
           return jsonResponse({ ...result, results: groupSeasonEntries(result.results || []) });
         } catch (error) {
           return errorResponse(error && error.message ? error.message : "تعذر البحث في المصدر.", 400);
@@ -1989,11 +2148,13 @@ export default {
       }
 
       if (path === "/library/donghua" && method === "GET") {
-        return await handleLibrary("donghua", env);
+        const page = Number.parseInt(url.searchParams.get("page") || "1", 10);
+        return await handleLibrary("donghua", env, page);
       }
 
       if (path === "/library/anime" && method === "GET") {
-        return await handleLibrary("anime", env);
+        const page = Number.parseInt(url.searchParams.get("page") || "1", 10);
+        return await handleLibrary("anime", env, page);
       }
 
       if (path === "/series" && method === "GET") {

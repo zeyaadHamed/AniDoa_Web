@@ -1,0 +1,540 @@
+/**
+ * AniDoa — indexer.js
+ * الفهرس العميق للكتالوج: مكتبة الأنمي يجب أن تحوي كل الأنمي حرفياً،
+ * لا أول 50–60 عنواناً من الصفحة الرئيسية فقط. كل مصدر يُمشى أرشيفه
+ * الكامل على دفعات صغيرة (خطوة كرون واحدة كل ساعة) ويُخزَّن في KV:
+ *
+ * - Anime4Up: خرائط موقع المسلسلات anime-sitemap{,2,3}.xml ‏(2459 رابطاً؛
+ *   بعض السلَغات مشفّرة مثل drdfagon-bqsall-fdz لـ Dragon Ball Z، فالعنوان
+ *   يُشتق من السلَغ ويُصحَّح لاحقاً من البحث الحي).
+ * - Shahiid: أرشيف /series/ المرقّم (32 صفحة × 55 بطاقة، بعناوين وبوسترات
+ *   حقيقية من HTML).
+ * - WIT: لا أرشيف مسلسلات مرقّم ولا خريطة مسلسلات — أرشيفه الوحيد الكامل
+ *   خرائط الحلقات episode-sitemap{1..130}.xml؛ يُشتق المسلسل من رابط
+ *   الحلقة /episode/<slug>-الحلقة-<n>-مترجمة/ ← /anime/<slug>/.
+ * - AnimXin: خريطة anime-sitemap.xml ‏(307 دونغهوا) — لا فهرس مسلسلات
+ *   بل مجموعة عناوين الدونغهوا لتصنيف مكتبة الأنمي (P10d).
+ *
+ * البحث يستشير الفهرس مع البحث الحي، فتظهر عناوين قديمة (1993 مثلاً)
+ * حتى عندما يفشل بحث المصدر نفسه في إيجادها (بحث WIT يفشل في
+ * "dragon-ball-z" رغم وجود المسلسل، وبحث Anime4Up يفشل في
+ * "yu yu hakusho" لأن السلَغ yuu☆yuu☆hakusho).
+ */
+
+import {
+  normalizeSeriesName,
+  humanizeSlug,
+  parseCatalogLinks,
+  seriesSlugFromEpisodeUrl,
+} from "./catalog.js";
+
+export const INDEX_KEY = (providerId) => "catalog:index:" + providerId;
+export const INDEX_META_KEY = (providerId) => "catalog:index-meta:" + providerId;
+export const DONGHUA_TITLES_KEY = "catalog:donghua-titles:v1";
+// إعادة مشي الأرشيف كاملاً أسبوعياً لالتقاط الجديد وحذف الميت.
+export const INDEX_REWALK_MS = 7 * 24 * 60 * 60 * 1000;
+
+const FETCH_TIMEOUT_MS = 9000;
+const INDEX_HEADERS = {
+  Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+  "Accept-Language": "ar,en-US;q=0.9,en;q=0.8",
+  "User-Agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+};
+
+function indexFetchOptions() {
+  return {
+    method: "GET",
+    redirect: "follow",
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    headers: INDEX_HEADERS,
+  };
+}
+
+async function kvGetJsonLocal(env, key) {
+  try {
+    const raw = await env.ANIDOA_KV.get(key);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+async function kvPutJsonLocal(env, key, value) {
+  await env.ANIDOA_KV.put(key, JSON.stringify(value));
+}
+
+/**
+ * مصادر المشي: chunk = كم وحدة (ملف خريطة/صفحة أرشيف) في خطوة واحدة.
+ */
+export const INDEX_SOURCES = {
+  anime4up: {
+    kind: "sitemap",
+    files: [
+      "https://animee4up.com/anime-sitemap.xml",
+      "https://animee4up.com/anime-sitemap2.xml",
+      "https://animee4up.com/anime-sitemap3.xml",
+    ],
+    chunk: 1,
+  },
+  shahiid: {
+    kind: "archive",
+    base: "https://shahiid-anime.net/series/",
+    chunk: 3,
+  },
+  witanime: {
+    kind: "episode-sitemap",
+    base: "https://witanime.onl/episode-sitemap",
+    suffix: ".xml",
+    count: 130,
+    chunk: 5,
+  },
+  animxin: {
+    kind: "sitemap",
+    files: ["https://animxin.asia/anime-sitemap.xml"],
+    chunk: 1,
+    donghuaSet: true,
+  },
+};
+
+export function parseSitemapLocs(xml) {
+  const out = [];
+  if (typeof xml !== "string") return out;
+  const pattern = /<loc>\s*([^<]+?)\s*<\/loc>/g;
+  let match;
+  while ((match = pattern.exec(xml))) {
+    const loc = (match[1] || "").trim();
+    if (loc) out.push(loc);
+  }
+  return out;
+}
+
+function slugFromSeriesUrl(url) {
+  try {
+    const path = new URL(url).pathname;
+    const decoded = (() => {
+      try {
+        return decodeURIComponent(path);
+      } catch {
+        return path;
+      }
+    })();
+    const segments = decoded.split("/").filter(Boolean);
+    return segments.length ? segments[segments.length - 1] : "";
+  } catch {
+    return "";
+  }
+}
+
+function isGenericSlug(slug) {
+  return !slug || /^(?:anime|series|seasons|episodes|page|category|tag)$/i.test(slug);
+}
+
+/**
+ * إدخال فهرس من رابط صفحة مسلسل: العنوان يُشتق من السلَغ.
+ */
+export function seriesEntryFromUrl(providerId, url) {
+  const slug = slugFromSeriesUrl(url);
+  if (isGenericSlug(slug)) return null;
+  const title = humanizeSlug(slug);
+  if (!title) return null;
+  return {
+    providerId,
+    title,
+    url: String(url).split("#")[0],
+    thumbnail: "",
+    kind: "series",
+    fromIndex: true,
+  };
+}
+
+/**
+ * إدخالات مسلسلات من خريطة حلقات WIT: رابط الحلقة يحمل سلَغ المسلسل.
+ */
+export function seriesEntriesFromEpisodeSitemap(providerId, xml, origin) {
+  const bySlug = new Map();
+  for (const loc of parseSitemapLocs(xml)) {
+    if (!/\/episode\//i.test(loc)) continue;
+    const slug = seriesSlugFromEpisodeUrl(providerId, loc);
+    if (!slug || bySlug.has(slug)) continue;
+    const title = humanizeSlug(slug);
+    if (!title) continue;
+    bySlug.set(slug, {
+      providerId,
+      title,
+      url: origin + "/anime/" + encodeURIComponent(slug) + "/",
+      thumbnail: "",
+      kind: "series",
+      fromIndex: true,
+    });
+  }
+  return [...bySlug.values()];
+}
+
+/**
+ * إدخالات مسلسلات من صفحة أرشيف (Shahiid /series/): بطاقات حقيقية
+ * بعناوين وبوسترات — يُعاد استخدام محلل الروابط نفسه.
+ */
+export function seriesEntriesFromArchiveHtml(providerId, html, pageUrl) {
+  const links = parseCatalogLinks(html, pageUrl, providerId, "", 200);
+  const out = [];
+  const seen = new Set();
+  for (const link of links) {
+    if (link.kind !== "series") continue;
+    let path = "";
+    try {
+      path = new URL(link.url).pathname;
+    } catch {
+      continue;
+    }
+    if (!path.startsWith("/series/")) continue;
+    if (seen.has(link.url)) continue;
+    seen.add(link.url);
+    out.push({
+      providerId,
+      title: link.title,
+      url: link.url,
+      thumbnail: link.thumbnail || "",
+      kind: "series",
+      fromIndex: true,
+    });
+  }
+  return out;
+}
+
+function archiveTotalPages(html) {
+  let max = 0;
+  const pattern = /\/series\/page\/(\d+)\//g;
+  let match;
+  while ((match = pattern.exec(String(html || "")))) {
+    const n = Number.parseInt(match[1], 10);
+    if (Number.isFinite(n) && n > max) max = n;
+  }
+  return max > 0 ? max : null;
+}
+
+function entryKey(entry) {
+  return normalizeSeriesName(entry && entry.title ? entry.title : "");
+}
+
+async function loadIndexData(env, providerId) {
+  const data = await kvGetJsonLocal(env, INDEX_KEY(providerId));
+  if (data && typeof data === "object" && data.entries && typeof data.entries === "object") return data;
+  return { version: 1, entries: {}, updatedAt: null };
+}
+
+async function saveIndexData(env, providerId, data) {
+  await kvPutJsonLocal(env, INDEX_KEY(providerId), {
+    ...data,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+function mergeEntries(existing, fresh) {
+  let added = 0;
+  for (const entry of fresh) {
+    const key = entryKey(entry);
+    if (!key) continue;
+    const prev = existing[key];
+    if (!prev) {
+      existing[key] = entry;
+      added++;
+    } else if (!prev.thumbnail && entry.thumbnail) {
+      existing[key] = { ...prev, thumbnail: entry.thumbnail, url: entry.url || prev.url };
+    }
+  }
+  return added;
+}
+
+/**
+ * خطوة مشي واحدة لمصدر: تجلب الوحدة التالية (ملف خريطة/صفحات أرشيف)،
+ * تدمج إدخالاتها في الفهرس، وتقدّم المؤشر. الفشل لا يقدّم المؤشر —
+ * تُعاد المحاولة في الخطوة التالية. عند الاكتمال يُعاد المشي أسبوعياً.
+ */
+export async function stepCatalogIndex(env, providerId, fetchImpl = fetch) {
+  const source = INDEX_SOURCES[providerId];
+  if (!source) throw new Error("مصدر فهرس غير معروف: " + providerId);
+  let meta = (await kvGetJsonLocal(env, INDEX_META_KEY(providerId))) || null;
+  if (!meta || typeof meta !== "object") meta = { next: 0, done: false, total: 0 };
+  if (meta.done && meta.completedAt) {
+    const age = Date.now() - Date.parse(meta.completedAt);
+    if (Number.isFinite(age) && age > INDEX_REWALK_MS) {
+      meta = { next: 0, done: false, total: meta.total || 0 };
+    } else {
+      return { providerId, added: 0, total: meta.total || 0, done: true, next: meta.next || 0 };
+    }
+  }
+  const startedAt = Date.now();
+  let added = 0;
+  let error = null;
+  let advanced = meta.next || 0;
+
+  if (source.kind === "sitemap") {
+    const files = source.files;
+    const end = Math.min(files.length, (meta.next || 0) + source.chunk);
+    for (let i = meta.next || 0; i < end; i++) {
+      let xml = "";
+      try {
+        const response = await fetchImpl(files[i], indexFetchOptions());
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        xml = await response.text();
+      } catch (e) {
+        error = files[i] + " " + (e && e.message ? e.message : "فشل الجلب");
+        break;
+      }
+      const urls = parseSitemapLocs(xml);
+      if (source.donghuaSet) {
+        const set = await loadDonghuaTitleSet(env);
+        let grew = 0;
+        for (const url of urls) {
+          const entry = seriesEntryFromUrl(providerId, url);
+          const key = entry ? entryKey(entry) : "";
+          if (key && !set.has(key)) {
+            set.add(key);
+            grew++;
+          }
+        }
+        await kvPutJsonLocal(env, DONGHUA_TITLES_KEY, {
+          titles: [...set].sort(),
+          count: set.size,
+          updatedAt: new Date().toISOString(),
+        });
+        added += grew;
+      } else {
+        const entries = [];
+        for (const url of urls) {
+          const entry = seriesEntryFromUrl(providerId, url);
+          if (entry) entries.push(entry);
+        }
+        const data = await loadIndexData(env, providerId);
+        added += mergeEntries(data.entries, entries);
+        await saveIndexData(env, providerId, data);
+      }
+      advanced = i + 1;
+    }
+    const done = advanced >= files.length;
+    const total = source.donghuaSet
+      ? (await loadDonghuaTitleSet(env)).size
+      : Object.keys((await loadIndexData(env, providerId)).entries).length;
+    meta = {
+      next: advanced,
+      done,
+      total,
+      updatedAt: new Date().toISOString(),
+      completedAt: done ? new Date().toISOString() : meta.completedAt || null,
+      durationMs: Date.now() - startedAt,
+    };
+    await kvPutJsonLocal(env, INDEX_META_KEY(providerId), meta);
+    return { providerId, added, total, done, next: advanced, error };
+  }
+
+  if (source.kind === "archive") {
+    // meta.next = آخر صفحة أرشيف مكتملة (0 = لم تبدأ؛ الصفحة 1 هي base).
+    const totalPages = meta.totalPages || 32;
+    const startPage = (meta.next || 0) + 1;
+    const endPage = Math.min(totalPages, startPage + source.chunk - 1);
+    let lastDone = meta.next || 0;
+    for (let page = startPage; page <= endPage; page++) {
+      const pageUrl = page === 1 ? source.base : source.base + "page/" + page + "/";
+      let html = "";
+      try {
+        const response = await fetchImpl(pageUrl, indexFetchOptions());
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        html = await response.text();
+      } catch (e) {
+        error = pageUrl + " " + (e && e.message ? e.message : "فشل الجلب");
+        break;
+      }
+      if (page === 1) {
+        const discovered = archiveTotalPages(html);
+        if (discovered) meta.totalPages = discovered;
+      }
+      const entries = seriesEntriesFromArchiveHtml(providerId, html, pageUrl);
+      const data = await loadIndexData(env, providerId);
+      added += mergeEntries(data.entries, entries);
+      await saveIndexData(env, providerId, data);
+      lastDone = page;
+    }
+    const effectiveTotal = meta.totalPages || totalPages;
+    const done = lastDone >= effectiveTotal;
+    const total = Object.keys((await loadIndexData(env, providerId)).entries).length;
+    meta = {
+      next: lastDone,
+      done,
+      total,
+      totalPages: effectiveTotal,
+      updatedAt: new Date().toISOString(),
+      completedAt: done ? new Date().toISOString() : meta.completedAt || null,
+      durationMs: Date.now() - startedAt,
+    };
+    await kvPutJsonLocal(env, INDEX_META_KEY(providerId), meta);
+    return { providerId, added, total, done, next: lastDone, error };
+  }
+
+  if (source.kind === "episode-sitemap") {
+    const start = (meta.next || 0) + 1;
+    const end = Math.min(source.count, start + source.chunk - 1);
+    let lastDone = meta.next || 0;
+    let origin = "";
+    try {
+      origin = new URL(source.base).origin;
+    } catch {
+      origin = "https://witanime.onl";
+    }
+    for (let n = start; n <= end; n++) {
+      const fileUrl = source.base + n + source.suffix;
+      let xml = "";
+      try {
+        const response = await fetchImpl(fileUrl, indexFetchOptions());
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        xml = await response.text();
+      } catch (e) {
+        error = fileUrl + " " + (e && e.message ? e.message : "فشل الجلب");
+        break;
+      }
+      const entries = seriesEntriesFromEpisodeSitemap(providerId, xml, origin);
+      const data = await loadIndexData(env, providerId);
+      added += mergeEntries(data.entries, entries);
+      await saveIndexData(env, providerId, data);
+      lastDone = n;
+    }
+    const done = lastDone >= source.count;
+    const total = Object.keys((await loadIndexData(env, providerId)).entries).length;
+    meta = {
+      next: lastDone,
+      done,
+      total,
+      updatedAt: new Date().toISOString(),
+      completedAt: done ? new Date().toISOString() : meta.completedAt || null,
+      durationMs: Date.now() - startedAt,
+    };
+    await kvPutJsonLocal(env, INDEX_META_KEY(providerId), meta);
+    return { providerId, added, total, done, next: lastDone, error };
+  }
+
+  throw new Error("نوع مصدر فهرس غير مدعوم: " + source.kind);
+}
+
+export async function loadCatalogIndex(env, providerId) {
+  const data = await loadIndexData(env, providerId);
+  return data.entries || {};
+}
+
+export async function loadDonghuaTitleSet(env) {
+  const data = await kvGetJsonLocal(env, DONGHUA_TITLES_KEY);
+  const titles = data && Array.isArray(data.titles) ? data.titles : [];
+  return new Set(titles);
+}
+
+/**
+ * مطابقة استعلام في الفهرس: كل رمز في الاستعلام يجب أن يطابق رمزاً في
+ * العنوان (بادئة أو احتواء في الاتجاهين) — "yu" تطابق "yuu"، و"hakusho"
+ * تطابق "hakusho". النتائج الأقصر والأدق أولاً.
+ */
+function indexMatchScore(key, queryTokens) {
+  const titleTokens = key.split(" ").filter(Boolean);
+  if (!titleTokens.length || !queryTokens.length) return -1;
+  for (const qt of queryTokens) {
+    const hit = titleTokens.some(
+      (tt) => tt.startsWith(qt) || qt.startsWith(tt) || tt.includes(qt) || qt.includes(tt)
+    );
+    if (!hit) return -1;
+  }
+  return 0;
+}
+
+export function searchCatalogIndex(entries, query, limit) {
+  const max = Number.isInteger(limit) && limit > 0 ? limit : 10;
+  const qnorm = normalizeSeriesName(query);
+  if (!qnorm || !entries || typeof entries !== "object") return [];
+  const queryTokens = qnorm.split(" ").filter(Boolean);
+  const scored = [];
+  for (const [key, entry] of Object.entries(entries)) {
+    if (!entry || typeof entry !== "object" || !entry.url) continue;
+    const score = indexMatchScore(key, queryTokens);
+    if (score < 0) continue;
+    let rank = 2;
+    if (key === qnorm) rank = 0;
+    else if (key.startsWith(qnorm)) rank = 1;
+    scored.push({ entry, rank, length: key.length });
+  }
+  scored.sort((a, b) => a.rank - b.rank || a.length - b.length);
+  return scored.slice(0, max).map((item) => ({ ...item.entry, kind: "series", fromIndex: true }));
+}
+
+// عناوين دونغهوا معروفة تظهر في مكتبات الأنمي بصيغ مختلفة عن خريطة
+// AnimXin (بينيين مقابل الإنجليزية: Xian Wang مقابل Immortal King،
+// Shiguang Dailiren مقابل Link Click) — احتياطي لمجموعة AnimXin.
+const KNOWN_DONGHUA_KEYS = new Set(
+  [
+    "xian wang de richang shenghuo",
+    "the daily life of the immortal king",
+    "daily life of the immortal king",
+    "tu bian yingxiong baba",
+    "tu bian yingxiong",
+    "to be hero",
+    "shiguang dailiren",
+    "shiguang dailiren iii",
+    "link click",
+    "soul land",
+    "soul land 2",
+    "douluo dalu",
+    "battle through the heavens",
+    "doupo cangqiong",
+    "perfect world",
+    "wanmei shijie",
+    "martial universe",
+    "wu dong qian kun",
+    "swallowed star",
+    "tunshi xingkong",
+    "renegade immortal",
+    "xian ni",
+    "throne of seal",
+    "shen yin wangzuo",
+    "shrouding the heavens",
+    "zhe tian",
+    "against the sky supreme",
+    "ni tian zhizun",
+    "one hundred thousand years of qi refining",
+    "lian qi shi wan nian",
+    "supreme god emperor",
+    "wushang shendi",
+    "apotheosis",
+    "bailian chengshen",
+    "spirit sword sovereign",
+    "ling jian zun",
+    "tales of demons and gods",
+    "yao shen ji",
+    "martial god asura",
+    "xiuluo wushen",
+    "martial master",
+    "wu shen zhu zai",
+    "wonderland",
+    "wan jie xian zong",
+    "the kings avatar",
+    "quanzhi gaoshou",
+    "fog hill of five elements",
+    "wuxing shanxia",
+    "heaven official s blessing",
+    "tian guan ci fu",
+    "mo dao zu shi",
+    "against the gods",
+    "ni tian xie shen",
+    "stellar transformation",
+    "xing chen bian",
+    "a will eternal",
+    "yi nian yongheng",
+  ].map((item) => normalizeSeriesName(item))
+);
+
+/**
+ * هل هذا العنوان دونغهوا؟ مجموعة AnimXin أولاً، ثم القائمة الاحتياطية.
+ */
+export function isDonghuaTitle(title, donghuaSet) {
+  const key = normalizeSeriesName(title);
+  if (!key) return false;
+  if (donghuaSet && donghuaSet.has(key)) return true;
+  if (KNOWN_DONGHUA_KEYS.has(key)) return true;
+  return false;
+}
