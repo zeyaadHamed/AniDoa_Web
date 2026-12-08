@@ -761,3 +761,42 @@ describe("Batch 2: seasons on the series and library pages (2026-12-08)", () => 
     assert.ok(home.includes("seasonChips"), "home search results must render season chips for grouped seasons");
   });
 });
+
+describe("Batch 3: generic iframe players (Ok.ru / Rumble) render as plain iframes (2026-12-08)", () => {
+  const series = { playlistId: "SRC_" + "a".repeat(24), title: "Martial Master", providerId: "animxin" };
+  const episodes = [{ videoId: "DM_" + "b".repeat(24), title: "Episode 716", sourceUrl: "https://animxin.asia/martial-master-episode-716-indonesia-english-sub/" }];
+  const okruHtml = renderExternalWatchPage(series, episodes[0], episodes, {
+    players: [
+      { playerType: "okru", okruVideoId: "16741369842228", embedUrl: "https://ok.ru/videoembed/16741369842228?nochat=1", label: "Ok.ru", verified: true },
+      { playerType: "rumble", rumbleVideoId: "v7hdr6y", embedUrl: "https://rumble.com/embed/v7hdr6y/?pub=4qfz5q", label: "Rumble", verified: true },
+    ],
+    selectedPlayerIndex: 0,
+  });
+  const okruScript = (okruHtml.match(/<script>([\s\S]*?)<\/script>/) || [null, ""])[1];
+
+  it("renders the selected Ok.ru player as a plain iframe, not a Dailymotion mount", () => {
+    assert.ok(okruHtml.includes('id="generic_player_iframe"'), "generic iframe missing");
+    assert.ok(okruHtml.includes("https://ok.ru/videoembed/16741369842228?nochat=1"), "Ok.ru embed URL missing");
+    assert.ok(!okruHtml.includes('id="dm-player"'), "Dailymotion mount must not render for an Ok.ru player");
+    assert.ok(okruHtml.includes("Rumble 2"), "second player chip missing");
+  });
+
+  it("renders the selected Rumble player as a plain iframe too", () => {
+    const rumbleHtml = renderExternalWatchPage(series, episodes[0], episodes, {
+      players: [
+        { playerType: "okru", okruVideoId: "16741369842228", embedUrl: "https://ok.ru/videoembed/16741369842228?nochat=1", label: "Ok.ru", verified: true },
+        { playerType: "rumble", rumbleVideoId: "v7hdr6y", embedUrl: "https://rumble.com/embed/v7hdr6y/?pub=4qfz5q", label: "Rumble", verified: true },
+      ],
+      selectedPlayerIndex: 1,
+    });
+    assert.ok(rumbleHtml.includes('id="generic_player_iframe"'), "generic iframe missing for Rumble");
+    assert.ok(rumbleHtml.includes("https://rumble.com/embed/v7hdr6y/?pub=4qfz5q"), "Rumble embed URL missing");
+  });
+
+  it("emits a parseable watch script that says plainly the generic player has no synced Arabic overlay", () => {
+    assert.doesNotThrow(() => new Function(okruScript), "generic-player watch script must parse");
+    assert.ok(okruScript.includes("isGenericIframePlayer"), "generic-player guard missing");
+    assert.ok(okruScript.includes("لا يوفّر مزامنة وقت"), "no-time-sync note missing");
+    assert.ok(okruScript.includes("startPlayer();"), "player must still start");
+  });
+});

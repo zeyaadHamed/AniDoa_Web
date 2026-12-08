@@ -17,7 +17,10 @@ const CSP_DIRECTIVES = [
   // رغم وجود وسوم img صحيحة في HTML. التحقق الميداني: لا مضيف صور آخر
   // مستخدم في الموقع كله غير animxin.asia وanimee4up.com.
   "img-src 'self' data: https://*.dmcdn.net https://animxin.asia https://animexin.dev https://animexin.xyz https://animexin.vip https://anime4up.moe https://anime4up.rest https://anime4up.com https://animee4up.com https://*.animee4up.com https://witanime.net https://witanime.site https://witanime.rest https://witanime.xyz",
-  "frame-src https://geo.dailymotion.com https://*.dailymotion.com https://videa.hu",
+  // frame-src يغطي كل مضيف مشغّل iframe فعلي: Dailymotion وVidea،
+  // إضافة إلى Ok.ru وRumble (بدائل AnimXin بعد تخصيص فيديوهات
+  // Dailymotion — 2026-12-08) وShare4Max (مشغل حلقات Shahiid).
+  "frame-src https://geo.dailymotion.com https://*.dailymotion.com https://videa.hu https://ok.ru https://*.ok.ru https://rumble.com https://*.rumble.com https://share4max.com",
   "connect-src 'self' https://*.dailymotion.com https://*.dmcdn.net https://videa.hu",
   "base-uri 'self'",
   "form-action 'self'",

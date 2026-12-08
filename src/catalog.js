@@ -1892,55 +1892,147 @@ export async function fetchDmSubtitleLanguages(dailymotionVideoId, fetchImpl = f
  * - الترتيب: المتحقَّق منها أولاً، ثم من يحمل عربياً، فالمشغل الافتراضي
  *   هو الأرجح للعمل وللترجمة معاً.
  */
-export async function validatePlayers(players, fetchImpl = fetch) {
+/**
+ * مشغّلات iframe العامة (Ok.ru / Rumble / Share4Max): لا واجهة تحقق
+ * لها، فيُفحص رابط التضمين نفسه بـ HEAD (ثم GET عند 405/501):
+ * 404/410/403 تعني أن الفيديو محذوف/منتهٍ فيُحذف المشغل حتماً
+ * (Rumble يعيد 410 للفيديو المحذوف، كما في Shrouding 150)، وأي خطأ
+ * شبكي أو حالة أخرى تُبقي المشغل (fail-open — قد يكون الحجب مؤقتاً).
+ */
+const GENERIC_IFRAME_PLAYER_TYPES = ["okru", "rumble", "share4max"];
+
+export function isGenericIframePlayerType(playerType) {
+  return GENERIC_IFRAME_PLAYER_TYPES.includes(playerType);
+}
+
+const DROPPED_REASON_LABELS = {
+  private: "خاص (private)",
+  deleted: "محذوف (404)",
+  unpublished: "غير منشور",
+  gone: "محذوف (410)",
+  forbidden: "محظور (403)",
+};
+
+async function probeGenericEmbed(embedUrl, fetchImpl) {
+  const probe = async (method) => {
+    try {
+      const response = await fetchImpl(embedUrl, {
+        method,
+        redirect: "follow",
+        signal: AbortSignal.timeout(4000),
+      });
+      return { status: typeof response.status === "number" ? response.status : 0, ok: !!response.ok };
+    } catch (error) {
+      return { status: 0, ok: false, networkError: true };
+    }
+  };
+  const head = await probe("HEAD");
+  if (head.networkError) return { keep: true, verified: false };
+  if (head.status === 405 || head.status === 501) {
+    const get = await probe("GET");
+    if (get.networkError) return { keep: true, verified: false };
+    return probeResultToDecision(get);
+  }
+  return probeResultToDecision(head);
+}
+
+function probeResultToDecision(result) {
+  if (result.ok) return { keep: true, verified: true };
+  if (result.status === 404) return { keep: false, reason: "deleted" };
+  if (result.status === 410) return { keep: false, reason: "gone" };
+  if (result.status === 403) return { keep: false, reason: "forbidden" };
+  return { keep: true, verified: false };
+}
+
+/**
+ * التحقق من المشغلات المستخرجة قبل عرضها (نسخة مفصّلة):
+ * تُرجع { players, dropped } حيث dropped سجل لكل مشغل أُسقط
+ * { playerType, videoId, reason, reasonLabel } حتى تُقال أسباب
+ * الفشل بصراحة في رسالة الخطأ بدل "لا يوجد مشغل".
+ * - فيديو Dailymotion يُفحص عبر oEmbed العام: 404 تعني أن الفيديو محذوف
+ *   فيُحذف من القائمة؛ أي خطأ شبكي آخر يُبقي المشغل (قد يكون الحجب مؤقتاً).
+ * - فيديو Dailymotion يُفحص أيضاً عبر واجهة Dailymotion العامة
+ *   (?fields=private,status): فيديو خاص (private) لا يعمل في التضمين
+ *   إطلاقاً — المشغّل يفتح لكنه يرد "Unable to play media" — وفيديو
+ *   محذوف/مقيّد (404/403 أو status غير published) يُحذف كذلك. oEmbed
+ *   وحدها لا تكفي: ترجع 200 حتى للفيديوهات الخاصة. أي خطأ شبكي في هذا
+ *   الفحص يُبقي المشغل (قد يكون الحجب مؤقتاً).
+ * - لكل فيديو Dailymotion تُفحص لغات ترجمته عبر واجهة Dailymotion العامة:
+ *   المشغل الذي يحمل مساراً عربياً (hasArabicTrack) يُقدَّم على غيره،
+ *   لأن ترجمته التلقائية مضبوطة على الفيديو نفسه (لا إزاحة توقيت).
+ * - مشغّلات iframe العامة (Ok.ru / Rumble / Share4Max) تُفحص برابط
+ *   التضمين نفسه (انظر probeGenericEmbed أعلاه).
+ * - Videa لا يوفر نقطة تحقق عامة، فيُقبل كما هو ويُترك للتبديل اليدوي.
+ * - الترتيب: المتحقَّق منها أولاً، ثم من يحمل عربياً، فالمشغل الافتراضي
+ *   هو الأرجح للعمل وللترجمة معاً.
+ */
+export async function validatePlayersDetailed(players, fetchImpl = fetch) {
+  const dropped = [];
+  const drop = (player, reason) => {
+    dropped.push({
+      playerType: player.playerType,
+      videoId: playerVideoKey(player).split(":").slice(1).join(":"),
+      reason,
+      reasonLabel: DROPPED_REASON_LABELS[reason] || reason,
+    });
+    return null;
+  };
   const checked = await Promise.all(
     (Array.isArray(players) ? players : []).map(async (player) => {
-      if (!player || player.playerType !== "dailymotion" || !player.dailymotionVideoId) {
-        // Videa has no public existence endpoint: keep it, marked unverified.
-        return player ? { ...player, verified: false, subtitleLanguages: [], hasArabicTrack: false } : null;
+      if (!player || typeof player !== "object") return null;
+      if (player.playerType === "dailymotion" && player.dailymotionVideoId) {
+        const [oembed, languages, dmAccess] = await Promise.all([
+          (async () => {
+            try {
+              const response = await fetchImpl(
+                "https://www.dailymotion.com/services/oembed?url=" +
+                  encodeURIComponent("https://www.dailymotion.com/video/" + player.dailymotionVideoId),
+                { method: "GET", redirect: "follow", signal: AbortSignal.timeout(4000) }
+              );
+              if (response.status === 404) return null;
+              return { verified: response.ok };
+            } catch {
+              return { verified: false };
+            }
+          })(),
+          fetchDmSubtitleLanguages(player.dailymotionVideoId, fetchImpl),
+          // واجهة الفيديو العامة: خاص/محذوف/مقيّد يُحذف حتماً؛ خطأ شبكي
+          // يُبقي المشغل (fail-open) كما في فحص oEmbed.
+          (async () => {
+            try {
+              const response = await fetchImpl(
+                "https://api.dailymotion.com/video/" + encodeURIComponent(player.dailymotionVideoId) + "?fields=private,status",
+                { method: "GET", redirect: "follow", signal: AbortSignal.timeout(4000) }
+              );
+              if (response.status === 404) return { dropReason: "deleted" };
+              if (response.status === 403) return { dropReason: "forbidden" };
+              if (!response.ok) return { restricted: false };
+              let data = {};
+              try { data = await response.json(); } catch { data = {}; }
+              if (data && data.private === true) return { dropReason: "private" };
+              if (data && typeof data.status === "string" && data.status !== "published") return { dropReason: "unpublished" };
+              return { restricted: false };
+            } catch {
+              return { restricted: false };
+            }
+          })(),
+        ]);
+        if (oembed === null) return drop(player, "deleted");
+        if (dmAccess && dmAccess.dropReason) return drop(player, dmAccess.dropReason);
+        return {
+          ...player,
+          verified: oembed.verified,
+          subtitleLanguages: languages,
+          hasArabicTrack: languages.includes("ar"),
+        };
       }
-      const [oembed, languages, dmAccess] = await Promise.all([
-        (async () => {
-          try {
-            const response = await fetchImpl(
-              "https://www.dailymotion.com/services/oembed?url=" +
-                encodeURIComponent("https://www.dailymotion.com/video/" + player.dailymotionVideoId),
-              { method: "GET", redirect: "follow", signal: AbortSignal.timeout(4000) }
-            );
-            if (response.status === 404) return null;
-            return { verified: response.ok };
-          } catch {
-            return { verified: false };
-          }
-        })(),
-        fetchDmSubtitleLanguages(player.dailymotionVideoId, fetchImpl),
-        // واجهة الفيديو العامة: خاص/محذوف/مقيّد يُحذف حتماً؛ خطأ شبكي
-        // يُبقي المشغل (fail-open) كما في فحص oEmbed.
-        (async () => {
-          try {
-            const response = await fetchImpl(
-              "https://api.dailymotion.com/video/" + encodeURIComponent(player.dailymotionVideoId) + "?fields=private,status",
-              { method: "GET", redirect: "follow", signal: AbortSignal.timeout(4000) }
-            );
-            if (response.status === 404 || response.status === 403) return null;
-            if (!response.ok) return { restricted: false };
-            let data = {};
-            try { data = await response.json(); } catch { data = {}; }
-            if (data && data.private === true) return null;
-            if (data && typeof data.status === "string" && data.status !== "published") return null;
-            return { restricted: false };
-          } catch {
-            return { restricted: false };
-          }
-        })(),
-      ]);
-      if (oembed === null || dmAccess === null) return null;
-      return {
-        ...player,
-        verified: oembed.verified,
-        subtitleLanguages: languages,
-        hasArabicTrack: languages.includes("ar"),
-      };
+      if (isGenericIframePlayerType(player.playerType) && player.embedUrl) {
+        const decision = await probeGenericEmbed(player.embedUrl, fetchImpl);
+        if (!decision.keep) return drop(player, decision.reason);
+        return { ...player, verified: decision.verified === true, subtitleLanguages: [], hasArabicTrack: false };
+      }
+      // Videa وYandex بلا نقطة تحقق عامة: يُقبلان كما هما، غير متحقَّق منهما.
+      return { ...player, verified: false, subtitleLanguages: [], hasArabicTrack: false };
     })
   );
   const kept = checked.filter(Boolean);
@@ -1949,7 +2041,12 @@ export async function validatePlayers(players, fetchImpl = fetch) {
       (b.verified === true ? 1 : 0) - (a.verified === true ? 1 : 0) ||
       (b.hasArabicTrack ? 1 : 0) - (a.hasArabicTrack ? 1 : 0)
   );
-  return kept;
+  return { players: kept, dropped };
+}
+
+export async function validatePlayers(players, fetchImpl = fetch) {
+  const detailed = await validatePlayersDetailed(players, fetchImpl);
+  return detailed.players;
 }
 
 /**
@@ -1984,9 +2081,32 @@ function decodeMirrorOptionValue(rawValue) {
 }
 
 /**
- * بناء مشغّل Dailymotion/Videa من رابط، أو null إن لم يكن مدعوماً.
- * روابط dailymotion.com/embed/video/<id> تُحوَّل إلى رابط مشغّل geo
- * بمعرّف المشغّل المستخرج من الصفحة (أو "xhojl" افتراضياً).
+ * مفتاح إزالة تكرار موحّد للمشغّل: نفس النوع ونفس معرّف الفيديو
+ * مشغّل واحد، مهما اختلف معرّف المشغّل (playerId) أو مصدره.
+ */
+export function playerVideoKey(player) {
+  if (!player || typeof player !== "object") return "";
+  return (
+    player.playerType +
+    ":" +
+    (player.dailymotionVideoId ||
+      player.videaVideoId ||
+      player.okruVideoId ||
+      player.rumbleVideoId ||
+      player.share4maxVideoId ||
+      player.yandexVideoId ||
+      "")
+  );
+}
+
+/**
+ * بناء مشغّل Dailymotion/Videa/Ok.ru/Rumble من رابط، أو null إن لم يكن
+ * مدعوماً. روابط dailymotion.com/embed/video/<id> تُحوَّل إلى رابط
+ * مشغّل geo بمعرّف المشغّل المستخرج من الصفحة (أو "xhojl" افتراضياً).
+ * Ok.ru وRumble مشغّلا iframe عامان: نفس صفحات AnimXin التي
+ * خصخصت فيديوهات Dailymotion فيها (2026-12-08) تحويهما كبدائل
+ * تعمل — Ok.ru بصيغة //ok.ru/videoembed/<رقم>، وRumble بصيغة
+ * https://rumble.com/embed/v<id>/ — فيُستخرجان كمشغّلين عاديين.
  */
 function playerFromEmbedUrl(src, finalUrl, playerIdFallback) {
   let embed;
@@ -1996,6 +2116,20 @@ function playerFromEmbedUrl(src, finalUrl, playerIdFallback) {
     const videaVideoId = embed.searchParams.get("v");
     if (/^[A-Za-z0-9_-]{16}$/.test(videaVideoId || "")) {
       return { playerType: "videa", videaVideoId, embedUrl: embed.toString(), label: "Videa" };
+    }
+    return null;
+  }
+  if (embed.hostname === "ok.ru" || embed.hostname.endsWith(".ok.ru")) {
+    const okruMatch = embed.pathname.match(/^\/videoembed\/(\d{6,})$/);
+    if (okruMatch) {
+      return { playerType: "okru", okruVideoId: okruMatch[1], embedUrl: embed.toString(), label: "Ok.ru" };
+    }
+    return null;
+  }
+  if (embed.hostname === "rumble.com" || embed.hostname.endsWith(".rumble.com")) {
+    const rumbleMatch = embed.pathname.match(/^\/embed\/(v[A-Za-z0-9]{5,12})\/?$/);
+    if (rumbleMatch) {
+      return { playerType: "rumble", rumbleVideoId: rumbleMatch[1], embedUrl: embed.toString(), label: "Rumble" };
     }
     return null;
   }
@@ -2052,7 +2186,7 @@ export function extractMirrorSelectPlayers(html, finalUrl, maxPlayers = 8) {
       for (const src of srcs) {
         const player = playerFromEmbedUrl(src, finalUrl, playerIdFallback);
         if (!player) continue;
-        const videoKey = player.playerType + ":" + (player.dailymotionVideoId || player.videaVideoId || "");
+        const videoKey = playerVideoKey(player);
         if (seen.has(videoKey)) continue;
         seen.add(videoKey);
         players.push({ ...player, mirrorLabel: label, allSub: /all\s*sub/i.test(label) });
@@ -2192,7 +2326,7 @@ export async function resolveAnime4UpServerPlayersDetailed(html, finalUrl, fetch
       unsupported.push({ serverName: attempt.name, host: attempt.unsupportedHost });
     }
     if (!attempt.player) continue;
-    const videoKey = attempt.player.playerType + ":" + (attempt.player.dailymotionVideoId || attempt.player.videaVideoId || "");
+    const videoKey = playerVideoKey(attempt.player);
     if (seen.has(videoKey)) continue;
     seen.add(videoKey);
     players.push(attempt.player);
@@ -2265,38 +2399,21 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
       }
 
       const html = await response.text();
+      const playerIdMatch = String(html || "").match(/geo\.dailymotion\.com\/player\/([A-Za-z0-9_-]+)\.html/);
+      const playerIdFallback = playerIdMatch ? playerIdMatch[1] : "xhojl";
       const iframePattern = /<iframe\b[^>]*?src\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>/gi;
       const players = [];
       const seen = new Set();
       let match;
       while ((match = iframePattern.exec(html)) && players.length < 8) {
         const src = decodeEntities(match[1] || match[2] || match[3] || "").trim();
-        let embed;
-        try { embed = new URL(src, finalUrl); } catch { continue; }
-        if (embed.protocol !== "https:" || embed.username || embed.password) continue;
-
-        let player = null;
-        if (embed.hostname === "videa.hu" && embed.pathname === "/player") {
-          const videaVideoId = embed.searchParams.get("v");
-          if (/^[A-Za-z0-9_-]{16}$/.test(videaVideoId || "")) {
-            player = { playerType: "videa", videaVideoId, embedUrl: embed.toString(), label: "Videa" };
-          }
-        } else if (embed.hostname === "geo.dailymotion.com") {
-          const playerMatch = embed.pathname.match(/^\/player\/([A-Za-z0-9_-]+)\.html$/);
-          const dailymotionVideoId = embed.searchParams.get("video");
-          if (playerMatch && dailymotionVideoId && /^[A-Za-z0-9_-]{5,40}$/.test(dailymotionVideoId)) {
-            player = {
-              playerType: "dailymotion",
-              playerId: playerMatch[1],
-              dailymotionVideoId,
-              embedUrl: embed.toString(),
-              label: "Dailymotion",
-            };
-          }
-        }
+        // نفس منطق playerFromEmbedUrl: Dailymotion/Videa وiframe العام
+        // (Ok.ru/Rumble/Share4Max) — لا منطق مكرر هنا حتى لا ينسى
+        // نوع جديد في أحد المسارين.
+        const player = playerFromEmbedUrl(src, finalUrl, playerIdFallback);
         // نفس الفيديو عبر playerId مختلف هو نفس المشغل — لا نعرضه مرتين.
         if (player) {
-          const videoKey = player.playerType + ":" + (player.dailymotionVideoId || player.videaVideoId || "");
+          const videoKey = playerVideoKey(player);
           if (seen.has(videoKey)) continue;
           seen.add(videoKey);
           players.push(player);
@@ -2307,7 +2424,7 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
       // Dailymotion مشفّرة base64. تُلحق بعد مشغّلات الـ iframe المباشرة.
       if (players.length < 8) {
         for (const mirrorPlayer of extractMirrorSelectPlayers(html, finalUrl, 8 - players.length)) {
-          const videoKey = mirrorPlayer.playerType + ":" + (mirrorPlayer.dailymotionVideoId || mirrorPlayer.videaVideoId || "");
+          const videoKey = playerVideoKey(mirrorPlayer);
           if (seen.has(videoKey)) continue;
           seen.add(videoKey);
           players.push(mirrorPlayer);
@@ -2334,7 +2451,7 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
         }
         newDiagnostics = a4slDiagnostics.slice(diagnosticsBefore);
         for (const serverPlayer of detailed.players) {
-          const videoKey = serverPlayer.playerType + ":" + (serverPlayer.dailymotionVideoId || serverPlayer.videaVideoId || "");
+          const videoKey = playerVideoKey(serverPlayer);
           if (seen.has(videoKey)) continue;
           seen.add(videoKey);
           players.push(serverPlayer);
@@ -2342,7 +2459,8 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
         if (detailed.players.length) a4slFoundPlayers = true;
       }
       if (players.length) {
-        const validated = await validatePlayers(players, fetchImpl);
+        const detailed = await validatePlayersDetailed(players, fetchImpl);
+        const validated = detailed.players;
         if (validated.length) {
           return {
             providerId,
@@ -2352,7 +2470,24 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
             ...validated[0],
           };
         }
-        failures.push(origin + " all extracted players failed validation" + (newDiagnostics.length ? " [" + newDiagnostics.join("; ") + "]" : ""));
+        // 502 صادق: يُسمَّى سبب إسقاط المشغّلات وعددها — فيديوهات
+        // Dailymotion الخاصة مثلاً (11 فيديو موثّق في 2026-12-08) لا
+        // "لا يوجد مشغل" مبهمة. معرّفات الفيديو الميتة نفسها لا تُطبع
+        // في الصفحة (اختبار Batch 1 يمنع ظهورها) — العدد والسبب يكفيان.
+        const droppedGroups = new Map();
+        for (const entry of detailed.dropped) {
+          const key = entry.playerType + "|" + entry.reason;
+          const group = droppedGroups.get(key) || { playerType: entry.playerType, reasonLabel: entry.reasonLabel, count: 0 };
+          group.count++;
+          droppedGroups.set(key, group);
+        }
+        const droppedNote = detailed.dropped.length
+          ? " — المشغلات المحذوفة: " +
+            [...droppedGroups.values()]
+              .map((group) => group.count + " " + (group.playerType === "dailymotion" ? "فيديو Dailymotion" : "مشغل " + group.playerType) + " " + group.reasonLabel)
+              .join("، ")
+          : "";
+        failures.push(origin + " all extracted players failed validation" + droppedNote + (newDiagnostics.length ? " [" + newDiagnostics.join("; ") + "]" : ""));
         continue;
       }
       failures.push(origin + " no supported public embed found" + (newDiagnostics.length ? " [" + newDiagnostics.join("; ") + "]" : ""));
@@ -2375,7 +2510,7 @@ export function mergePlayerLists(primaryPlayers, alternativePlayers) {
   const merged = [];
   for (const player of [...(primaryPlayers || []), ...(alternativePlayers || [])]) {
     if (!player || typeof player !== "object") continue;
-    const videoKey = player.playerType + ":" + (player.dailymotionVideoId || player.videaVideoId || "");
+    const videoKey = playerVideoKey(player);
     if (!videoKey || videoKey.endsWith(":")) continue;
     if (seen.has(videoKey)) continue;
     seen.add(videoKey);
@@ -2500,7 +2635,7 @@ export async function fetchEpisodeAlternatives({
       detail: result.detail || "",
     });
     for (const player of result.playerList || []) {
-      const videoKey = player.playerType + ":" + (player.dailymotionVideoId || player.videaVideoId || "");
+      const videoKey = playerVideoKey(player);
       if (seenVideos.has(videoKey)) continue;
       seenVideos.add(videoKey);
       players.push(player);

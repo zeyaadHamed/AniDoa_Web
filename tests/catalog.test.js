@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -1580,5 +1580,127 @@ describe("Batch 2: a season page titled as a season is not canonicalized to S1 (
     assert.equal(series.sourceUrl, "https://animxin.asia/martial-universe-wu-dong-qian-kun-season-7/");
     assert.equal(series.episodeCount, 4);
     assert.ok(series.title.includes("Season 7"));
+  });
+});
+
+describe("Batch 3: Ok.ru / Rumble players restore AnimXin playback (2026-12-08)", () => {
+  // صفحة حلقة AnimXin الحقيقية (Martial Master 716، 2026-12-08): مشغّلات
+  // Dailymotion خاصّة (private) في خيارات المرايا، وبدائل Ok.ru/Rumble
+  // مشفّرة base64 في الخيارات نفسها.
+  const b64 = (html) => Buffer.from(html, "utf-8").toString("base64");
+  const mm716MirrorSelect =
+    '<select name="mirror">' +
+    '<option value="">Select Video Server</option>' +
+    '<option value="' + b64('<iframe src="https://geo.dailymotion.com/player/xhojl.html?video=k7xfCGz0mgFu83NuCfo"></iframe>') + '">Hardsub English Dailymotion AX</option>' +
+    '<option value="' + b64('<iframe src="//ok.ru/videoembed/16741369842228?nochat=1"></iframe>') + '">Hardsub Indonesia Ok.ru AX</option>' +
+    '<option value="' + b64('<iframe src="//ok.ru/videoembed/16741369776692?nochat=1"></iframe>') + '">Hardsub English Ok.ru AX</option>' +
+    '<option value="' + b64('<iframe src="https://rumble.com/embed/v7hdr6y/?pub=4qfz5q"></iframe>') + '">Hardsub Indonesia Rumble AX</option>' +
+    '<option value="' + b64('<iframe src="https://rumble.com/embed/v7hdr5m/?pub=4qfz5q"></iframe>') + '">Hardsub English Rumble AX</option>' +
+    "</select>";
+
+  it("extractMirrorSelectPlayers decodes Ok.ru and Rumble from base64 mirror options", () => {
+    const players = extractMirrorSelectPlayers(mm716MirrorSelect, "https://animxin.asia/martial-master-episode-716-indonesia-english-sub/");
+    assert.deepEqual(
+      players.map((player) => player.playerType + ":" + (player.okruVideoId || player.rumbleVideoId || player.dailymotionVideoId)),
+      [
+        "dailymotion:k7xfCGz0mgFu83NuCfo",
+        "okru:16741369842228",
+        "okru:16741369776692",
+        "rumble:v7hdr6y",
+        "rumble:v7hdr5m",
+      ]
+    );
+    assert.equal(players.find((player) => player.playerType === "okru").embedUrl, "https://ok.ru/videoembed/16741369842228?nochat=1");
+    assert.equal(players.find((player) => player.playerType === "rumble").embedUrl, "https://rumble.com/embed/v7hdr6y/?pub=4qfz5q");
+  });
+
+  it("playerVideoKey dedupes the same Ok.ru video across mirror options", () => {
+    assert.equal(playerVideoKey({ playerType: "okru", okruVideoId: "16741369842228" }), "okru:16741369842228");
+    assert.equal(playerVideoKey({ playerType: "rumble", rumbleVideoId: "v7hdr6y" }), "rumble:v7hdr6y");
+    assert.equal(isGenericIframePlayerType("okru"), true);
+    assert.equal(isGenericIframePlayerType("rumble"), true);
+    assert.equal(isGenericIframePlayerType("dailymotion"), false);
+    assert.equal(isGenericIframePlayerType("videa"), false);
+  });
+
+  it("fetchProviderEpisode plays an AnimXin episode via Ok.ru when its Dailymotion videos are private", async () => {
+    const html =
+      '<iframe src="https://geo.dailymotion.com/player/xhojl.html?video=k7xfCGz0mgFu83NuCfo"></iframe>' +
+      mm716MirrorSelect;
+    const result = await fetchProviderEpisode("animxin", "https://animxin.asia/martial-master-episode-716-indonesia-english-sub/", async (url, init) => {
+      const target = String(url);
+      if (target.includes("api.dailymotion.com/video/k7xfCGz0mgFu83NuCfo")) {
+        return new Response(JSON.stringify({ private: true, status: "published" }), { status: 200 });
+      }
+      if (target.includes("ok.ru/videoembed/") || target.includes("rumble.com/embed/")) {
+        return new Response("", { status: 200 });
+      }
+      return new Response(html, { status: 200 });
+    });
+    assert.equal(result.players.length, 4);
+    assert.equal(result.playerType, "okru");
+    assert.equal(result.okruVideoId, "16741369842228");
+    assert.ok(result.players.every((player) => player.playerType === "okru" || player.playerType === "rumble"));
+    assert.ok(!result.players.some((player) => player.playerType === "dailymotion"));
+  });
+
+  it("fetchProviderEpisode accepts direct Ok.ru and Rumble iframes in the page", async () => {
+    const html =
+      '<iframe src="https://ok.ru/videoembed/11971182004788?nochat=1"></iframe>' +
+      '<iframe src="https://rumble.com/embed/v740pxi/?pub=4l4o9x"></iframe>';
+    const result = await fetchProviderEpisode("animxin", "https://animxin.asia/shrouding-the-heavens-episode-150-indonesia-english-sub/", async (url) => {
+      if (String(url).includes("ok.ru/videoembed/") || String(url).includes("rumble.com/embed/")) {
+        return new Response("", { status: 200 });
+      }
+      return new Response(html, { status: 200 });
+    });
+    assert.deepEqual(result.players.map((player) => player.playerType), ["okru", "rumble"]);
+  });
+
+  it("validatePlayersDetailed drops a gone Rumble video (410) and a private Dailymotion video, and names both", async () => {
+    const players = [
+      { playerType: "rumble", rumbleVideoId: "v740pwc", embedUrl: "https://rumble.com/embed/v740pwc/", label: "Rumble" },
+      { playerType: "okru", okruVideoId: "11971182004788", embedUrl: "https://ok.ru/videoembed/11971182004788?nochat=1", label: "Ok.ru" },
+      { playerType: "dailymotion", playerId: "xhojl", dailymotionVideoId: "k7srJ1QGCDuVnLEZHiM", embedUrl: "https://geo.dailymotion.com/player/xhojl.html?video=k7srJ1QGCDuVnLEZHiM", label: "Dailymotion" },
+    ];
+    const detailed = await validatePlayersDetailed(players, async (url) => {
+      const target = String(url);
+      if (target.includes("rumble.com/embed/v740pwc")) return new Response("gone", { status: 410 });
+      if (target.includes("ok.ru/videoembed/")) return new Response("", { status: 200 });
+      if (target.includes("api.dailymotion.com/video/k7srJ1QGCDuVnLEZHiM")) {
+        return new Response(JSON.stringify({ private: true, status: "published" }), { status: 200 });
+      }
+      return new Response("{}", { status: 200 });
+    });
+    assert.equal(detailed.players.length, 1);
+    assert.equal(detailed.players[0].playerType, "okru");
+    assert.equal(detailed.players[0].verified, true);
+    assert.deepEqual(
+      detailed.dropped.map((entry) => entry.playerType + ":" + entry.reason),
+      ["rumble:gone", "dailymotion:private"]
+    );
+    assert.ok(detailed.dropped.every((entry) => entry.reasonLabel));
+  });
+
+  it("validatePlayers keeps a generic iframe player when its probe fails on the network (fail-open)", async () => {
+    const players = [
+      { playerType: "okru", okruVideoId: "16741369842228", embedUrl: "https://ok.ru/videoembed/16741369842228?nochat=1", label: "Ok.ru" },
+    ];
+    const validated = await validatePlayers(players, async () => { throw new Error("boom"); });
+    assert.equal(validated.length, 1);
+    assert.equal(validated[0].verified, false);
+  });
+
+  it("fetchProviderEpisode names the privated Dailymotion videos' reason in its error (count, not dead IDs)", async () => {
+    const html = '<iframe src="https://geo.dailymotion.com/player/xhojl.html?video=k7srJ1QGCDuVnLEZHiM"></iframe>';
+    await assert.rejects(
+      () => fetchProviderEpisode("animxin", "https://animxin.asia/shrouding-the-heavens-episode-150-indonesia-english-sub/", async (url) => {
+        if (String(url).includes("api.dailymotion.com/video/k7srJ1QGCDuVnLEZHiM")) {
+          return new Response(JSON.stringify({ private: true, status: "published" }), { status: 200 });
+        }
+        return new Response(html, { status: 200 });
+      }),
+      /1 فيديو Dailymotion خاص \(private\)/
+    );
   });
 });

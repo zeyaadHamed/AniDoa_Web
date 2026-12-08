@@ -24,3 +24,13 @@ describe("provider mirror registry", () => {
     assert.equal(registry[0].mirrors[0].status, "unchecked");
   });
 });
+
+describe("Batch 3: dead mirrors are removed", () => {
+  it("no longer lists animexin.vip (301s to its own homepage)", () => {
+    const animxin = PROVIDERS.find((provider) => provider.id === "animxin");
+    assert.ok(animxin, "animxin provider missing");
+    assert.ok(!animxin.mirrors.some((mirror) => mirror.includes("animexin.vip")), "animexin.vip must be gone");
+    assert.ok(animxin.mirrors.includes("https://animxin.asia"));
+    assert.ok(animxin.mirrors.includes("https://animexin.dev"));
+  });
+});

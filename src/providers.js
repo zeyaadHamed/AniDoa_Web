@@ -25,6 +25,10 @@
  *   fail gracefully and say so instead of pretending success.
  * - AnimXin: animexin.dev / animxin.asia are WordPress (?s= search,
  *   /anime/ Donghua list, /az-lists-2/ A–Z list). animexin.xyz is parked.
+ *   animexin.vip 301s to its own homepage — dead as a mirror, removed
+ *   2026-12-08. The uploader's Dailymotion videos are being made
+ *   private account-wide (11 verified private by 2026-12-08), while the
+ *   same episode pages still carry working Ok.ru/Rumble mirrors.
  *
  * searchTemplate: {q} is replaced with the URL-encoded query.
  * browseUrls: listing pages used by the library pages, in priority order.
@@ -52,7 +56,7 @@ export const PROVIDERS = [
     id: "animxin",
     name: "AnimXin / AnimeXin",
     kind: "donghua",
-    mirrors: ["https://animxin.asia", "https://animexin.dev", "https://animexin.vip"],
+    mirrors: ["https://animxin.asia", "https://animexin.dev"],
     searchTemplate: "/?s={q}",
     browseUrls: ["/anime/", "/"],
   },
