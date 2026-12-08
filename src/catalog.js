@@ -662,8 +662,13 @@ export function extractSeriesEpisodes(html, pageUrl, providerId) {
   });
   // كتلة eplister في AnimXin: تُدمج حلقاتها الغائبة عن التحليل العام
   // (أفلام بلا رقم في الرابط) حتى لا تبقى صفحة الفيلم بلا حلقات.
+  // جدول الحلقات الرسمي أدق من التحليل العام (رقم الحلقة الصحيح
+  // ووسم eplister) — فيحل محل الإدخال العام لنفس الرابط بدل تخطيه،
+  // وإلا بقيت الحلقة برقم null وبلا وسم فأسقطها التنظيف لاحقاً.
   for (const extra of parseEplisterEpisodes(html, pageUrl, providerId)) {
-    if (!episodes.some((item) => item.url === extra.url)) episodes.push(extra);
+    const at = episodes.findIndex((item) => item.url === extra.url);
+    if (at >= 0) episodes[at] = { ...episodes[at], ...extra };
+    else episodes.push(extra);
   }
   episodes.sort((a, b) => {
     const an = typeof a.episodeNumber === "number" ? a.episodeNumber : Infinity;

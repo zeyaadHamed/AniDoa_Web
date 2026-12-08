@@ -2239,6 +2239,21 @@ describe("Batch 5: Shahiid all-servers resolution + entity titles + seasons post
     assert.equal(episodes[0].episodeNumber, 1);
   });
 
+  it("extractSeriesEpisodes lets the eplister entry replace a generic entry for the same URL (Imperial Path real page, 2026-12-08)", () => {
+    const html =
+      '<html><head><title>Shrouding the Heavens: The Imperial Path</title></head><body>' +
+      '<a href="https://animxin.asia/shrouding-the-heavens-the-imperial-path-indonesia-english-sub/">Episode Movie</a>' +
+      '<div class="eplister"><ul>' +
+      '<li><a href="https://animxin.asia/shrouding-the-heavens-the-imperial-path-indonesia-english-sub/">' +
+      '<div class="epl-num">Movie</div><div class="epl-title">Shrouding the Heavens: The Imperial Path Subtitle</div>' +
+      "</a></li></ul></div></body></html>";
+    const episodes = extractSeriesEpisodes(html, "https://animxin.asia/shrouding-the-heavens-the-imperial-path/", "animxin");
+    assert.equal(episodes.length, 1);
+    assert.equal(episodes[0].episodeNumber, 1);
+    assert.equal(episodes[0].eplister, true);
+    assert.match(episodes[0].title, /Imperial Path/);
+  });
+
   it("extractSeriesEpisodes marks a broken-source episode URL unavailable instead of dropping its number (Perfect World ep 9, 2026-12-08)", () => {
     const html =
       '<div class="eplister"><ul>' +
