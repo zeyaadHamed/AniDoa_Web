@@ -1691,6 +1691,15 @@ describe("Batch 3: Ok.ru / Rumble players restore AnimXin playback (2026-12-08)"
     assert.equal(validated[0].verified, false);
   });
 
+  it("validatePlayers keeps a Rumble player on a 403 probe (bot wall, not proof of deletion)", async () => {
+    const players = [
+      { playerType: "rumble", rumbleVideoId: "v7hdr5m", embedUrl: "https://rumble.com/embed/v7hdr5m/", label: "Rumble" },
+    ];
+    const validated = await validatePlayers(players, async () => new Response("forbidden", { status: 403 }));
+    assert.equal(validated.length, 1);
+    assert.equal(validated[0].verified, false);
+  });
+
   it("fetchProviderEpisode names the privated Dailymotion videos' reason in its error (count, not dead IDs)", async () => {
     const html = '<iframe src="https://geo.dailymotion.com/player/xhojl.html?video=k7srJ1QGCDuVnLEZHiM"></iframe>';
     await assert.rejects(

@@ -1940,7 +1940,10 @@ function probeResultToDecision(result) {
   if (result.ok) return { keep: true, verified: true };
   if (result.status === 404) return { keep: false, reason: "deleted" };
   if (result.status === 410) return { keep: false, reason: "gone" };
-  if (result.status === 403) return { keep: false, reason: "forbidden" };
+  // 403 على رابط تضمين عام ليست دليل حذف — غالباً جدار بوت يمنع
+  // فحص HEAD من IP السيرفر بينما الفيديو يعمل في المتصفح (Rumble
+  // أعاد 403 من الـ Worker لفيديو يعيد 200 من المتصفح، 2026-12-08).
+  // يُبقى المشغل غير متحقَّق منه بدل إسقاطه؛ الحذف الحقيقي 404/410.
   return { keep: true, verified: false };
 }
 
