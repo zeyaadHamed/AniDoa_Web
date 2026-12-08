@@ -6,7 +6,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { renderHome, renderExternalWatchPage, renderErrorPage, logoSVG } from "../src/ui.js";
+import { renderHome, renderExternalWatchPage, renderErrorPage, renderLibraryPage, renderSeriesPage, logoSVG } from "../src/ui.js";
 
 const SAMPLE_SERIES = {
   playlistId: "SRC_" + "a".repeat(24),
@@ -26,7 +26,7 @@ describe("logoSVG", () => {
     const svg = logoSVG(40);
     assert.ok(svg.includes("<svg"));
     assert.ok(svg.includes("qiGrad"));
-    assert.ok(svg.includes("#10B981"));
+    assert.ok(svg.includes("#8B5CF6"), "redesign 2026-12-08: violet is the new brand gradient start");
     assert.ok(svg.includes("#F59E0B"));
   });
 });
@@ -821,5 +821,50 @@ describe("renderExternalWatchPage with a Yandex direct-video player (Batch 3.3)"
     assert.ok(yandexScript.includes("v.currentTime"), "bootstrap must read currentTime for subtitle sync");
     assert.ok(yandexScript.includes("renderCue(v.currentTime)"), "bootstrap must render cues from currentTime");
     assert.doesNotThrow(() => new Function(yandexScript), "Yandex watch script must parse");
+  });
+});
+
+describe("radical redesign (2026-12-08): aurora identity, hero CTAs, Shahiid labels", () => {
+  const homeHtml = renderHome([{ playlistId: "SRC_" + "a".repeat(24), title: "Test Series", thumbnail: "https://example.com/poster.jpg", episodeCount: 10 }]);
+  const seriesHtml = renderSeriesPage(
+    { playlistId: "SRC_" + "a".repeat(24), title: "Black Clover", providerId: "shahiid", sourceType: "provider", sourceUrl: "https://shahiid-anime.net/seasons/black-clover-2nd-season/", thumbnail: "https://shahiid-anime.net/poster.jpg", episodeCount: 10 },
+    [{ videoId: "DM_" + "b".repeat(24), title: "Episode 1", position: 0, episodeNumber: 1 }],
+    { inLibrary: true }
+  );
+
+  it("uses the violet aurora design tokens, not the old navy/green ones", () => {
+    assert.ok(homeHtml.includes("--primary:#8B5CF6"), "primary must be violet");
+    assert.ok(homeHtml.includes("--bg:#0A0817"), "background must be deep violet-black");
+    assert.ok(!homeHtml.includes("--primary:#10B981"), "old emerald primary must be gone");
+    assert.ok(!homeHtml.includes("--bg:#0B0F19"), "old navy background must be gone");
+    assert.ok(homeHtml.includes("--secondary:#F59E0B"), "gold secondary stays");
+    assert.ok(homeHtml.includes("--success:#10B981"), "emerald stays as the success/verified color");
+  });
+
+  it("keeps the hero text and adds CTA buttons to the library and the catalog", () => {
+    assert.ok(homeHtml.includes("ارتقِ إلى"), "hero title must stay");
+    assert.ok(homeHtml.includes('class="hero-cta"'), "hero CTA row missing");
+    assert.ok(homeHtml.includes('href="#library"'), "library CTA missing");
+    assert.ok(homeHtml.includes('href="#catalog-panel"'), "catalog CTA missing");
+    assert.ok(homeHtml.includes('class="hero-seal"'), "the 道 seal stays");
+  });
+
+  it("keeps every JS hook the home page needs", () => {
+    for (const id of ["searchInput", "seriesGrid", "catalogSearch", "catalogProvider", "catalogQuery", "catalogBtn", "catalogAlert", "catalogResults", "refreshLatestBtn", "syncStatus", "resumeBar", "noResults", "latest-swipers", "swiperAnime", "swiperDonghua", "swiperPopular", "swiperTopRated"]) {
+      assert.ok(homeHtml.includes('id="' + id + '"'), "home id missing after redesign: " + id);
+    }
+    assert.ok(homeHtml.includes("Shahiid Anime"), "catalog provider list must offer Shahiid");
+  });
+
+  it("shows Shahiid Anime (not 'مصدر خارجي') as the series source label", () => {
+    assert.ok(seriesHtml.includes("Shahiid Anime"), "series page must name the Shahiid source");
+    assert.ok(!seriesHtml.includes("مصدر خارجي"), "generic source label must not appear for Shahiid");
+  });
+
+  it("names Shahiid in the anime library subtitle", () => {
+    const libHtml = renderLibraryPage("anime", []);
+    assert.ok(libHtml.includes("Shahiid Anime"), "anime library subtitle must name Shahiid as a source");
+    assert.ok(libHtml.includes('id="libraryFilter"'), "library filter must stay");
+    assert.ok(libHtml.includes('id="libraryGrid"') || libHtml.includes("لا توجد مسلسلات بعد"), "library grid/empty state must stay");
   });
 });
