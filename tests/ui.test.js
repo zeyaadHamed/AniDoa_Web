@@ -42,6 +42,8 @@ describe("renderHome", () => {
     assert.ok(html.includes('id="searchInput"'), "search input missing");
     assert.ok(html.includes('id="catalogSearch"'), "source catalog search missing");
     assert.ok(html.includes('id="catalogProvider"'), "provider selector missing");
+    assert.ok(html.includes("catalog-poster"), "search results must render a poster (2026-12-08)");
+    assert.ok(html.includes("item.thumbnail"), "search results must use the result thumbnail (2026-12-08)");
     assert.ok(html.includes("/watch?playlist=" + SAMPLE_SERIES.playlistId), "watch link missing");
     assert.ok(!html.includes('id="ytAddForm"'), "YouTube playlist add form must be gone");
     assert.ok(!html.includes('id="ytPlaylistUrl"'), "YouTube playlist URL input must be gone");

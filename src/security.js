@@ -14,9 +14,9 @@ const CSP_DIRECTIVES = [
   // img-src يجب أن يغطي كل مضيف صور فعلي يخدم البوسترات: بوسترات Anime4Up
   // تأتي كلها من المرآة العاملة animee4up.com (60/60 في التصفح و30/30 في
   // الأحدث) — غيابها حجب كل بوسترات مكتبة الأنمي في المتصفح (2026-12-08)
-  // رغم وجود وسوم img صحيحة في HTML. w1.anime4up.rest وanime4up.bond
-  // مرايا شقيقة قد تُحلّ إليها روابط الصور، وwww.witanime.net مرآة WIT.
-  "img-src 'self' data: https://*.dmcdn.net https://animxin.asia https://animexin.dev https://animexin.xyz https://animexin.vip https://anime4up.moe https://anime4up.rest https://anime4up.com https://animee4up.com https://*.animee4up.com https://w1.anime4up.rest https://anime4up.bond https://witanime.net https://*.witanime.net https://witanime.site https://witanime.rest https://witanime.xyz",
+  // رغم وجود وسوم img صحيحة في HTML. التحقق الميداني: لا مضيف صور آخر
+  // مستخدم في الموقع كله غير animxin.asia وanimee4up.com.
+  "img-src 'self' data: https://*.dmcdn.net https://animxin.asia https://animexin.dev https://animexin.xyz https://animexin.vip https://anime4up.moe https://anime4up.rest https://anime4up.com https://animee4up.com https://*.animee4up.com https://witanime.net https://witanime.site https://witanime.rest https://witanime.xyz",
   "frame-src https://geo.dailymotion.com https://*.dailymotion.com https://videa.hu",
   "connect-src 'self' https://*.dailymotion.com https://*.dmcdn.net https://videa.hu",
   "base-uri 'self'",

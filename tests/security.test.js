@@ -100,7 +100,8 @@ describe("securityHeaders", () => {
     // Live audit: Anime4Up browse 60/60 + latest 30/30 posters live on animee4up.com,
     // AnimXin 57/57 + 28/28 on animxin.asia, Dailymotion thumbs on *.dmcdn.net.
     // animee4up.com was missing here, so every real browser blocked all 60 anime
-    // posters even though the HTML contained correct <img> tags.
+    // posters even though the HTML contained correct <img> tags. Field check
+    // (2026-12-08): no other image host is used anywhere on the site.
     for (const host of [
       "https://animee4up.com",
       "https://*.animee4up.com",
@@ -108,11 +109,6 @@ describe("securityHeaders", () => {
       "https://*.dmcdn.net",
     ]) {
       assert.ok(imgSrc.includes(host), `img-src must allow poster host ${host}`);
-    }
-    // Sibling Anime4Up mirrors and the WIT www mirror: pages fetched from them
-    // resolve thumbnails against their own host, so they must be allowed too.
-    for (const host of ["https://w1.anime4up.rest", "https://anime4up.bond", "https://*.witanime.net"]) {
-      assert.ok(imgSrc.includes(host), `img-src must allow mirror host ${host}`);
     }
   });
 

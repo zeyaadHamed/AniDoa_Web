@@ -16,6 +16,37 @@ describe("provider catalog parsing", () => {
   });
 
 
+  it("finds the poster when it is a sibling before the link (Anime4Up search cards, 2026-12-08)", () => {
+    const html =
+      '<div class="anime-card-themex"><div class="anime-card-container">' +
+      '<div class="anime-card-poster"><div class="hover ehover6">' +
+      '<img class="img-responsive imgInit" src="https://animee4up.com/wp-content/uploads/2026/04/one-piece.jpg" alt="One Piece" />' +
+      '<a href="https://animee4up.com/anime/one-piece-gfjgfh/" class="overlay" aria-label="One Piece"></a>' +
+      "</div></div></div>";
+    const results = parseCatalogLinks(html, "https://animee4up.com/?s=one+piece", "anime4up", "one piece");
+    assert.equal(results.length, 1);
+    assert.equal(results[0].title, "One Piece");
+    assert.equal(results[0].thumbnail, "https://animee4up.com/wp-content/uploads/2026/04/one-piece.jpg");
+  });
+
+  it("backfills a thumb-less duplicate from the same-title result with a poster (AnimXin schedule links, 2026-12-08)", () => {
+    const html =
+      '<div class="listSchh"><a href="https://animxin.asia/anime/shrounding-the-heavens/">Shrouding the Heavens</a></div>' +
+      '<div class="result-card"><a href="https://animxin.asia/shrounding-the-heavens/"><img src="https://animxin.asia/wp-content/uploads/2023/05/Shrouding-the-Heavens-Arc.jpg" alt="">Shrouding the Heavens</a></div>';
+    const results = parseCatalogLinks(html, "https://animxin.asia/?s=shrouding", "animxin", "shrouding");
+    assert.equal(results.length, 2);
+    assert.equal(
+      results[0].thumbnail,
+      "https://animxin.asia/wp-content/uploads/2023/05/Shrouding-the-Heavens-Arc.jpg"
+    );
+    assert.equal(
+      results[1].thumbnail,
+      "https://animxin.asia/wp-content/uploads/2023/05/Shrouding-the-Heavens-Arc.jpg"
+    );
+  });
+
+
+
   it("accepts the currently indexed Anime4Up w1 mirror after a redirect", async () => {
     const result = await searchProviderCatalog("anime4up", "Digimon", async (url) => {
       if (url.includes("anime4up.moe")) return new Response("blocked", { status: 403 });

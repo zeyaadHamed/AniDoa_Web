@@ -244,9 +244,16 @@ export function parseCatalogLinks(html, pageUrl, providerId, query, maxResults) 
   const anchorPattern = /<a\b([^>]*?)href\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))([^>]*)>([\s\S]*?)<\/a>/gi;
   let match;
   while ((match = anchorPattern.exec(cleanHtml)) && results.length < (Number.isInteger(maxResults) ? Math.min(Math.max(maxResults, 1), 1000) : MAX_RESULTS)) {
+    const anchorStart = match.index;
     const href = decodeEntities(match[2] || match[3] || match[4] || "").trim();
     const innerHtml = match[6] || "";
-    const title = cleanCatalogTitle(stripTags(innerHtml));
+    let title = cleanCatalogTitle(stripTags(innerHtml));
+    if (!title) {
+      // روابط بلا نص داخلي (مثل <a class="overlay" aria-label="One Piece">
+      // في بطاقات بحث Anime4Up) — العنوان في aria-label.
+      const ariaMatch = ((match[1] || "") + " " + (match[5] || "")).match(/aria-label\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
+      title = cleanCatalogTitle(ariaMatch ? ariaMatch[1] || ariaMatch[2] || "" : "");
+    }
     if (!href || !title || title.length < 2) continue;
     if (looksLikeGarbageTitle(title)) continue;
     // روابط مقطوعة "#" فقط ليست حلقات ولا مسلسلات.
@@ -265,13 +272,36 @@ export function parseCatalogLinks(html, pageUrl, providerId, query, maxResults) 
     if (/^(?:home|login|register|contact|privacy|terms|next|previous|read more|view all)$/i.test(title)) continue;
     if (q && !(title.toLocaleLowerCase().includes(q) || target.pathname.toLocaleLowerCase().includes(q.replace(/\s+/g, "-")))) continue;
     seen.add(target.href);
+    // البوستر قد يكون شقيقاً للرابط لا داخله (بطاقات بحث Anime4Up) —
+    // ابحث عن آخر صورة في الـ 600 حرف السابقة للرابط، داخل البطاقة نفسها:
+    // بعد إغلاق الرابط السابق مباشرة، حتى لا تلتقط البطاقة بوستر البطاقة
+    // التي قبلها.
+    const beforeWindow = cleanHtml.slice(Math.max(0, anchorStart - 600), anchorStart);
+    const prevClose = beforeWindow.toLowerCase().lastIndexOf("</a>");
+    const beforeHtml = prevClose === -1 ? beforeWindow : beforeWindow.slice(prevClose + 4);
     results.push({
       providerId,
       title: title.slice(0, 180),
       url: target.href,
-      thumbnail: extractAnchorThumbnail(innerHtml, page, (match[1] || "") + " " + (match[5] || "")),
+      thumbnail: extractAnchorThumbnail(innerHtml, page, (match[1] || "") + " " + (match[5] || ""), beforeHtml),
       kind: EPISODE_HINT.test(title + " " + target.pathname) ? "episode" : "series",
     });
+  }
+  // روابط بلا بوستر تأخذ بوستر أول نتيجة بنفس العنوان تحمل صورة —
+  // روابط جدول مواعيد AnimXin مثلاً تشير لنفس المسلسل بلا صور، بينما
+  // بطاقة نتيجة البحث الحقيقية لنفس العنوان تحمل البوستر.
+  const thumbByTitle = new Map();
+  for (const r of results) {
+    if (r.thumbnail) {
+      const key = r.title.toLocaleLowerCase().replace(/\s+/g, " ").trim();
+      if (!thumbByTitle.has(key)) thumbByTitle.set(key, r.thumbnail);
+    }
+  }
+  for (const r of results) {
+    if (!r.thumbnail) {
+      const key = r.title.toLocaleLowerCase().replace(/\s+/g, " ").trim();
+      if (thumbByTitle.has(key)) r.thumbnail = thumbByTitle.get(key);
+    }
   }
   return results;
 }
@@ -282,12 +312,19 @@ export function parseCatalogLinks(html, pageUrl, providerId, query, maxResults) 
  * بعض بطاقات Anime4Up (السلايدر) تحمل البوستر كخلفية CSS على الرابط نفسه
  * (background-image) لا كـ <img> — تُقرأ من خصائص الرابط عند غياب <img>.
  */
-export function extractAnchorThumbnail(innerHtml, page, attrs) {
+export function extractAnchorThumbnail(innerHtml, page, attrs, fallbackHtml) {
   const imgMatch = String(innerHtml || "").match(/<img\b[^>]*?\s(?:data-src|src)\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
   let raw = imgMatch && (imgMatch[1] || imgMatch[2] || "").trim();
   if (!raw) {
     const bgMatch = String(attrs || "").match(/background-image\s*:\s*url\(\s*['"]?(https?:[^'")]+)['"]?\s*\)/i);
     raw = bgMatch ? bgMatch[1].trim() : "";
+  }
+  if (!raw && fallbackHtml) {
+    // آخر صورة قبل الرابط (بوستر البطاقة حين تكون الصورة شقيقة للرابط
+    // لا داخله — كما في بطاقات بحث Anime4Up: <img> ثم <a class="overlay">).
+    const all = [...String(fallbackHtml).matchAll(/<img\b[^>]*?\s(?:data-src|src)\s*=\s*(?:"([^"]+)"|'([^']+)')/gi)];
+    const last = all.length ? all[all.length - 1] : null;
+    raw = last ? (last[1] || last[2] || "").trim() : "";
   }
   if (!raw) return "";
   try {
