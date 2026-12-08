@@ -16,6 +16,8 @@ import {
   hourBucket,
   dayBucket,
   rateLimitKey,
+  isPosterHost,
+  POSTER_PROXY_HOSTS,
 } from "../src/security.js";
 
 describe("isValidVideoId / isValidPlaylistId", () => {
@@ -108,6 +110,8 @@ describe("securityHeaders", () => {
       "https://animxin.asia",
       "https://*.dmcdn.net",
       "https://witanime.onl",
+      // Batch E: Jetpack Photon يخدم og:image صفحات Shahiid.
+      "https://*.wp.com",
     ]) {
       assert.ok(imgSrc.includes(host), `img-src must allow poster host ${host}`);
     }
@@ -189,5 +193,18 @@ describe("Content-Security-Policy media sources (Batch 3.3)", () => {
     const mediaSrc = csp.split(";").map((part) => part.trim()).find((part) => part.startsWith("media-src"));
     assert.ok(mediaSrc, "media-src directive missing");
     assert.ok(mediaSrc.includes("https://*.yandex.net"), "media-src must allow Yandex download hosts");
+  });
+});
+
+describe("Poster proxy hosts: Jetpack Photon (Batch E, 2026-12-08)", () => {
+  it("allows i0/i1/i2.wp.com so Shahiid series-page posters go through /poster instead of being CSP-blocked raw", () => {
+    for (const host of ["i0.wp.com", "i1.wp.com", "i2.wp.com"]) {
+      assert.ok(POSTER_PROXY_HOSTS.includes(host), `${host} must be in the proxy allowlist`);
+      assert.equal(isPosterHost(host), true, `${host} must be a poster host`);
+    }
+    // أي نطاق فرعي wp.com آخر (مثل i3) يُقبل باللاحقة أيضاً.
+    assert.equal(isPosterHost("i3.wp.com"), true, "wp.com subdomains must be poster hosts");
+    assert.equal(isPosterHost("evil.example"), false, "unrelated hosts must stay out");
+    assert.equal(isPosterHost("notwp.com"), false, "lookalike suffixes must stay out");
   });
 });

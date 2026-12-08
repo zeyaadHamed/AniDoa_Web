@@ -158,7 +158,10 @@ export function sniffImageContentType(bytes) {
 }
 
 const POSTER_FETCH_TIMEOUT_MS = 20000;
-const POSTER_MAX_BYTES = 2 * 1024 * 1024;
+// Batch E (2026-12-08): حد 2MB كان يقتل بوسترات صحيحة — ملف Black
+// Clover في "أحدث الحلقات" 2,379,784 بايت PNG سليم يرد 200 من الأصل
+// والوكيل يرد 404. 5MB يغطي بوسترات الأنمي الحقيقية ويبقي الحد.
+const POSTER_MAX_BYTES = 5 * 1024 * 1024;
 
 /**
  * وكيل بوسترات same-origin (GET /poster?u=<url>): متصفح الهاتف كان
@@ -195,13 +198,16 @@ export async function handlePoster(env, url) {
       if (cached) return withSecurityHeaders(cached);
     } catch { /* تجاهل فشل الكاش */ }
   }
-  // محاولة ثانية للمصدر عند تعثّر عابر (مهلة/429): مضيف الصور بطيء
+  // محاولات للمصدر عند تعثّر عابر (مهلة/429): مضيف الصور بطيء
   // ويخنق أحياناً في ساعات الذروة، فطلب واحد فاشل كان يترك البوستر
   // بديلاً رغم أن إعادة المحاولة تنجح (تدقيق 2026-12-08).
+  // Batch E: 3 محاولات بمهل 500م/2ث — محاولتان بفاصل 500م فقط لم
+  // تكفيا خنق الذروة، والمتصفح كان يرى 0/20 بينما curl المتسلسل ينجح.
   let response;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const posterDelays = [0, 500, 2000];
+  for (let attempt = 0; attempt < posterDelays.length; attempt++) {
     if (attempt > 0) {
-      try { await new Promise((res) => setTimeout(res, 500)); } catch { /* لا شيء */ }
+      try { await new Promise((res) => setTimeout(res, posterDelays[attempt])); } catch { /* لا شيء */ }
     }
     try {
       const attemptResponse = await fetch(target, {
@@ -1413,7 +1419,14 @@ async function searchWithIndex(env, providerId, query) {
   if (providerId === "anime4up" || providerId === "witanime" || providerId === "shahiid") {
     try {
       const entries = await loadCatalogIndex(env, providerId);
-      const found = searchCatalogIndex(entries, query, 10);
+      // Batch E (2026-12-08): حد 10 كان يقطع نتائج الفهرس عندما
+      // يرجع البحث الحي قائمة جزئية — "dragon ball z" له 15 مطابقة
+      // في فهرس Anime4Up (المسلسل + 14 فيلماً) فكان المسلسل نفسه
+      // أو بعض الأفلام يسقط حسب ترتيب الطول، وظهر البحث في المتصفح
+      // بـ 36 نتيجة بلا مسلسل Anime4Up بينما الـ API يرجع 37.
+      // 30 يغطي كل مطابقات استعلام عادي، والتطابق التام للعنوان
+      // مضمون أدناه فلا يسقط المسلسل المطلوب نفسه أبداً.
+      const found = searchCatalogIndex(entries, query, 30);
       const have = new Set(
         (live.results || []).map((item) => normalizeSeriesName(item.title) + "|" + (item.kind || ""))
       );
@@ -1421,13 +1434,20 @@ async function searchWithIndex(env, providerId, query) {
       const haveUrls = new Set(
         (live.results || []).map((item) => String(item.url || "").toLowerCase().replace(/\/+$/, ""))
       );
-      const extra = found.filter(
-        (item) =>
-          !have.has(normalizeSeriesName(item.title) + "|series") &&
-          !haveUrls.has(String(item.url || "").toLowerCase().replace(/\/+$/, ""))
-      );
+      const exactTitle = normalizeSeriesName(query);
+      const extra = found.filter((item) => {
+        const urlKey = String(item.url || "").toLowerCase().replace(/\/+$/, "");
+        if (haveUrls.has(urlKey)) return false;
+        // تطابق تام للعنوان مع الاستعلام يُضاف دائماً: عنوان حي
+        // بالاسم نفسه برابط مختلف لا يجوز أن يحجب المسلسل المطلوب
+        // (دمج الأسماء لاحقاً في dedupeCatalogItems يبقي صفاً واحداً).
+        if (exactTitle && normalizeSeriesName(item.title) === exactTitle) return true;
+        return !have.has(normalizeSeriesName(item.title) + "|series");
+      });
       if (extra.length) {
-        live = { ...live, results: [...(live.results || []), ...extra] };
+        // إدخالات قديمة في الفهرس قد تفتقد providerId — يُختم بمصدر
+        // البحث الحالي حتى لا تظهر نتائج بلا مصدر في الواجهة.
+        live = { ...live, results: [...(live.results || []), ...extra.map((item) => ({ ...item, providerId: item.providerId || providerId }))] };
       }
     } catch {
       // الفهرس تحسين فقط — فشله لا يُفشل البحث الحي.
@@ -2193,6 +2213,32 @@ export default {
         return handlePoster(env, url);
       }
 
+      // Batch E (2026-12-08): تشخيص بوسترات من المتصفح — عند استنفاد
+      // محاولات البوستر يرسل العميل (3 كحد أقصى للصفحة) مضيف الصورة
+      // وحالة HTTP التي رد بها الوكيل، فلا يبقى فشل 0/20 بلا دليل
+      // في الفحص التالي. يُخزَّن آخر 50 إدخالاً فقط في KV؛ GET يقرأها
+      // للتدقيق (بلا بيانات شخصية: مضيف + حالة + وقت فقط).
+      if (path === "/api/poster-diag" && method === "POST") {
+        try {
+          const body = await request.json().catch(() => null);
+          const host = body && typeof body.host === "string" ? body.host.slice(0, 128) : "";
+          const status = body && Number.isFinite(Number(body.status)) ? Number(body.status) : 0;
+          if (host) {
+            const key = "poster:diag:v1";
+            const prev = (await kvGetJson(env, key)) || {};
+            const entries = Array.isArray(prev.entries) ? prev.entries : [];
+            entries.push({ host, status, at: (body && body.at) || new Date().toISOString() });
+            await kvPutJson(env, key, { entries: entries.slice(-50) });
+          }
+        } catch { /* تشخيص فقط — لا يفشل الطلب أبداً */ }
+        return jsonResponse({ ok: true });
+      }
+
+      if (path === "/api/poster-diag" && method === "GET") {
+        const stored = (await kvGetJson(env, "poster:diag:v1")) || {};
+        return jsonResponse({ entries: Array.isArray(stored.entries) ? stored.entries : [] });
+      }
+
       if (path === "/api/catalog/latest" && method === "GET") {
         const providers = ["anime4up", "witanime", "animxin", "shahiid"];
         const results = await Promise.all(providers.map((id) => kvGetJson(env, "catalog:latest:" + id)));
@@ -2322,7 +2368,10 @@ export default {
             return jsonResponse({ providerId: "all", providerName: "كل المصادر", query, results: groupSeasonEntries(merged) });
           }
           const result = await searchWithIndex(env, provider, query);
-          return jsonResponse({ ...result, results: groupSeasonEntries(result.results || []) });
+          // Batch E: نفس دمج الأسماء في مسار provider=all — إدخال
+          // الفهرس ذو العنوان التام قد يطابق عنواناً حياً برابط
+          // مختلف، فيُبقي صفاً واحداً لا صفين.
+          return jsonResponse({ ...result, results: groupSeasonEntries(dedupeCatalogItems(result.results || [])) });
         } catch (error) {
           return errorResponse(error && error.message ? error.message : "تعذر البحث في المصدر.", 400);
         }

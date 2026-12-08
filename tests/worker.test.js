@@ -3099,3 +3099,141 @@ test("POST /api/catalog/import keeps an index entry written concurrently during 
     globalThis.fetch = originalFetch;
   }
 });
+
+test("GET /poster serves a valid poster larger than the old 2MB cap (Batch E, 2026-12-08)", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  // Black Clover latest thumbnail: a valid 2,379,784-byte PNG the origin
+  // serves 200 while the old 2MB cap made the proxy answer 404.
+  const big = new Uint8Array(2379784);
+  big[0] = 0x89; big[1] = 0x50; big[2] = 0x4e; big[3] = 0x47;
+  globalThis.fetch = async () => new Response(big, { status: 200, headers: { "Content-Type": "image/png" } });
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fanimee4up.com%2Fwp-content%2Fuploads%2F2026%2F10%2Fa3b08041-bebc-443a-8f97-505bce5ba22f.png"),
+      env
+    );
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "image/png");
+    assert.equal((await response.arrayBuffer()).byteLength, 2379784);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("GET /poster proxies Jetpack Photon (i0.wp.com) posters (Batch E, 2026-12-08)", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
+  globalThis.fetch = async (input) => {
+    assert.equal(String(input), "https://i0.wp.com/shahiid-anime.net/wp-content/uploads/dbkai_saiyan_promo1.jpg?fit=694%2C1000&ssl=1");
+    return new Response(jpeg, { status: 200, headers: { "Content-Type": "image/jpeg" } });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fi0.wp.com%2Fshahiid-anime.net%2Fwp-content%2Fuploads%2Fdbkai_saiyan_promo1.jpg%3Ffit%3D694%252C1000%26ssl%3D1"),
+      env
+    );
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "image/jpeg");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("GET /poster retries the origin twice before giving up (Batch E, 2026-12-08)", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    if (calls < 3) return new Response("slow", { status: 429 });
+    return new Response(jpeg, { status: 200, headers: { "Content-Type": "image/jpeg" } });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fanimee4up.com%2Fwp-content%2Fuploads%2F2026%2F01%2Fkuromukuro.jpg"),
+      env
+    );
+    assert.equal(response.status, 200);
+    assert.equal(calls, 3, "two transient 429s must both be retried");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("POST /api/poster-diag stores browser poster failures and GET reads them (Batch E, 2026-12-08)", async () => {
+  const kv = makeKv();
+  const env = { ANIDOA_KV: kv };
+  const posted = await worker.fetch(
+    jsonRequest("https://anidoa.test/api/poster-diag", "POST", { host: "animee4up.com", status: 404, at: "2026-12-08T19:00:00.000Z" }),
+    env
+  );
+  assert.equal(posted.status, 200);
+  const read = await worker.fetch(new Request("https://anidoa.test/api/poster-diag"), env);
+  const body = await read.json();
+  assert.equal(body.entries.length, 1);
+  assert.equal(body.entries[0].host, "animee4up.com");
+  assert.equal(body.entries[0].status, 404);
+  const bad = await worker.fetch(jsonRequest("https://anidoa.test/api/poster-diag", "POST", { status: 404 }), env);
+  assert.equal(bad.status, 200, "a diag without a host must still succeed silently");
+});
+
+test("GET /api/catalog/search keeps the exact-title Anime4Up series when live search returns only movies (Batch E, 2026-12-08)", async () => {
+  // Live state at the 2026-12-08 21:00 browser check: the Anime4Up live
+  // search returned 9 movies only (01/03/04/05/07/08/09/10/14), so the
+  // UI showed 36 results with no Anime4Up DBZ series while the API
+  // normally returns 37. The old index backfill cap (10) cut the
+  // series + the longest movie titles; the new cap (30) + the
+  // exact-title guarantee must return all 15 Anime4Up entries.
+  const movies = [
+    ["dragon ball z movie 01 ora no gohan wo kaese", "Dragon Ball Z Movie 01: Ora no Gohan wo Kaese!!", "https://animee4up.com/anime/dragon-ball-z-movie-01-ora-no-gohan-wo-kaese/"],
+    ["dragon ball z movie 02 kono yo de ichiban tsuyoi yatsu", "Dragon Ball Z Movie 02: Kono Yo de Ichiban Tsuyoi Yatsu", "https://animee4up.com/anime/dragsdon-bgdqall-zqd-mosvsdie-02-kqono-yo-dedf-ichibsan-tsuyoi-yatsu/"],
+    ["dragon ball z movie 03 chikyuu marugoto choukessen", "Dragon Ball Z Movie 03: Chikyuu Marugoto Choukessen", "https://animee4up.com/anime/dragon-ball-z-movie-03-chikyuu-marugoto-choukessen/"],
+    ["dragon ball z movie 04 super saiyajin da son gokuu", "Dragon Ball Z Movie 04: Super Saiyajin da Son Gokuu", "https://animee4up.com/anime/dragon-ball-z-movie-04-ssduper-saiyajdin-da-sodn-gokuu/"],
+    ["dragon ball z movie 05 tobikkiri no saikyou tai saikyou", "Dragon Ball Z Movie 05: Tobikkiri no Saikyou tai Saikyou", "https://animee4up.com/anime/dragon-ball-z-qsddmovie-05-qqsdtobqskkiri-no-saidqsdkyou-tai-saikyou/"],
+    ["dragon ball z movie 06 gekitotsu 100 oku power no senshi tachi", "Dragon Ball Z Movie 06: Gekitotsu!! 100-oku Power no Senshi-tachi", "https://animee4up.com/anime/drdfagon-baddll-z-gdmoqvie-06-gsdekitotsu-10d0-oku-pfdower-no-senshi-tachi/"],
+    ["dragon ball z movie 07 kyokugen battle sandai super saiyajin", "Dragon Ball Z Movie 07: Kyokugen Battle!! Sandai Super Saiyajin", "https://animee4up.com/anime/dragon-ball-z-movie-07-kyokugen-battle-sandai-super-saiyajin/"],
+    ["dragon ball z movie 08 moetsukiro nessen ressen chougekisen", "Dragon Ball Z Movie 08: Moetsukiro!! Nessen, Ressen, Chougekisen", "https://animee4up.com/anime/dragon-ball-z-movie-08-moetsukiro-nesqddfssen-ressen-chodfdfdfugekisen/"],
+    ["dragon ball z movie 09 ginga girigiri bucchigiri no sugoi yatsu", "Dragon Ball Z Movie 09: Ginga Girigiri!! Bucchigiri no Sugoi Yatsu", "https://animee4up.com/anime/dragon-ball-z-modfvie-09-gisdnga-girigisdsdri-bucchigiri-no-sdfdfugoi-yatsu/"],
+    ["dragon ball z movie 10 kiken na futari super senshi wa nemurenai", "Dragon Ball Z Movie 10: Kiken na Futari! Super Senshi wa Nemurenai", "https://animee4up.com/anime/dragon-ball-z-mosdsdvie-10-kikesdsn-na-fudfdftari-super-senshi-wa-ndfemurenai/"],
+    ["dragon ball z movie 11 super senshi gekiha katsu no wa ore da", "Dragon Ball Z Movie 11: Super Senshi Gekiha!! Katsu no wa Ore da", "https://animee4up.com/anime/dragosn-baqdll-z-modfdfvie-11-sudfdper-senshi-gekiha-kfdfatsu-no-wa-ore-da/"],
+    ["dragon ball z movie 12 fukkatsu no fusion gokuu to vegeta", "Dragon Ball Z Movie 12: Fukkatsu no Fusion!! Gokuu to Vegeta", "https://animee4up.com/anime/drfsagon-bsdll-z-mosddffviesdf-12-fukkatsudf-no-fussdfion-gosdkuu-tofs-vegeta/"],
+    ["dragon ball z movie 13 ryuuken bakuhatsu gokuu ga yaraneba dare ga yaru", "Dragon Ball Z Movie 13: Ryuuken Bakuhatsu!! Gokuu ga Yaraneba Dare ga Yaru", "https://animee4up.com/anime/dragsdon-dball-zf-mgfovie-13-ryusduken-bakudhatsu-gokqduu-ga-yarasdneba-dare-ga-yaru/"],
+    ["dragon ball z movie 14 kami to kami", "Dragon Ball Z Movie 14 Kami To Kami", "https://animee4up.com/anime/dragon-ball-z-movie-14-kami-to-kami/"],
+  ];
+  const entries = {
+    "dragon ball z": { providerId: "anime4up", title: "Dragon Ball Z", url: "https://animee4up.com/anime/drdfagon-bqsall-fdz/", thumbnail: "https://animee4up.com/wp-content/uploads/2022/05/dbz.png", kind: "series", fromIndex: true },
+  };
+  for (const [key, title, url] of movies) {
+    entries[key] = { providerId: "anime4up", title, url, thumbnail: "", kind: "series", fromIndex: true };
+  }
+  const env = { ANIDOA_KV: makeKv({ "catalog:index:anime4up": JSON.stringify({ version: 1, entries }) }) };
+  const originalFetch = globalThis.fetch;
+  const liveMovies = [0, 2, 3, 4, 6, 7, 8, 9, 13]; // 01/03/04/05/07/08/09/10/14 — the partial live list
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("animee4up.com")) {
+      const anchors = liveMovies.map((i) => `<a href="${movies[i][2]}">${movies[i][1]}</a>`).join("");
+      return new Response(`<html><body>${anchors}</body></html>`, { status: 200 });
+    }
+    return new Response("not found", { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/api/catalog/search?provider=all&q=dragon%20ball%20z"),
+      env
+    );
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    const a4 = body.results.filter((r) => r.providerId === "anime4up");
+    assert.equal(a4.length, 15, "all 15 Anime4Up entries must survive a partial live search: " + JSON.stringify(a4.map((r) => r.title)));
+    assert.ok(a4.some((r) => r.url === "https://animee4up.com/anime/drdfagon-bqsall-fdz/"), "the exact-title DBZ series must be present");
+    assert.ok(a4.some((r) => r.title.includes("Movie 06")), "Movie 06 (long title, cut by the old cap) must be present");
+    assert.ok(a4.some((r) => r.title.includes("Movie 11")), "Movie 11 must be present");
+    assert.ok(a4.some((r) => r.title.includes("Movie 13")), "Movie 13 (longest title) must be present");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

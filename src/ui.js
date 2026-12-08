@@ -26,6 +26,7 @@ export function posterProxyUrl(url) {
     const allowed =
       POSTER_PROXY_HOSTS.includes(host) ||
       host.endsWith(".animee4up.com") ||
+      host.endsWith(".wp.com") ||
       host.endsWith(".dmcdn.net");
     return allowed ? "/poster?u=" + encodeURIComponent(raw) : raw;
   } catch {
@@ -38,7 +39,7 @@ export function posterProxyUrl(url) {
 const POSTER_URL_CLIENT_SCRIPT =
   "function posterUrl(u){u=String(u||'');if(!u)return '';try{var p=new URL(u);if(p.protocol!=='https:')return u;var h=p.hostname.toLowerCase();var hosts=" +
   JSON.stringify(POSTER_PROXY_HOSTS) +
-  ";var ok=hosts.indexOf(h)>=0||h.endsWith('.animee4up.com')||h.endsWith('.dmcdn.net');return ok?'/poster?u='+encodeURIComponent(u):u;}catch(e){return u;}}\n";
+  ";var ok=hosts.indexOf(h)>=0||h.endsWith('.animee4up.com')||h.endsWith('.wp.com')||h.endsWith('.dmcdn.net');return ok?'/poster?u='+encodeURIComponent(u):u;}catch(e){return u;}}\n";
 
 /**
  * سقوط البوستر: مضيفا الصور بطيئان (~ثانيتين للصورة) بلا أي إعادة
@@ -51,16 +52,44 @@ const POSTER_URL_CLIENT_SCRIPT =
  * يُطلق onerror) إلى مسار إعادة المحاولة نفسه — فشل العرض في
  * متصفح حقيقي رغم نجاح الوكيل عبر curl كان يترك البدائل بلا
  * أي محاولة إضافية (تدقيق 2026-12-08).
+ *
+ * Batch E (2026-12-08) — إصلاح سباق كان يُثبّت الفشل بدل علاجه:
+ * الحارس (ومنهم حارس التمرير كل ثانيتين) كان يستدعي anidoaPosterError
+ * على الصورة الفاشلة نفسها فيُستهلك عدّاد المحاولات الثلاث بسرعة
+ * ويُجدول محاولات متداخلة، ثم حارس 15ث يستبدل بالـ SVG قبل أن
+ * تُنفَّذ أصلاً آخر محاولة مجدولة (+8ث). الآن: محاولة مجدولة
+ * واحدة فقط في كل لحظة (retryPending)، والحارس يتخطى أي صورة
+ * بانتظار محاولة، ولا يُستبدل بالـ SVG أبداً أثناء انتظارها.
+ * وعند استنفاد المحاولات محاولة أخيرة مشخَّصة عبر fetch(): إن
+ * نجح الوكيل تُعرض الصورة من blob (تجاوزاً لأي عطل في تحميل
+ * <img> نفسه)، وإن فشل يُرسَل منارة تشخيص (مضيف + حالة HTTP)
+ * إلى /api/poster-diag (3 كحد أقصى للصفحة) ثم الـ SVG.
  */
 const POSTER_ERROR_SCRIPT =
   "<script id=\"anidoa-poster-fallback\">\n" +
-  "function anidoaPosterError(img){try{\n" +
-  "var n=parseInt(img.dataset.retries||\"0\",10)||0;\n" +
-  "if(n<3){img.dataset.retries=String(n+1);var s=img.src.replace(/[?&]anidoa-retry=\\d+/g,\"\");setTimeout(function(){if(img.isConnected){img.src=s+(s.indexOf(\"?\")>=0?\"&\":\"?\")+\"anidoa-retry=\"+(n+1);}},[1000,3000,8000][n]);return;}\n" +
+  "function anidoaPosterPlaceholder(img){try{\n" +
   "var svg=\"<svg xmlns='http://www.w3.org/2000/svg' width='400' height='560'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#1C1539'/><stop offset='1' stop-color='#120E28'/></linearGradient></defs><rect width='400' height='560' fill='url(#g)'/><text x='200' y='290' font-size='72' text-anchor='middle'>🎬</text></svg>\";\n" +
   "img.onerror=null;img.src=\"data:image/svg+xml;utf8,\"+encodeURIComponent(svg);\n" +
   "}catch(e){}}\n" +
-  "function anidoaPosterWatchdog(){try{var imgs=document.querySelectorAll('img.thumb,img.poster,img.series-poster,img.catalog-poster');for(var i=0;i<imgs.length;i++){var im=imgs[i];if(im.complete&&im.naturalWidth===0&&im.src.indexOf('data:image/svg')!==0){anidoaPosterError(im);}}}catch(e){}}\n" +
+  "function anidoaPosterDiag(u,status){try{\n" +
+  "if(!window.__anidoaPosterDiagCount)window.__anidoaPosterDiagCount=0;\n" +
+  "if(window.__anidoaPosterDiagCount>=3)return;window.__anidoaPosterDiagCount++;\n" +
+  "var host='';try{host=new URL(u).hostname;}catch(e){}\n" +
+  "var body=JSON.stringify({host:host,status:status,at:new Date().toISOString()});\n" +
+  "if(navigator.sendBeacon){navigator.sendBeacon('/api/poster-diag',new Blob([body],{type:'application/json'}));}\n" +
+  "else{fetch('/api/poster-diag',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:body}).catch(function(){});}\n" +
+  "}catch(e){}}\n" +
+  "function anidoaPosterError(img){try{\n" +
+  "if(!img||img.src.indexOf('data:image/svg')===0)return;\n" +
+  "if(img.dataset.retryPending==='1')return;\n" +
+  "var n=parseInt(img.dataset.retries||\"0\",10)||0;\n" +
+  "if(!img.dataset.posterSrc){img.dataset.posterSrc=img.src.replace(/[?&]anidoa-retry=\\d+/g,\"\");}\n" +
+  "if(n<3){img.dataset.retries=String(n+1);img.dataset.retryPending='1';var s=img.dataset.posterSrc;setTimeout(function(){img.dataset.retryPending='0';if(img.isConnected){img.src=s+(s.indexOf(\"?\")>=0?\"&\":\"?\")+\"anidoa-retry=\"+(n+1);}},[1000,3000,8000][n]);return;}\n" +
+  "if(img.dataset.posterDiag==='1'){anidoaPosterPlaceholder(img);return;}\n" +
+  "img.dataset.posterDiag='1';\n" +
+  "fetch(img.dataset.posterSrc,{cache:'reload'}).then(function(r){if(r&&r.ok){return r.blob().then(function(b){img.onerror=null;img.src=URL.createObjectURL(b);});}anidoaPosterDiag(img.dataset.posterSrc,r?r.status:0);anidoaPosterPlaceholder(img);}).catch(function(){anidoaPosterDiag(img.dataset.posterSrc,0);anidoaPosterPlaceholder(img);});\n" +
+  "}catch(e){}}\n" +
+  "function anidoaPosterWatchdog(){try{var imgs=document.querySelectorAll('img.thumb,img.poster,img.series-poster,img.catalog-poster');for(var i=0;i<imgs.length;i++){var im=imgs[i];if(im.dataset.retryPending==='1')continue;if(im.complete&&im.naturalWidth===0&&im.src.indexOf('data:image/svg')!==0){anidoaPosterError(im);}}}catch(e){}}\n" +
   "document.addEventListener('DOMContentLoaded',function(){setTimeout(anidoaPosterWatchdog,2500);setTimeout(anidoaPosterWatchdog,8000);setTimeout(anidoaPosterWatchdog,15000);var lastScrollWatchdog=0;window.addEventListener('scroll',function(){var now=Date.now();if(now-lastScrollWatchdog<2000)return;lastScrollWatchdog=now;anidoaPosterWatchdog();},{passive:true});});\n" +
   "</script>\n";
 

@@ -17,7 +17,11 @@ const CSP_DIRECTIVES = [
   // رغم وجود وسوم img صحيحة في HTML. التحقق الميداني: لا مضيف صور آخر
   // مستخدم في الموقع كله غير animxin.asia وanimee4up.com — إضافة إلى
   // shahiid-anime.net لبوسترات Shahiid (wp-content/uploads).
-  "img-src 'self' data: https://*.dmcdn.net https://animxin.asia https://animexin.dev https://animexin.xyz https://animexin.vip https://anime4up.moe https://anime4up.rest https://anime4up.com https://animee4up.com https://*.animee4up.com https://witanime.net https://witanime.site https://witanime.rest https://witanime.xyz https://witanime.onl https://shahiid-anime.net",
+  // Batch E (2026-12-08): بوستر صفحة مسلسل Shahiid يأتي من Jetpack
+  // (i0.wp.com) لا من shahiid-anime.net مباشرة — og:image الصفحة
+  // مُفوتَنة — فكان يُقدَّم خاماً (خارج قائمة الوكيل) ويحجبه CSP
+  // في المتصفح بينما مصغّرة البحث (shahiid-anime.net) تُعرض.
+  "img-src 'self' data: https://*.dmcdn.net https://*.wp.com https://animxin.asia https://animexin.dev https://animexin.xyz https://animexin.vip https://anime4up.moe https://anime4up.rest https://anime4up.com https://animee4up.com https://*.animee4up.com https://witanime.net https://witanime.site https://witanime.rest https://witanime.xyz https://witanime.onl https://shahiid-anime.net",
   // frame-src يغطي كل مضيف مشغّل iframe فعلي: Dailymotion وVidea،
   // إضافة إلى Ok.ru وRumble (بدائل AnimXin بعد تخصيص فيديوهات
   // Dailymotion — 2026-12-08) وShare4Max (مشغل حلقات Shahiid —
@@ -57,18 +61,24 @@ export const POSTER_PROXY_HOSTS = [
   "witanime.rest",
   "witanime.xyz",
   "witanime.onl",
+  // Batch E (2026-12-08): Jetpack Photon (i0/i1/i2.wp.com) يخدم
+  // og:image صفحات Shahiid (مثل بوستر Dragon Ball Z Kai) — بلا
+  // إدراجه يبقى البوستر خاماً ويحجبه CSP.
+  "i0.wp.com",
+  "i1.wp.com",
+  "i2.wp.com",
 ];
 
 /**
  * هل هذا المضيف مسموح كصورة بوستر (مطابق تماماً، أو نطاق فرعي من
- * animee4up.com / dmcdn.net)؟ يُستخدم في وكيل البوسترات وفي بناء
+ * animee4up.com / dmcdn.net / wp.com)؟ يُستخدم في وكيل البوسترات وفي بناء
  * روابطه — لا يُجلب أي مضيف خارج هذه القائمة أبداً (لا SSRF).
  */
 export function isPosterHost(hostname) {
   const host = String(hostname || "").toLowerCase();
   if (!host) return false;
   if (POSTER_PROXY_HOSTS.includes(host)) return true;
-  return host.endsWith(".animee4up.com") || host.endsWith(".dmcdn.net");
+  return host.endsWith(".animee4up.com") || host.endsWith(".dmcdn.net") || host.endsWith(".wp.com");
 }
 
 export function securityHeaders() {

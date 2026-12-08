@@ -1115,3 +1115,27 @@ describe("Batch C Push 3: state-aware timer subtitles (2026-12-08)", () => {
     assert.ok(html.includes("إن تجمّد الفيديو أو بقي عند 0:00 فالمؤقّت يعرض سطوراً بلا مزامنة — أوقفه وجرّب المشغل التالي"), "frozen-video warning missing from the note");
   });
 });
+
+describe("Batch E: poster retry race + Jetpack posters (2026-12-08)", () => {
+  it("posterProxyUrl routes Jetpack Photon (i0.wp.com) posters through /poster", async () => {
+    const { posterProxyUrl } = await import("../src/ui.js");
+    assert.equal(
+      posterProxyUrl("https://i0.wp.com/shahiid-anime.net/wp-content/uploads/dbkai_saiyan_promo1.jpg?fit=694%2C1000&ssl=1"),
+      "/poster?u=https%3A%2F%2Fi0.wp.com%2Fshahiid-anime.net%2Fwp-content%2Fuploads%2Fdbkai_saiyan_promo1.jpg%3Ffit%3D694%252C1000%26ssl%3D1"
+    );
+    assert.equal(posterProxyUrl("https://example.com/poster.jpg"), "https://example.com/poster.jpg");
+  });
+
+  it("the poster fallback never burns retries twice and diagnoses the final failure instead of silently replacing with the placeholder", () => {
+    const html = renderHome([SAMPLE_SERIES]);
+    // محاولة مجدولة واحدة فقط: الحارس يتخطى الصور بانتظار محاولة.
+    assert.ok(html.includes("if(img.dataset.retryPending==='1')return;"), "retryPending guard missing from anidoaPosterError");
+    assert.ok(html.includes("if(im.dataset.retryPending==='1')continue;"), "watchdog must skip images with a pending retry");
+    // المحاولة الأخيرة مشخَّصة: fetch + blob ثم منارة تشخيص.
+    assert.ok(html.includes("function anidoaPosterDiag"), "poster diag beacon missing");
+    assert.ok(html.includes("'/api/poster-diag'"), "diag endpoint missing from the fallback script");
+    assert.ok(html.includes("URL.createObjectURL"), "fetch-recovered posters must display via a blob URL");
+    assert.ok(html.includes("function anidoaPosterPlaceholder"), "placeholder helper missing");
+    assert.ok(html.includes("anidoa-retry="), "retry query param must stay");
+  });
+});
