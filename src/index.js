@@ -39,7 +39,7 @@
 
 import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT, createSubtitleDebug, filterGarbageCues, fetchDmArabicCues, computeCaptionOffset, SUB_CACHE_VERSION, normalizeCueTimings } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
-import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, baseSeriesTitle, parseSeasonFromTitle, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists } from "./catalog.js";
+import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
 import { translateSubtitles, getActiveModel } from "./translator.js";
 import { renderHome, renderExternalWatchPage, renderErrorPage, renderLibraryPage, renderSeriesPage, logoSVG } from "./ui.js";
@@ -964,14 +964,14 @@ async function findLibrarySiblingSeasons(env, series) {
 
 /**
  * مواسم شقيقة لمسلسل من المصدر: من "أعمال مرتبطة" في صفحته أولاً،
- * فإن لم تكفِ (أقل من موسمين) وكان عنوانه يحمل رقم موسم، يُبحث في
- * المصدر نفسه بالاسم الأساسي. أي فشل يُرجع ما وُجد — بلا موسم آخر
- * لا يُعرض منتقي مواسم إطلاقاً.
+ * فإن لم تكفِ (أقل من موسمين) وكان عنوانه أو سلَغ رابطه يحمل رقم
+ * موسم (صفحات AnimXin تعنون صفحة الموسم بالاسم الأساسي وحده)،
+ * يُبحث في المصدر نفسه بالاسم الأساسي. أي فشل يُرجع ما وُجد — بلا
  */
 async function findProviderSiblingSeasons(providerId, found) {
   const current = { title: found.title, url: found.sourceUrl, providerId };
   let seasons = collectSiblingSeasons(current, found.related || []);
-  const parsed = parseSeasonFromTitle(found.title);
+  const parsed = parseSeasonFromSeries(found.title, found.sourceUrl);
   if (seasons.length < 2 && parsed) {
     try {
       const search = await searchProviderCatalog(providerId, parsed.baseTitle);
@@ -1175,7 +1175,7 @@ async function handleSeries(env, url) {
     if (episodes.length === 0) {
       return htmlResponse(renderErrorPage("المسلسل بلا حلقات صالحة", "قائمة الحلقات المحفوظة لا تحوي أي حلقة قابلة للتشغيل. أعد إضافة المسلسل من كتالوج المصادر."), 404);
     }
-    const parsedSeason = parseSeasonFromTitle(series.title || "");
+    const parsedSeason = parseSeasonFromSeries(series.title || "", series.sourceUrl || "");
     const seasons = await findLibrarySiblingSeasons(env, series).catch(() => []);
     return htmlResponse(renderSeriesPage(series, episodes, {
       inLibrary: true,
@@ -1224,7 +1224,7 @@ async function handleSeries(env, url) {
     }
     // المواسم والنطاق: تُحسب مرة واحدة لكل مسارات عرض صفحة المسلسل
     // من المصدر (مخزّن أو جديد) — مواسم الصفحة الحية + مواسم المكتبة.
-    const providerParsedSeason = parseSeasonFromTitle(found.title || "");
+    const providerParsedSeason = parseSeasonFromSeries(found.title || "", found.sourceUrl || "");
     const providerSeasons = await findProviderSiblingSeasons(providerId, found);
     const providerRangeBaseUrl = "/series?provider=" + encodeURIComponent(providerId) + "&url=" + encodeURIComponent(found.sourceUrl);
     const providerRequestedRange = parseRangeParam(url.searchParams.get("range"));
@@ -1241,8 +1241,8 @@ async function handleSeries(env, url) {
       if (storedEpisodes.length) return htmlResponse(renderSeriesPage(storedSeries, storedEpisodes, {
         inLibrary: true,
         seasons: await storedSeasonsFor(storedSeries),
-        currentSeason: (parseSeasonFromTitle(storedSeries.title || "") || providerParsedSeason || {}).season ?? null,
-        seasonKind: (parseSeasonFromTitle(storedSeries.title || "") || providerParsedSeason || {}).kind || null,
+        currentSeason: (parseSeasonFromSeries(storedSeries.title || "", storedSeries.sourceUrl || "") || providerParsedSeason || {}).season ?? null,
+        seasonKind: (parseSeasonFromSeries(storedSeries.title || "", storedSeries.sourceUrl || "") || providerParsedSeason || {}).kind || null,
         range: providerRequestedRange,
         rangeBaseUrl: providerRangeBaseUrl,
       }));
@@ -1262,8 +1262,8 @@ async function handleSeries(env, url) {
         return htmlResponse(renderSeriesPage(storedSeries, storedEpisodes, {
           inLibrary: true,
           seasons: await storedSeasonsFor(storedSeries),
-          currentSeason: (parseSeasonFromTitle(storedSeries.title || "") || providerParsedSeason || {}).season ?? null,
-          seasonKind: (parseSeasonFromTitle(storedSeries.title || "") || providerParsedSeason || {}).kind || null,
+          currentSeason: (parseSeasonFromSeries(storedSeries.title || "", storedSeries.sourceUrl || "") || providerParsedSeason || {}).season ?? null,
+          seasonKind: (parseSeasonFromSeries(storedSeries.title || "", storedSeries.sourceUrl || "") || providerParsedSeason || {}).kind || null,
           range: providerRequestedRange,
           rangeBaseUrl: providerRangeBaseUrl,
         }));

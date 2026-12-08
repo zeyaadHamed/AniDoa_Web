@@ -2289,20 +2289,23 @@ test("Batch 2: watch page defaults to the range holding the current episode (202
 
 test("Batch 2: provider series page groups seasons with a picker and a viewed-season badge (2026-12-08)", async () => {
   const env = { ANIDOA_KV: makeKv() };
+  // Live AnimXin data: the S7 page's own title carries NO season number
+  // ("Martial Universe Wu Dong Qian Kun") — the season lives in the slug
+  // ("...-season-7/") only, so the picker must come from the slug.
   const s7Html =
-    "<title>Martial Universe Season 7</title>" +
+    "<title>Martial Universe Wu Dong Qian Kun</title>" +
     '<meta property="og:image" content="https://animexin.dev/mu7.jpg">' +
-    '<a href="/martial-universe-season-7-episode-1/">Martial Universe Season 7 Episode 1</a>' +
-    '<a href="/martial-universe-season-7-episode-2/">Martial Universe Season 7 Episode 2</a>' +
-    '<a href="/anime/martial-universe-season-1/">Martial Universe Season 1</a>';
+    '<a href="/martial-universe-wu-dong-qian-kun-season-7-episode-1/">Martial Universe Wu Dong Qian Kun Season 7 Episode 1</a>' +
+    '<a href="/martial-universe-wu-dong-qian-kun-season-7-episode-2/">Martial Universe Wu Dong Qian Kun Season 7 Episode 2</a>' +
+    '<a href="/anime/martial-universe-wu-dong-qian-kun-season-1/">Martial Universe Wu Dong Qian Kun Season 1</a>';
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input) => {
     const url = String(input);
-    if (url.includes("martial-universe-season-7")) return new Response(s7Html, { status: 200 });
+    if (url.includes("martial-universe-wu-dong-qian-kun-season-7")) return new Response(s7Html, { status: 200 });
     if (url.includes("animexin.dev/?s=")) {
       return new Response(
-        '<a href="https://animexin.dev/anime/martial-universe-season-1/">Martial Universe Season 1</a>' +
-        '<a href="https://animexin.dev/anime/martial-universe-season-7/">Martial Universe Season 7</a>',
+        '<a href="https://animexin.dev/anime/martial-universe-wu-dong-qian-kun-season-1/">Martial Universe Wu Dong Qian Kun Season 1</a>' +
+        '<a href="https://animexin.dev/anime/martial-universe-wu-dong-qian-kun-season-7/">Martial Universe Wu Dong Qian Kun Season 7</a>',
         { status: 200 }
       );
     }
@@ -2310,7 +2313,7 @@ test("Batch 2: provider series page groups seasons with a picker and a viewed-se
   };
   try {
     const response = await worker.fetch(
-      new Request("https://anidoa.test/series?provider=animxin&url=" + encodeURIComponent("https://animexin.dev/anime/martial-universe-season-7/")),
+      new Request("https://anidoa.test/series?provider=animxin&url=" + encodeURIComponent("https://animexin.dev/anime/martial-universe-wu-dong-qian-kun-season-7/")),
       env
     );
     const html = await response.text();
@@ -2319,7 +2322,7 @@ test("Batch 2: provider series page groups seasons with a picker and a viewed-se
     assert.ok(html.includes("المواسم (2)"), "seasons heading missing");
     assert.ok(html.includes("الموسم 1"), "season 1 chip missing");
     assert.ok(html.includes('<span class="badge">الموسم 7</span>'), "viewed-season badge missing");
-    assert.ok(html.includes("martial-universe-season-1"), "season 1 link missing");
+    assert.ok(html.includes("wu-dong-qian-kun-season-1"), "season 1 link missing");
   } finally {
     globalThis.fetch = originalFetch;
   }

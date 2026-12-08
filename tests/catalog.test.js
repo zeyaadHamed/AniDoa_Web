@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -1482,5 +1482,29 @@ describe("Batch 2: series episode pagination following (2026-12-08)", () => {
     });
     assert.equal(series.episodeCount, 3, "page 2 episodes must merge, duplicates dropped, a dead page must not fail the list");
     assert.deepEqual(series.episodes.map((e) => e.episodeNumber), [1, 2, 3]);
+  });
+});
+
+describe("Batch 2: season from the series slug when the title has none (2026-12-08)", () => {
+  it("parseSeasonFromSeries reads the season from the slug, title wins when present", () => {
+    assert.deepEqual(
+      parseSeasonFromSeries("Martial Universe Wu Dong Qian Kun", "https://animxin.asia/martial-universe-wu-dong-qian-kun-season-7/"),
+      { baseTitle: "martial universe wu dong qian kun", season: 7, kind: "season" }
+    );
+    assert.deepEqual(
+      parseSeasonFromSeries("Show Season 3", "https://example.com/show-season-9/"),
+      { baseTitle: "Show", season: 3, kind: "season" }
+    );
+    assert.equal(parseSeasonFromSeries("Martial Universe Wu Dong Qian Kun", "https://animxin.asia/wu-dong-qian-kun/"), null);
+  });
+
+  it("collectSiblingSeasons groups a slug-seasoned current series with titled season entries", () => {
+    const current = { title: "Martial Universe Wu Dong Qian Kun", url: "https://animxin.asia/martial-universe-wu-dong-qian-kun-season-7/", providerId: "animxin" };
+    const items = [
+      { title: "Martial Universe Wu Dong Qian Kun Season 1", url: "https://animxin.asia/martial-universe-wu-dong-qian-kun-season-1/", providerId: "animxin" },
+      { title: "Martial Universe Wu Dong Qian Kun Season 7", url: "https://animxin.asia/martial-universe-wu-dong-qian-kun-season-7/", providerId: "animxin" },
+    ];
+    const seasons = collectSiblingSeasons(current, items);
+    assert.deepEqual(seasons.map((s) => s.season), [1, 7], "current series must appear as season 7, not as a duplicate base entry");
   });
 });

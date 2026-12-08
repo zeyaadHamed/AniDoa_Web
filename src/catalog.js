@@ -623,8 +623,24 @@ export function seasonGroupKey(title) {
     .join(" ");
 }
 
+/**
+ * رقم الموسم/الجزء لمسلسل من عنوانه أو — عند غيابه من العنوان —
+ * من سلَغ رابطه (صفحات AnimXin نفسها تعنون صفحة الموسم بالاسم
+ * الأساسي وحده، مثل "Martial Universe Wu Dong Qian Kun" لرابط
+ * "...-season-7/"). يُستخدم للتعرف على موسم الصفحة الحالية فقط؛
+ * دمج الإدخالات يبقى بالعنوان (seasonGroupKey) حتى لا يفكّك
+ * اختلاف السلَغ ("mortals" مقابل "mortal's") دمجاً صحيحاً.
+ */
+export function parseSeasonFromSeries(title, seriesUrl) {
+  const fromTitle = parseSeasonFromTitle(title);
+  if (fromTitle) return fromTitle;
+  const slug = seriesUrl ? seriesSlugFromUrl("", seriesUrl) : "";
+  if (!slug) return null;
+  return parseSeasonFromTitle(slug.replace(/-/g, " "));
+}
+
 function seasonEntryFromItem(item) {
-  const parsed = parseSeasonFromTitle(item.title);
+  const parsed = parseSeasonFromSeries(item.title, item.url);
   return {
     season: parsed ? parsed.season : null,
     kind: parsed ? parsed.kind : null,
@@ -679,7 +695,7 @@ export function groupSeasonEntries(entries) {
     // موسم مُرفق مسبقاً (من دمج التصفح) يُحتسب رقم موسم أيضاً — لا
     // يُفقد منتقي المواسم لمجرد أن عنوان الممثل نفسه بلا رقم.
     const hasSeasonNumber = (item) =>
-      parseSeasonFromTitle(item.title) ||
+      parseSeasonFromSeries(item.title, item.url) ||
       (Array.isArray(item.seasons) && item.seasons.some((s) => s && typeof s.season === "number"));
     const withSeason = items.filter(hasSeasonNumber);
     if (items.length < 2 || withSeason.length === 0) {
@@ -719,10 +735,10 @@ export function groupSeasonEntries(entries) {
       ...seasonByNumber.values(),
     ]);
     const representative =
-      items.find((item) => parseSeasonFromTitle(item.title) === null) ||
+      items.find((item) => parseSeasonFromSeries(item.title, item.url) === null) ||
       items
-        .filter((item) => parseSeasonFromTitle(item.title))
-        .sort((a, b) => parseSeasonFromTitle(a.title).season - parseSeasonFromTitle(b.title).season)[0];
+        .filter((item) => parseSeasonFromSeries(item.title, item.url))
+        .sort((a, b) => parseSeasonFromSeries(a.title, a.url).season - parseSeasonFromSeries(b.title, b.url).season)[0];
     if (seasons.length < 2) {
       // نفس الموسم بتهجئتين مختلفتين ("Mortals" مقابل "Mortal's"):
       // بطاقة واحدة بلا منتقي مواسم، لا بطاقتان مكررتان.
