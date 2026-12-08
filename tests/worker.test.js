@@ -2025,3 +2025,44 @@ test("Batch 1: /api/series merges the same title from two providers into one ent
   assert.equal(body.series[0].providerId, "anime4up");
   assert.equal(body.series[0].episodeCount, 51);
 });
+
+test("Batch 1: watch with no working player anywhere returns 502 and names the tried alternatives (2026-12-08)", async () => {
+  const VIDEO_ID = "DM_" + "e".repeat(24);
+  const series = {
+    playlistId: PLAYLIST_ID,
+    title: "Shrouding the Heavens",
+    providerId: "animxin",
+    sourceType: "provider",
+    sourceUrl: "https://animxin.asia/shrouding-the-heavens/",
+    episodes: [
+      { videoId: VIDEO_ID, title: "Shrouding the Heavens Episode 192", sourceUrl: "https://animxin.asia/shrouding-the-heavens-episode-192/", position: 0, episodeNumber: 192, providerId: "animxin", sourceType: "provider" },
+    ],
+  };
+  const env = { ANIDOA_KV: makeKv({ ["playlist:" + PLAYLIST_ID]: JSON.stringify(series) }) };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("api.dailymotion.com/video/private111?fields=private,status")) {
+      return new Response(JSON.stringify({ private: true, status: "published" }), { status: 200 });
+    }
+    if (url.includes("dailymotion.com/services/oembed")) return new Response("{}", { status: 200 });
+    if (url.includes("/subtitles")) return new Response(JSON.stringify({ list: [] }), { status: 200 });
+    if (url.includes("animxin.asia") || url.includes("animexin.dev") || url.includes("animexin.vip")) {
+      return new Response('<iframe src="https://geo.dailymotion.com/player/xhojl.html?video=private111"></iframe>', { status: 200 });
+    }
+    return new Response("<html></html>", { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/watch?playlist=" + PLAYLIST_ID + "&episode=" + VIDEO_ID),
+      env
+    );
+    const html = await response.text();
+    assert.equal(response.status, 502);
+    assert.match(html, /البدائل التي جُرّبت/);
+    assert.ok(html.includes("Anime4Up لا يحمل هذا المسلسل"), "alternatives must be named honestly");
+    assert.ok(!html.includes("private111"), "the dead private player must not be shown");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

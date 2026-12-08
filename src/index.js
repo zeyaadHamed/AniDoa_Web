@@ -1200,7 +1200,7 @@ async function handleWatch(env, url) {
       const rendered = renderMergedWatch(episode, primary, alternatives);
       if (rendered) return rendered;
       const primaryMessage = primary.error && primary.error.message ? primary.error.message : "المشغل غير مدعوم.";
-      return htmlResponse(renderErrorPage("تعذر تشغيل الحلقة داخل AniDoa", primaryMessage + " لم نتمكن من إيجاد مشغل يسمح بالتضمين داخل الموقع لهذه الحلقة." + alternativesNote(alternatives), 502));
+      return htmlResponse(renderErrorPage("تعذر تشغيل الحلقة داخل AniDoa", primaryMessage + " لم نتمكن من إيجاد مشغل يسمح بالتضمين داخل الموقع لهذه الحلقة." + alternativesNote(alternatives)), 502);
     }
     // بلا حلقة محددة: جرّب أحدث الحلقات الحقيقية أولاً — روابط الحلقات
     // القديمة المخزّنة قد تكون 404 (سلَغ قديمة ميتة) بينما الأحدث حيّ،
