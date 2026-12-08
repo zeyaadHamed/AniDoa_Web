@@ -1646,3 +1646,137 @@ test("series page finds a stored series by title when its slug spelling differs 
     globalThis.fetch = originalFetch;
   }
 });
+
+test("title match already under the canonical id must not delete the record (2026-12-08)", async () => {
+  // Regression: a title match whose stored entry is already under the
+  // canonical id, but has zero playable episodes, used to "migrate onto
+  // itself" — put then delete the same key — leaving a stale index
+  // entry pointing at a deleted record.
+  const { createHash } = await import("node:crypto");
+  const shaId = (prefix, value) => prefix + createHash("sha256").update(value).digest("hex").slice(0, 24);
+  const canonicalId = shaId("SRC_", "animxin:slug:shrouding-the-heavens");
+  const videoId = shaId("DM_", "animxin:https://animxin.asia/shrouding-the-heavens-the-imperial-path/");
+  const kv = makeKv({
+    ["playlist:" + canonicalId]: JSON.stringify({
+      playlistId: canonicalId,
+      providerId: "animxin",
+      sourceType: "provider",
+      sourceUrl: "https://animxin.asia/anime/shrouding-the-heavens/",
+      title: "Shrouding the Heavens: The Imperial Path",
+      thumbnail: "",
+      episodes: [
+        {
+          videoId,
+          title: "Shrouding the Heavens: The Imperial Path",
+          position: 0,
+          episodeNumber: null,
+          sourceUrl: "https://animxin.asia/shrouding-the-heavens-the-imperial-path/",
+          providerId: "animxin",
+          sourceType: "provider",
+        },
+      ],
+      fetchedAt: "2026-12-07T00:00:00.000Z",
+    }),
+    "series:index": JSON.stringify([
+      {
+        playlistId: canonicalId,
+        providerId: "animxin",
+        sourceType: "provider",
+        sourceUrl: "https://animxin.asia/anime/shrouding-the-heavens/",
+        title: "Shrouding the Heavens: The Imperial Path",
+        thumbnail: "",
+        episodeCount: 1,
+        truncated: false,
+        fetchedAt: "2026-12-07T00:00:00.000Z",
+        addedAt: "2026-12-07T00:00:00.000Z",
+      },
+    ]),
+  });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(
+      '<title>Shrouding the Heavens: The Imperial Path</title><a href="/shrouding-the-heavens-episode-192-indonesia-english-sub/">Shrouding the Heavens Episode 192</a>',
+      { status: 200 }
+    );
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/series?provider=animxin&url=" + encodeURIComponent("https://animxin.asia/anime/shrouding-the-heavens/")),
+      { ANIDOA_KV: kv }
+    );
+    const text = await response.text();
+    assert.equal(response.status, 200);
+    assert.ok(text.includes('id="addToLibraryBtn"'), "unplayable entry must fall through to the not-in-library page");
+    assert.notEqual(await kv.get("playlist:" + canonicalId), null, "record must survive a title match under its own id");
+    const index = JSON.parse(await kv.get("series:index"));
+    assert.equal(index.length, 1);
+    assert.equal(index[0].playlistId, canonicalId);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("title match with zero playable episodes must not migrate the entry (2026-12-08)", async () => {
+  const { createHash } = await import("node:crypto");
+  const shaId = (prefix, value) => prefix + createHash("sha256").update(value).digest("hex").slice(0, 24);
+  const storedId = shaId("SRC_", "animxin:slug:shrouding-the-heavens-the-imperial-path");
+  const canonicalId = shaId("SRC_", "animxin:slug:shrouding-the-heavens");
+  const videoId = shaId("DM_", "animxin:https://animxin.asia/shrouding-the-heavens-the-imperial-path/");
+  const kv = makeKv({
+    ["playlist:" + storedId]: JSON.stringify({
+      playlistId: storedId,
+      providerId: "animxin",
+      sourceType: "provider",
+      sourceUrl: "https://animxin.asia/shrouding-the-heavens-the-imperial-path/",
+      title: "Shrouding the Heavens: The Imperial Path",
+      thumbnail: "",
+      episodes: [
+        {
+          videoId,
+          title: "Shrouding the Heavens: The Imperial Path",
+          position: 0,
+          episodeNumber: null,
+          sourceUrl: "https://animxin.asia/shrouding-the-heavens-the-imperial-path/",
+          providerId: "animxin",
+          sourceType: "provider",
+        },
+      ],
+      fetchedAt: "2026-12-07T00:00:00.000Z",
+    }),
+    "series:index": JSON.stringify([
+      {
+        playlistId: storedId,
+        providerId: "animxin",
+        sourceType: "provider",
+        sourceUrl: "https://animxin.asia/shrouding-the-heavens-the-imperial-path/",
+        title: "Shrouding the Heavens: The Imperial Path",
+        thumbnail: "",
+        episodeCount: 1,
+        truncated: false,
+        fetchedAt: "2026-12-07T00:00:00.000Z",
+        addedAt: "2026-12-07T00:00:00.000Z",
+      },
+    ]),
+  });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(
+      '<title>Shrouding the Heavens: The Imperial Path</title><a href="/shrouding-the-heavens-episode-192-indonesia-english-sub/">Shrouding the Heavens Episode 192</a>',
+      { status: 200 }
+    );
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/series?provider=animxin&url=" + encodeURIComponent("https://animxin.asia/anime/shrouding-the-heavens/")),
+      { ANIDOA_KV: kv }
+    );
+    const text = await response.text();
+    assert.equal(response.status, 200);
+    assert.ok(text.includes('id="addToLibraryBtn"'), "unplayable title match must fall through to the not-in-library page");
+    assert.notEqual(await kv.get("playlist:" + storedId), null, "unplayable entry must not be migrated away");
+    assert.equal(await kv.get("playlist:" + canonicalId), null, "no record must be created under the canonical id");
+    const index = JSON.parse(await kv.get("series:index"));
+    assert.equal(index.length, 1);
+    assert.equal(index[0].playlistId, storedId);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

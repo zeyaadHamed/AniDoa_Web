@@ -1005,11 +1005,18 @@ async function handleSeries(env, url) {
     }
     // مطابقة بالعنوان كملاذ أخير (سلَغ المصدر نفسه مخطئ الإملاء):
     // يُرحَّل الإدخال المخزّن إلى المعرف القانوني بدل عرضه كغير مضاف.
+    // لا يُرحَّل إلا إدخال له حلقات صالحة فعلاً، ولا يُرحَّل إدخال
+    // هو نفسه تحت المعرف القانوني — الترحيل على النفس يحذف السجل
+    // (حفظ ثم حذف للمفتاح نفسه) ويترك فهرساً يشير إلى سجل محذوف.
     const titleEntry = await findSeriesByTitle(env, providerId, found.title);
     if (titleEntry && titleEntry.series) {
-      const migrated = await migrateSeriesPlaylistId(env, titleEntry.series, titleEntry.playlistId, computedPlaylistId);
-      const storedEpisodes = sanitizeStoredEpisodes(migrated.episodes);
-      if (storedEpisodes.length) return htmlResponse(renderSeriesPage(migrated, storedEpisodes, { inLibrary: true }));
+      const storedEpisodes = sanitizeStoredEpisodes(titleEntry.series.episodes);
+      if (storedEpisodes.length) {
+        const storedSeries = titleEntry.playlistId === computedPlaylistId
+          ? titleEntry.series
+          : await migrateSeriesPlaylistId(env, titleEntry.series, titleEntry.playlistId, computedPlaylistId);
+        return htmlResponse(renderSeriesPage(storedSeries, storedEpisodes, { inLibrary: true }));
+      }
     }
     const episodes = await Promise.all(found.episodes.map(async (episode) => ({
       videoId: await canonicalVideoId(providerId, episode.url),
