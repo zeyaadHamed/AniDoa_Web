@@ -124,8 +124,9 @@ export function sanitizeStoredEpisodes(episodes) {
       // روابط الحلقات لا تحمل أجزاء "#" أبداً — "#..." رابط صفحة مسلسل.
       if (parsed.hash) continue;
       // رابط بلا أي رقم وبلا كلمة episode هو صفحة مسلسل/تصنيف، لا حلقة —
-      // إلا حلقة موسومة غير متاحة (رابطها معطّل في المصدر) فتُحفظ برقمها.
-      if (!episode.unavailable && !/episode/i.test(parsed.pathname) && !/\d/.test(parsed.pathname)) continue;
+      // إلا حلقة موسومة غير متاحة (رابطها معطّل في المصدر) أو حلقة من
+      // جدول الحلقات الرسمي (eplister) فتُحفظ برقمها.
+      if (!episode.unavailable && !episode.eplister && !/episode/i.test(parsed.pathname) && !/\d/.test(parsed.pathname)) continue;
     }
     seen.add(videoId);
     const episodeNumber =
@@ -611,6 +612,10 @@ export function parseEplisterEpisodes(html, pageUrl, providerId) {
       thumbnail: "",
       kind: "episode",
       episodeNumber,
+      // حلقة من جدول الحلقات الرسمي (eplister) — رابطها قد لا يحمل
+      // كلمة episode ولا رقماً (فيلم Imperial Path: ...-indonesia-english-sub/)
+      // لكنها حلقة صريحة من المصدر، فتُوسم ليستثنيها التنظيف لاحقاً.
+      eplister: true,
     });
   }
   return out;

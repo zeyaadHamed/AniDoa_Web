@@ -1056,6 +1056,30 @@ test("GET /series?provider= renders a broken-source episode as a disabled button
   }
 });
 
+test("GET /series?provider=animxin&url= opens the Imperial Path film page with its movie episode (2026-12-08)", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  const seriesHtml =
+    '<html><head><title>Shrouding the Heavens: The Imperial Path</title></head><body>' +
+    '<div class="eplister"><ul>' +
+    '<li><a href="https://animxin.asia/shrouding-the-heavens-the-imperial-path-indonesia-english-sub/">' +
+    '<div class="epl-num">Movie</div><div class="epl-title">Shrouding the Heavens: The Imperial Path Subtitle</div>' +
+    "</a></li></ul></div></body></html>";
+  globalThis.fetch = async () => new Response(seriesHtml, { status: 200, headers: { "Content-Type": "text/html" } });
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/series?provider=animxin&url=" + encodeURIComponent("https://animxin.asia/shrouding-the-heavens-the-imperial-path/")),
+      env
+    );
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(html, /كل الحلقات \(1\)/);
+    assert.doesNotMatch(html, /تعذر قراءة حلقات المسلسل/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("GET /series?provider=&episodeUrl= derives the series page from an episode link", async () => {
   const env = { ANIDOA_KV: makeKv() };
   const originalFetch = globalThis.fetch;

@@ -2216,6 +2216,15 @@ describe("Batch 5: Shahiid all-servers resolution + entity titles + seasons post
     assert.equal(episodes[0].episodeNumber, 1);
     assert.equal(episodes[0].url, "https://animxin.asia/shrouding-the-heavens-the-imperial-path-indonesia-english-sub/");
     assert.equal(episodes[0].kind, "episode");
+    assert.equal(episodes[0].eplister, true);
+  });
+
+  it("sanitizeStoredEpisodes keeps an eplister episode whose URL has no 'episode' and no digit (Imperial Path film, 2026-12-08)", () => {
+    const kept = sanitizeStoredEpisodes([
+      { videoId: "DM_000000000000000000000001", title: "Shrouding the Heavens: The Imperial Path Subtitle", sourceUrl: "https://animxin.asia/shrouding-the-heavens-the-imperial-path-indonesia-english-sub/", episodeNumber: 1, eplister: true },
+    ]);
+    assert.equal(kept.length, 1);
+    assert.equal(kept[0].episodeNumber, 1);
   });
 
   it("extractSeriesEpisodes keeps the Imperial Path movie from the eplister when the generic parse finds nothing", () => {

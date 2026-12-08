@@ -790,6 +790,7 @@ async function handleImportProviderSeries(request, env) {
       ...(typeof episode.season === "number" ? { season: episode.season } : {}),
       ...(episode.seasonLabel ? { seasonLabel: episode.seasonLabel } : {}),
       ...(episode.unavailable ? { unavailable: true } : {}),
+      ...(episode.eplister ? { eplister: true } : {}),
     })));
     const series = {
       playlistId,
@@ -944,6 +945,8 @@ async function refreshImportedProviderSeries(env) {
           // موسم الحلقة الطازج من دمج المواسم يقدَّم على المحفوظ (2026-12-08).
           ...(typeof episode.season === "number" ? { season: episode.season } : {}),
           ...(episode.seasonLabel ? { seasonLabel: episode.seasonLabel } : {}),
+          ...(episode.unavailable ? { unavailable: true } : {}),
+          ...(episode.eplister ? { eplister: true } : {}),
         };
       }));
       const updated = {
@@ -1580,6 +1583,7 @@ async function handleSeries(env, url) {
       ...(typeof episode.season === "number" ? { season: episode.season } : {}),
       ...(episode.seasonLabel ? { seasonLabel: episode.seasonLabel } : {}),
       ...(episode.unavailable ? { unavailable: true } : {}),
+      ...(episode.eplister ? { eplister: true } : {}),
     })));
     const series = {
       playlistId: computedPlaylistId,
