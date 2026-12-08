@@ -112,6 +112,12 @@ describe("renderHome", () => {
     assert.ok(html.includes("dedupedFound"), "search results must be deduped by normalized title");
     assert.ok(html.includes("seenFound"), "dedupe must track seen titles");
   });
+
+  it("retries a failed catalog search batch once instead of zeroing the search (2026-12-08)", () => {
+    const html = renderHome([SAMPLE_SERIES]);
+    assert.ok(html.includes("attempt < 2"), "search retry loop missing");
+    assert.ok(html.includes("setTimeout(res, 800)"), "search retry delay missing");
+  });
 });
 
 describe("renderExternalWatchPage", () => {
@@ -254,7 +260,24 @@ describe("renderExternalWatchPage", () => {
 
   it("re-asserts the resolved source so the Dailymotion track cannot sneak back on (2026-12-08)", () => {
     assert.ok(html.includes("applySubtitleSource(subtitleSource)"), "periodic re-assert missing");
-    assert.ok(html.includes("playerHasArabic||tracks.indexOf"), "player track list must OR into the server-known flag, never overwrite it");
+    assert.ok(html.includes("playerHasArabic||tracks.indexOf"), "player track list must OR into the server-known flag");
+  });
+
+  it("lets a loaded subtitle list clear the flag, but an empty list never does (2026-12-08)", () => {
+    // The live list may be empty before subtitles load, so an empty list
+    // must never clear the server-known Arabic flag; but a LOADED list
+    // without Arabic is positive evidence the CURRENT player has no
+    // Arabic track, so the DM button must follow it and disable.
+    assert.ok(html.includes("syncArabicFromTracks"), "live track sync helper missing");
+    assert.ok(
+      html.includes('tracks.indexOf("ar")===-1){playerHasArabic=false;}'),
+      "a loaded list without Arabic must clear the flag"
+    );
+    assert.ok(html.includes("if(playerHasArabic!==before){updateSubtitleSourceUI();}"), "button must refresh when the flag changes");
+  });
+
+  it("explains in the note when the current player has no Arabic track (2026-12-08)", () => {
+    assert.ok(html.includes("المشغل الحالي لا يوفر مساراً عربياً"), "missing-Arabic explanation missing");
   });
 
   it("shifts downloaded SRT times by the caption offset (2026-12-08)", () => {
