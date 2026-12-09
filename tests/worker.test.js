@@ -511,28 +511,30 @@ test("POST /api/catalog/refresh-latest runs the sync and rotates the series wind
     assert.equal(first.status, 200);
     assert.equal(firstBody.ok, true);
     assert.equal(firstBody.summary.catalog.length, 4);
-    assert.equal(firstBody.summary.series.length, 5);
-    assert.deepEqual(
-      firstBody.summary.series.map((entry) => entry.playlistId),
-      ids.slice(0, 5)
-    );
-    const cursorAfterFirst = JSON.parse(kv.store.get("catalog:refresh-cursor"));
-    assert.equal(cursorAfterFirst.lastPlaylistId, ids[4]);
+    // Free-tier (2026-12-09): نافذة التحديث الساعي مسلسلان لا 5،
+    // والدوران بالساعة بدل مفتاح مؤشر في KV — فلا مفتاح مؤشر أصلاً.
+    assert.equal(firstBody.summary.series.length, 2);
+    const firstIds = firstBody.summary.series.map((entry) => entry.playlistId);
+    assert.equal(new Set(firstIds).size, 2);
+    assert.ok(firstIds.every((id) => ids.includes(id)));
+    assert.equal(kv.store.get("catalog:refresh-cursor"), undefined);
 
+    // تشغيل ثانٍ في نفس الساعة: المسلسلان المحدَّثان في التشغيل
+    // الأول انتقلا لنهاية الترتيب (fetchedAt جديد)، فالنافذة تلتقط
+    // مسلسلين آخرين — الدوران يتقدم عبر المكتبة بدل تكرار نفس النافذة.
     const second = await worker.fetch(new Request("https://anidoa.test/api/catalog/refresh-latest", { method: "POST" }), env);
     const secondBody = await second.json();
-    assert.equal(secondBody.summary.series.length, 5);
-    assert.deepEqual(
-      secondBody.summary.series.map((entry) => entry.playlistId),
-      [ids[5], ids[0], ids[1], ids[2], ids[3]]
-    );
-    const cursorAfterSecond = JSON.parse(kv.store.get("catalog:refresh-cursor"));
-    assert.equal(cursorAfterSecond.lastPlaylistId, ids[3]);
+    assert.equal(secondBody.summary.series.length, 2);
+    const secondIds = secondBody.summary.series.map((entry) => entry.playlistId);
+    assert.equal(new Set(secondIds).size, 2);
+    assert.ok(secondIds.every((id) => ids.includes(id)));
+    assert.ok(new Set([...firstIds, ...secondIds]).size >= 3);
+    assert.equal(kv.store.get("catalog:refresh-cursor"), undefined);
 
     const latest = await worker.fetch(new Request("https://anidoa.test/api/catalog/latest"), env);
     const latestBody = await latest.json();
     assert.ok(latestBody.sync && latestBody.sync.ranAt);
-    assert.equal(latestBody.sync.series.length, 5);
+    assert.equal(latestBody.sync.series.length, 2);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -3158,6 +3160,50 @@ test("GET /poster retries the origin twice before giving up (Batch E, 2026-12-08
     );
     assert.equal(response.status, 200);
     assert.equal(calls, 3, "two transient 429s must both be retried");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("GET /poster falls back to the bare Photon URL when the ?fit= fetch is throttled (Batch E follow-up, 2026-12-08)", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  const webp = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50]);
+  const calls = [];
+  globalThis.fetch = async (input) => {
+    calls.push(String(input));
+    if (String(input).includes("?fit=")) return new Response("slow", { status: 429 });
+    return new Response(webp, { status: 200, headers: { "Content-Type": "image/webp" } });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fi0.wp.com%2Fshahiid-anime.net%2Fwp-content%2Fuploads%2Fdbkai_saiyan_promo1.jpg%3Ffit%3D694%252C1000%26ssl%3D1"),
+      env
+    );
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "image/webp");
+    assert.equal(calls.filter((c) => c.includes("?fit=")).length, 3, "the full ?fit= URL must be tried 3 times first");
+    assert.ok(calls.includes("https://i0.wp.com/shahiid-anime.net/wp-content/uploads/dbkai_saiyan_promo1.jpg"), "the bare Photon URL must be fetched as fallback");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("GET /poster does not strip the query for non-Photon hosts when the origin fails (Batch E follow-up, 2026-12-08)", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return new Response("slow", { status: 429 });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fanimee4up.com%2Fx.jpg%3Fv%3D1"),
+      env
+    );
+    assert.equal(response.status, 404);
+    assert.equal(calls, 3, "no bare-URL fallback for non-Photon hosts: exactly the 3 retries");
   } finally {
     globalThis.fetch = originalFetch;
   }

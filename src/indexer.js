@@ -29,6 +29,11 @@ import {
   seriesSlugFromEpisodeUrl,
   normalizeProviderSeriesUrl,
 } from "./catalog.js";
+import {
+  guardedKvPut,
+  budgetAllowsNonEssential,
+  WRITE_KIND_NON_ESSENTIAL,
+} from "./write-budget.js";
 
 export const INDEX_KEY = (providerId) => "catalog:index:" + providerId;
 export const INDEX_META_KEY = (providerId) => "catalog:index-meta:" + providerId;
@@ -64,7 +69,9 @@ async function kvGetJsonLocal(env, key) {
 }
 
 async function kvPutJsonLocal(env, key, value) {
-  await env.ANIDOA_KV.put(key, JSON.stringify(value));
+  // Free-tier (2026-12-09): كل كتابات الفهرس غير أساسية — تمر عبر
+  // حارس الميزانية وتُتخطَّى عند نفاد ميزانية اليوم.
+  return guardedKvPut(env, key, JSON.stringify(value), WRITE_KIND_NON_ESSENTIAL);
 }
 
 /**
@@ -235,6 +242,7 @@ async function saveIndexData(env, providerId, data) {
 
 function mergeEntries(existing, fresh) {
   let added = 0;
+  let changed = false;
   for (const entry of fresh) {
     const key = entryKey(entry);
     if (!key) continue;
@@ -242,17 +250,31 @@ function mergeEntries(existing, fresh) {
     if (!prev) {
       existing[key] = entry;
       added++;
+      changed = true;
     } else if (!prev.thumbnail && entry.thumbnail) {
       existing[key] = { ...prev, thumbnail: entry.thumbnail, url: entry.url || prev.url };
+      changed = true;
     }
   }
-  return added;
+  return { added, changed };
 }
 
 /**
  * خطوة مشي واحدة لمصدر: تجلب الوحدة التالية (ملف خريطة/صفحات أرشيف)،
  * تدمج إدخالاتها في الفهرس، وتقدّم المؤشر. الفشل لا يقدّم المؤشر —
  * تُعاد المحاولة في الخطوة التالية. عند الاكتمال يُعاد المشي أسبوعياً.
+ */
+/**
+ * خطوة مشي واحدة لمصدر: تجلب الوحدة التالية (ملف خريطة/صفحات أرشيف)،
+ * تدمج إدخالاتها في الفهرس، وتقدّم المؤشر. الفشل لا يقدّم المؤشر —
+ * تُعاد المحاولة في الخطوة التالية. عند الاكتمال يُعاد المشي أسبوعياً.
+ *
+ * Free-tier (2026-12-09): الخطوة كانت تكتب الفهرس كاملاً بعد كل ملف/
+ * صفحة (WIT وحده: 130 كتابة فهرس + 26 كتابة ميتا لكل مشي كامل) —
+ * الآن يُحمَّل الفهرس مرة واحدة لكل خطوة، تُدمج كل وحدات القطعة،
+ * ويُكتب مرة واحدة فقط إن تغيّر فعلاً؛ وميتا الخطوة تُكتب فقط عند
+ * تغيّر حقولها الجوهرية. والخطوة كلها تُتخطَّى عند نفاد ميزانية
+ * كتابة اليوم، وتُستأنف في التشغيل التالي.
  */
 export async function stepCatalogIndex(env, providerId, fetchImpl = fetch) {
   const source = INDEX_SOURCES[providerId];
@@ -267,6 +289,9 @@ export async function stepCatalogIndex(env, providerId, fetchImpl = fetch) {
       return { providerId, added: 0, total: meta.total || 0, done: true, next: meta.next || 0 };
     }
   }
+  if (!(await budgetAllowsNonEssential(env))) {
+    return { providerId, added: 0, total: meta.total || 0, done: false, next: meta.next || 0, skipped: "write-budget" };
+  }
   const startedAt = Date.now();
   let added = 0;
   let error = null;
@@ -275,6 +300,48 @@ export async function stepCatalogIndex(env, providerId, fetchImpl = fetch) {
   if (source.kind === "sitemap") {
     const files = source.files;
     const end = Math.min(files.length, (meta.next || 0) + source.chunk);
+    if (source.donghuaSet) {
+      const set = await loadDonghuaTitleSet(env);
+      let grew = false;
+      for (let i = meta.next || 0; i < end; i++) {
+        let xml = "";
+        try {
+          const response = await fetchImpl(files[i], indexFetchOptions());
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          xml = await response.text();
+        } catch (e) {
+          error = files[i] + " " + (e && e.message ? e.message : "فشل الجلب");
+          break;
+        }
+        for (const url of parseSitemapLocs(xml)) {
+          const entry = seriesEntryFromUrl(providerId, url);
+          const key = entry ? entryKey(entry) : "";
+          if (key && !set.has(key)) {
+            set.add(key);
+            grew = true;
+            added++;
+          }
+        }
+        advanced = i + 1;
+      }
+      if (grew) {
+        await kvPutJsonLocal(env, DONGHUA_TITLES_KEY, {
+          titles: [...set].sort(),
+          count: set.size,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      const done = advanced >= files.length;
+      return saveIndexMeta(env, providerId, meta, {
+        next: advanced,
+        done,
+        total: set.size,
+        completedAt: done ? new Date().toISOString() : meta.completedAt || null,
+        durationMs: Date.now() - startedAt,
+      }, { providerId, added, total: set.size, done, next: advanced, error });
+    }
+    const data = await loadIndexData(env, providerId);
+    let changed = false;
     for (let i = meta.next || 0; i < end; i++) {
       let xml = "";
       try {
@@ -285,58 +352,36 @@ export async function stepCatalogIndex(env, providerId, fetchImpl = fetch) {
         error = files[i] + " " + (e && e.message ? e.message : "فشل الجلب");
         break;
       }
-      const urls = parseSitemapLocs(xml);
-      if (source.donghuaSet) {
-        const set = await loadDonghuaTitleSet(env);
-        let grew = 0;
-        for (const url of urls) {
-          const entry = seriesEntryFromUrl(providerId, url);
-          const key = entry ? entryKey(entry) : "";
-          if (key && !set.has(key)) {
-            set.add(key);
-            grew++;
-          }
-        }
-        await kvPutJsonLocal(env, DONGHUA_TITLES_KEY, {
-          titles: [...set].sort(),
-          count: set.size,
-          updatedAt: new Date().toISOString(),
-        });
-        added += grew;
-      } else {
-        const entries = [];
-        for (const url of urls) {
-          const entry = seriesEntryFromUrl(providerId, url);
-          if (entry) entries.push(entry);
-        }
-        const data = await loadIndexData(env, providerId);
-        added += mergeEntries(data.entries, entries);
-        await saveIndexData(env, providerId, data);
+      const entries = [];
+      for (const url of parseSitemapLocs(xml)) {
+        const entry = seriesEntryFromUrl(providerId, url);
+        if (entry) entries.push(entry);
       }
+      const merged = mergeEntries(data.entries, entries);
+      added += merged.added;
+      if (merged.changed) changed = true;
       advanced = i + 1;
     }
+    if (changed) await saveIndexData(env, providerId, data);
     const done = advanced >= files.length;
-    const total = source.donghuaSet
-      ? (await loadDonghuaTitleSet(env)).size
-      : Object.keys((await loadIndexData(env, providerId)).entries).length;
-    meta = {
+    const total = Object.keys(data.entries).length;
+    return saveIndexMeta(env, providerId, meta, {
       next: advanced,
       done,
       total,
-      updatedAt: new Date().toISOString(),
       completedAt: done ? new Date().toISOString() : meta.completedAt || null,
       durationMs: Date.now() - startedAt,
-    };
-    await kvPutJsonLocal(env, INDEX_META_KEY(providerId), meta);
-    return { providerId, added, total, done, next: advanced, error };
+    }, { providerId, added, total, done, next: advanced, error });
   }
 
   if (source.kind === "archive") {
-    // meta.next = آخر صفحة أرشيف مكتملة (0 = لم تبدأ؛ الصفحة 1 هي base).
     const totalPages = meta.totalPages || 32;
     const startPage = (meta.next || 0) + 1;
     const endPage = Math.min(totalPages, startPage + source.chunk - 1);
     let lastDone = meta.next || 0;
+    let discoveredPages = meta.totalPages || null;
+    const data = await loadIndexData(env, providerId);
+    let changed = false;
     for (let page = startPage; page <= endPage; page++) {
       const pageUrl = page === 1 ? source.base : source.base + "page/" + page + "/";
       let html = "";
@@ -350,28 +395,26 @@ export async function stepCatalogIndex(env, providerId, fetchImpl = fetch) {
       }
       if (page === 1) {
         const discovered = archiveTotalPages(html);
-        if (discovered) meta.totalPages = discovered;
+        if (discovered) discoveredPages = discovered;
       }
       const entries = seriesEntriesFromArchiveHtml(providerId, html, pageUrl);
-      const data = await loadIndexData(env, providerId);
-      added += mergeEntries(data.entries, entries);
-      await saveIndexData(env, providerId, data);
+      const merged = mergeEntries(data.entries, entries);
+      added += merged.added;
+      if (merged.changed) changed = true;
       lastDone = page;
     }
-    const effectiveTotal = meta.totalPages || totalPages;
+    if (changed) await saveIndexData(env, providerId, data);
+    const effectiveTotal = discoveredPages || totalPages;
     const done = lastDone >= effectiveTotal;
-    const total = Object.keys((await loadIndexData(env, providerId)).entries).length;
-    meta = {
+    const total = Object.keys(data.entries).length;
+    return saveIndexMeta(env, providerId, meta, {
       next: lastDone,
       done,
       total,
       totalPages: effectiveTotal,
-      updatedAt: new Date().toISOString(),
       completedAt: done ? new Date().toISOString() : meta.completedAt || null,
       durationMs: Date.now() - startedAt,
-    };
-    await kvPutJsonLocal(env, INDEX_META_KEY(providerId), meta);
-    return { providerId, added, total, done, next: lastDone, error };
+    }, { providerId, added, total, done, next: lastDone, error });
   }
 
   if (source.kind === "episode-sitemap") {
@@ -384,6 +427,8 @@ export async function stepCatalogIndex(env, providerId, fetchImpl = fetch) {
     } catch {
       origin = "https://witanime.onl";
     }
+    const data = await loadIndexData(env, providerId);
+    let changed = false;
     for (let n = start; n <= end; n++) {
       const fileUrl = source.base + n + source.suffix;
       let xml = "";
@@ -396,26 +441,46 @@ export async function stepCatalogIndex(env, providerId, fetchImpl = fetch) {
         break;
       }
       const entries = seriesEntriesFromEpisodeSitemap(providerId, xml, origin);
-      const data = await loadIndexData(env, providerId);
-      added += mergeEntries(data.entries, entries);
-      await saveIndexData(env, providerId, data);
+      const merged = mergeEntries(data.entries, entries);
+      added += merged.added;
+      if (merged.changed) changed = true;
       lastDone = n;
     }
+    if (changed) await saveIndexData(env, providerId, data);
     const done = lastDone >= source.count;
-    const total = Object.keys((await loadIndexData(env, providerId)).entries).length;
-    meta = {
+    const total = Object.keys(data.entries).length;
+    return saveIndexMeta(env, providerId, meta, {
       next: lastDone,
       done,
       total,
-      updatedAt: new Date().toISOString(),
       completedAt: done ? new Date().toISOString() : meta.completedAt || null,
       durationMs: Date.now() - startedAt,
-    };
-    await kvPutJsonLocal(env, INDEX_META_KEY(providerId), meta);
-    return { providerId, added, total, done, next: lastDone, error };
+    }, { providerId, added, total, done, next: lastDone, error });
   }
 
-  throw new Error("نوع مصدر فهرس غير مدعوم: " + source.kind);
+  throw new Error("نوع مصدر فهرس غير مدعوم: " + providerId);
+}
+
+/**
+ * حفظ ميتا الخطوة فقط عند تغيّر حقولها الجوهرية (next/done/total/
+ * totalPages/completedAt) — updatedAt وdurationMs يتغيران كل تشغيل
+ * ولا يبرران كتابة. يرجع كائن نتيجة الخطوة كما هو.
+ */
+async function saveIndexMeta(env, providerId, prevMeta, nextMeta, result) {
+  const meaningful = (m) => JSON.stringify({
+    next: (m && m.next) || 0,
+    done: !!(m && m.done),
+    total: (m && m.total) || 0,
+    totalPages: (m && m.totalPages) || null,
+    completedAt: (m && m.completedAt) || null,
+  });
+  if (meaningful(prevMeta) !== meaningful(nextMeta)) {
+    await kvPutJsonLocal(env, INDEX_META_KEY(providerId), {
+      ...nextMeta,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+  return result;
 }
 
 export async function loadCatalogIndex(env, providerId) {

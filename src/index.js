@@ -54,6 +54,13 @@ import {
 import { translateSubtitles, getActiveModel } from "./translator.js";
 import { renderHome, renderExternalWatchPage, renderErrorPage, renderLibraryPage, renderSeriesPage, logoSVG } from "./ui.js";
 import {
+  guardedKvPut,
+  guardedKvDelete,
+  budgetAllowsNonEssential,
+  WRITE_KIND_ESSENTIAL,
+  WRITE_KIND_NON_ESSENTIAL,
+} from "./write-budget.js";
+import {
   withSecurityHeaders,
   isValidVideoId,
   isValidPlaylistId,
@@ -67,6 +74,13 @@ const RATE_LIMIT_PER_IP_PER_HOUR = 15;
 const RATE_LIMIT_GLOBAL_PER_DAY = 500;
 const MAX_JSON_REQUEST_BYTES = 16 * 1024;
 const RATE_LIMITER_OBJECT_NAME = "anidoa-global-translation-budget-v1";
+// كاش الترجمة يُحذف تلقائياً بعد 90 يوماً من KV (يُعاد ترجمته عندها) —
+// بلا TTL كانت مفاتيح sub: تتراكم إلى الأبد وتقترب من حد التخزين 1GB.
+const SUB_CACHE_TTL_SECONDS = 90 * 24 * 60 * 60;
+// كاشات التصفح/البحث/العلاقات: TTL منطقي ساعة/7 أيام + TTL تخزين
+// فعلي حتى تُحذف المفاتيح القديمة تلقائياً من KV.
+const CACHE_TTL_SECONDS = 2 * 60 * 60;
+const RELATIONS_CACHE_TTL_SECONDS = 8 * 24 * 60 * 60;
 
 async function readJsonBody(request, maxBytes) {
   const limit = Number.isFinite(maxBytes) && maxBytes > 0 ? maxBytes : MAX_JSON_REQUEST_BYTES;
@@ -203,30 +217,47 @@ export async function handlePoster(env, url) {
   // بديلاً رغم أن إعادة المحاولة تنجح (تدقيق 2026-12-08).
   // Batch E: 3 محاولات بمهل 500م/2ث — محاولتان بفاصل 500م فقط لم
   // تكفيا خنق الذروة، والمتصفح كان يرى 0/20 بينما curl المتسلسل ينجح.
-  let response;
-  const posterDelays = [0, 500, 2000];
-  for (let attempt = 0; attempt < posterDelays.length; attempt++) {
-    if (attempt > 0) {
-      try { await new Promise((res) => setTimeout(res, posterDelays[attempt])); } catch { /* لا شيء */ }
+  async function fetchPosterWithRetries(fetchTarget, delays) {
+    let lastResponse;
+    for (let attempt = 0; attempt < delays.length; attempt++) {
+      if (attempt > 0) {
+        try { await new Promise((res) => setTimeout(res, delays[attempt])); } catch { /* لا شيء */ }
+      }
+      try {
+        const attemptResponse = await fetch(fetchTarget, {
+          method: "GET",
+          redirect: "follow",
+          signal: AbortSignal.timeout(POSTER_FETCH_TIMEOUT_MS),
+          headers: {
+            Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+            "Accept-Language": "ar,en-US;q=0.9,en;q=0.8",
+            "User-Agent":
+              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            Referer: "https://anidoa.zzeko339.workers.dev/",
+          },
+        });
+        if (attemptResponse.ok) return attemptResponse;
+        lastResponse = attemptResponse;
+      } catch (error) {
+        lastResponse = undefined;
+      }
     }
-    try {
-      const attemptResponse = await fetch(target, {
-        method: "GET",
-        redirect: "follow",
-        signal: AbortSignal.timeout(POSTER_FETCH_TIMEOUT_MS),
-        headers: {
-          Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-          "Accept-Language": "ar,en-US;q=0.9,en;q=0.8",
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-          Referer: "https://anidoa.zzeko339.workers.dev/",
-        },
-      });
-      if (attemptResponse.ok) { response = attemptResponse; break; }
-      response = attemptResponse;
-    } catch (error) {
-      response = undefined;
-    }
+    return lastResponse;
+  }
+  let response = await fetchPosterWithRetries(target, [0, 500, 2000]);
+  // متابعة Batch E (2026-12-08): رابط Photon بخيار ?fit=… يفشل
+  // أحياناً من الوكيل (429/انقطاع عابر) رغم أن الأصل يرد 200 في
+  // اللحظة نفسها — فشل واحد رُصد حياً (404 من الوكيل بينما الأصل
+  // 200) وسط نجاحات متكررة لنفس الرابط، فالمشكلة خنق عابر لا ترميز
+  // مزدوج: خطأ ترميز كان سيفشل في كل محاولة. معاملات Photon (?fit
+  // و ?ssl و ?w …) مجرد تلميحات تحويل — الجلب بلا معاملات يرد
+  // الصورة نفسها بايتاً ببايت (122,452 بايت في الحالتين هنا) — فإن
+  // فشلت كل محاولات الرابط الكامل، يُعاد الجلب بلا معاملات قبل
+  // الاستسلام. مقصور على ‎*.wp.com لأن معاملات غيره قد تكون موقَّعة
+  // أو مبدِّلة للمحتوى.
+  if ((!response || !response.ok) && parsed.search && parsed.hostname.toLowerCase().endsWith(".wp.com")) {
+    const bareTarget = parsed.origin + parsed.pathname;
+    if (bareTarget !== target) response = await fetchPosterWithRetries(bareTarget, [0, 1000]);
   }
   if (!response || !response.ok) {
     return withSecurityHeaders(new Response("Not found", { status: 404 }));
@@ -303,16 +334,23 @@ async function kvGetJson(env, key) {
   }
 }
 
-async function kvPutJson(env, key, value) {
-  if (!env || !env.ANIDOA_KV) {
-    throw new Error("ربط KV غير متاح. تأكد من ربط ANIDOA_KV بالـ Worker.");
-  }
-  await env.ANIDOA_KV.put(key, JSON.stringify(value));
+/**
+ * Free-tier compliance (2026-12-09): كل كتابة KV غير أساسية تمر عبر
+ * حارس الميزانية — تُتخطَّى عندما يقترب استهلاك اليوم من حد 1,000 كتابة
+ * المجاني، وتُقدَّم نسخة قديمة/حية بدلها، ولا تفشل الصفحة أبداً.
+ * الكتابات الأساسية (استيراد/حذف المكتبة + كاش الترجمة الذي يحمي رصيد
+ * Gemini) تمر دائماً. راجع src/write-budget.js.
+ */
+async function kvPutNonEssential(env, key, value, options) {
+  return guardedKvPut(env, key, JSON.stringify(value), WRITE_KIND_NON_ESSENTIAL, options);
 }
 
-async function kvDelete(env, key) {
-  if (!env || !env.ANIDOA_KV) return;
-  await env.ANIDOA_KV.delete(key);
+async function kvPutEssential(env, key, value, options) {
+  return guardedKvPut(env, key, JSON.stringify(value), WRITE_KIND_ESSENTIAL, options);
+}
+
+async function kvDeleteNonEssential(env, key) {
+  return guardedKvDelete(env, key, WRITE_KIND_NON_ESSENTIAL);
 }
 
 /**
@@ -323,7 +361,7 @@ function yandexKvCache(env) {
   if (!env || !env.ANIDOA_KV) return null;
   return {
     get: (key) => kvGetJson(env, key),
-    put: (key, value) => kvPutJson(env, key, value),
+    put: (key, value) => kvPutNonEssential(env, key, value),
   };
 }
 
@@ -416,8 +454,8 @@ async function listSeriesIndex(env) {
   return index;
 }
 
-async function saveSeriesIndex(env, index) {
-  await kvPutJson(env, "series:index", index);
+async function saveSeriesIndex(env, index, kind = WRITE_KIND_NON_ESSENTIAL) {
+  return guardedKvPut(env, "series:index", JSON.stringify(index), kind);
 }
 
 /**
@@ -427,20 +465,20 @@ async function saveSeriesIndex(env, index) {
  * ليست مقارنة-وتبديل ذرية (KV بلا CAS) لكنها تضيّق نافذة السباق من
  * ثوانٍ/دقائق إلى أجزاء من الثانية.
  */
-async function saveSeriesIndexFresh(env, mutate) {
+async function saveSeriesIndexFresh(env, mutate, kind = WRITE_KIND_NON_ESSENTIAL) {
   const fresh = await listSeriesIndex(env);
   const next = mutate(fresh) || fresh;
-  await saveSeriesIndex(env, next);
+  await saveSeriesIndex(env, next, kind);
   return next;
 }
 
 async function handleDeleteSeries(request, env, url) {
   const playlistId = url.searchParams.get("playlistId");
   if (!playlistId) return errorResponse("حدد playlistId للحذف.", 400);
-  await kvDelete(env, "playlist:" + playlistId);
+  await guardedKvDelete(env, "playlist:" + playlistId, WRITE_KIND_ESSENTIAL);
   // D5: إعادة قراءة الفهرس طازجاً قبل الحفظ — استيراد بدأ قبل الحذف
   // وكتب بعده كان يُحيي المحذوف.
-  await saveSeriesIndexFresh(env, (fresh) => fresh.filter((s) => s.playlistId !== playlistId));
+  await saveSeriesIndexFresh(env, (fresh) => fresh.filter((s) => s.playlistId !== playlistId), WRITE_KIND_ESSENTIAL);
   return jsonResponse({ ok: true, message: "تم حذف المسلسل." });
 }
 
@@ -484,7 +522,7 @@ async function handleGetSubtitles(request, env, url) {
       offset = await resolveCaptionOffset(cleaned);
       if (offset) {
         try {
-          await kvPutJson(env, "sub:" + videoId, { ...cached, subtitles: cleaned, offset, version: SUB_CACHE_VERSION });
+          await kvPutEssential(env, "sub:" + videoId, { ...cached, subtitles: cleaned, offset, version: SUB_CACHE_VERSION }, { expirationTtl: SUB_CACHE_TTL_SECONDS });
         } catch (e) {
           console.error("[AniDoa] KV subtitle offset cache failed:", e && e.message);
         }
@@ -568,7 +606,7 @@ async function handleGetSubtitles(request, env, url) {
     };
     let cacheSaved = true;
     try {
-      await kvPutJson(env, "sub:" + videoId, record);
+      await kvPutEssential(env, "sub:" + videoId, record, { expirationTtl: SUB_CACHE_TTL_SECONDS });
     } catch (e) {
       cacheSaved = false;
       console.error("[AniDoa] KV subtitle cache failed:", e && e.message);
@@ -656,7 +694,7 @@ async function handleTranslateManual(request, env) {
     };
     let cacheSaved = true;
     try {
-      await kvPutJson(env, "sub:" + videoId, record);
+      await kvPutEssential(env, "sub:" + videoId, record, { expirationTtl: SUB_CACHE_TTL_SECONDS });
     } catch (e) {
       cacheSaved = false;
       console.error("[AniDoa] KV manual cache failed:", e && e.message);
@@ -774,8 +812,8 @@ async function findSeriesByTitle(env, providerId, title) {
 
 async function migrateSeriesPlaylistId(env, series, legacyPlaylistId, canonicalPlaylistId) {
   const migrated = { ...series, playlistId: canonicalPlaylistId };
-  await kvPutJson(env, "playlist:" + canonicalPlaylistId, migrated);
-  await kvDelete(env, "playlist:" + legacyPlaylistId);
+  await kvPutNonEssential(env, "playlist:" + canonicalPlaylistId, migrated);
+  await kvDeleteNonEssential(env, "playlist:" + legacyPlaylistId);
   // D5: إعادة قراءة الفهرس طازجاً قبل الكتابة.
   const fresh = await listSeriesIndex(env);
   const at = fresh.findIndex((item) => item.playlistId === legacyPlaylistId);
@@ -825,7 +863,7 @@ async function handleImportProviderSeries(request, env) {
     // تحت المعرف القانوني المستقل عن المرآة.
     const legacy = await findSeriesByCanonicalOrLegacy(env, providerId, found.sourceUrl);
     if (legacy.series && legacy.legacyPlaylistId) {
-      await kvDelete(env, "playlist:" + legacy.legacyPlaylistId);
+      await kvDeleteNonEssential(env, "playlist:" + legacy.legacyPlaylistId);
       // D5: إعادة قراءة الفهرس طازجاً قبل الحفظ.
       await saveSeriesIndexFresh(env, (fresh) => {
         const at = fresh.findIndex((item) => item.playlistId === legacy.legacyPlaylistId);
@@ -838,7 +876,7 @@ async function handleImportProviderSeries(request, env) {
     // المسلسل بعد استيراده تحت المعرف القانوني.
     const titleEntry = await findSeriesByTitle(env, providerId, found.title);
     if (titleEntry && titleEntry.playlistId !== playlistId) {
-      await kvDelete(env, "playlist:" + titleEntry.playlistId);
+      await kvDeleteNonEssential(env, "playlist:" + titleEntry.playlistId);
       // D5: إعادة قراءة الفهرس طازجاً قبل الحفظ.
       await saveSeriesIndexFresh(env, (fresh) => {
         const at = fresh.findIndex((item) => item.playlistId === titleEntry.playlistId);
@@ -876,7 +914,7 @@ async function handleImportProviderSeries(request, env) {
       totalFetched: episodes.length,
       totalAvailable: found.episodeCount,
     };
-    await kvPutJson(env, "playlist:" + playlistId, series);
+    await kvPutEssential(env, "playlist:" + playlistId, series);
     // D5: إعادة قراءة الفهرس طازجاً قبل الحفظ — الجلب استغرق وقتاً
     // فالقراءة الأولى قديمة (انظر saveSeriesIndexFresh).
     const freshIndex = await listSeriesIndex(env);
@@ -893,9 +931,20 @@ async function handleImportProviderSeries(request, env) {
       fetchedAt: series.fetchedAt,
       addedAt: existingAt >= 0 ? freshIndex[existingAt].addedAt : new Date().toISOString(),
     };
-    if (existingAt >= 0) freshIndex[existingAt] = entry;
-    else freshIndex.unshift(entry);
-    await saveSeriesIndex(env, freshIndex);
+    // Free-tier (2026-12-09): إعادة استيراد مسلسل موجود بنفس البيانات
+    // لا تكتب الفهرس — الكتابة الواحدة المحفوظة هنا تساوي كتابة.
+    const prevEntry = existingAt >= 0 ? freshIndex[existingAt] : null;
+    const entryUnchanged = prevEntry &&
+      prevEntry.title === entry.title &&
+      prevEntry.thumbnail === entry.thumbnail &&
+      prevEntry.episodeCount === entry.episodeCount &&
+      prevEntry.sourceUrl === entry.sourceUrl &&
+      prevEntry.truncated === entry.truncated;
+    if (!entryUnchanged) {
+      if (existingAt >= 0) freshIndex[existingAt] = entry;
+      else freshIndex.unshift(entry);
+      await saveSeriesIndex(env, freshIndex, WRITE_KIND_ESSENTIAL);
+    }
     return jsonResponse({ ok: true, message: "تمت إضافة المسلسل إلى مكتبة AniDoa.", series: entry });
   } catch (error) {
     console.error("[AniDoa] Provider import failed:", error && error.message);
@@ -905,18 +954,55 @@ async function handleImportProviderSeries(request, env) {
 
 async function refreshProviderHealth(env) {
   const health = await checkProviderMirrors();
-  await kvPutJson(env, "providers:health", health);
+  // Free-tier (2026-12-09): صحة المرايا تتغير نادراً — لا تُكتب كل
+  // ساعة، بل فقط عندما تتغير أعداد المرايا العاملة فعلاً.
+  const prev = await kvGetJson(env, "providers:health");
+  if (!healthChanged(prev, health)) return prev || health;
+  await kvPutNonEssential(env, "providers:health", health);
   return health;
+}
+
+function healthChanged(prev, next) {
+  if (!prev) return true;
+  const prevList = Array.isArray(prev.providers) ? prev.providers : [];
+  const nextList = Array.isArray(next.providers) ? next.providers : [];
+  if (prevList.length !== nextList.length) return true;
+  const byId = new Map(prevList.map((p) => [p.id, p]));
+  for (const p of nextList) {
+    const old = byId.get(p.id);
+    if (!old) return true;
+    const oldOnline = (old.mirrors || []).filter((m) => m.ok).length;
+    const newOnline = (p.mirrors || []).filter((m) => m.ok).length;
+    if (oldOnline !== newOnline || (old.mirrors || []).length !== (p.mirrors || []).length) return true;
+  }
+  return false;
 }
 
 async function refreshProviderCatalog(env) {
   const results = await fetchAllProviderLatest();
-  await Promise.all(results.map((result) => kvPutJson(env, "catalog:latest:" + result.providerId, result)));
+  // Free-tier (2026-12-09): أحدث الحلقات تتغير مرات قليلة في اليوم —
+  // يُكتب فقط المصدر الذي تغيرت قائمته فعلاً، لا الأربعة كل ساعة.
+  const changed = [];
+  for (const result of results) {
+    const key = "catalog:latest:" + result.providerId;
+    const prev = await kvGetJson(env, key);
+    if (!latestChanged(prev, result)) continue;
+    await kvPutNonEssential(env, key, result);
+    changed.push(result);
+  }
   return results;
 }
 
+function latestChanged(prev, next) {
+  if (!prev) return true;
+  const prevUrls = (prev.episodes || []).map((e) => e.sourceUrl || e.url || "").join("|");
+  const nextUrls = (next.episodes || []).map((e) => e.sourceUrl || e.url || "").join("|");
+  return prevUrls !== nextUrls || (prev.error || null) !== (next.error || null);
+}
+
 const SYNC_STATE_KEY = "catalog:sync-state";
-const SYNC_CURSOR_KEY = "catalog:refresh-cursor";
+// Free-tier (2026-12-09): SYNC_CURSOR_KEY ("catalog:refresh-cursor")
+// أُلغي — الدوران الساعي بالساعة بدل مؤشر محفوظ في KV.
 const RELATIONS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
@@ -926,10 +1012,24 @@ const RELATIONS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
  */
 async function recordSyncState(env, state) {
   try {
-    await kvPutJson(env, SYNC_STATE_KEY, { ...state, recordedAt: new Date().toISOString() });
+    // Free-tier (2026-12-09): حالة المزامنة متطابقة معظم الساعات —
+    // تُكتب فقط عندما يتغير مضمونها (لا الطوابع الزمنية).
+    const prev = await kvGetJson(env, SYNC_STATE_KEY);
+    if (prev && !syncStateChanged(prev, state)) return;
+    await kvPutNonEssential(env, SYNC_STATE_KEY, { ...state, recordedAt: new Date().toISOString() });
   } catch (e) {
     console.error("[AniDoa] Sync state save failed:", e && e.message);
   }
+}
+
+function syncStateChanged(prev, next) {
+  const pick = (s) => JSON.stringify({
+    health: s.health || null,
+    catalog: s.catalog || null,
+    index: (s.index || []).map((i) => ({ providerId: i.providerId, added: i.added, total: i.total, done: i.done, error: i.error || null })),
+    series: s.series || null,
+  });
+  return pick(prev) !== pick(next);
 }
 
 async function getSyncState(env) {
@@ -943,6 +1043,12 @@ async function getSyncState(env) {
  */
 async function runCatalogSync(env) {
   const summary = { ranAt: new Date().toISOString(), health: null, catalog: [], series: [] };
+  // Free-tier (2026-12-09): إن نفدت ميزانية كتابة اليوم، لا تُنفَّذ
+  // المزامنة أصلاً — لا كتابات إطلاقاً، والقراءة الحية تُبقي الموقع
+  // يعمل. تُستأنف تلقائياً بعد تصفير الحد 00:00 UTC.
+  if (!(await budgetAllowsNonEssential(env))) {
+    return { ...summary, skipped: "write-budget" };
+  }
   try {
     const health = await refreshProviderHealth(env);
     summary.health = {
@@ -994,20 +1100,18 @@ async function refreshImportedProviderSeries(env) {
   const index = await listSeriesIndex(env);
   const imported = index.filter((entry) => entry && entry.sourceType === "provider");
   if (imported.length === 0) return [];
-  // نافذة دوّارة: كل تشغيل يحدّث 5 مسلسلات تالية حسب الأقدم، فيدور التحديث
-  // على كل المكتبة بدل تحديث نفس الخمسة الأقدم فقط إلى الأبد.
-  const cursor = (await kvGetJson(env, SYNC_CURSOR_KEY)) || null;
-  const cursorAt = cursor && typeof cursor.lastPlaylistId === "string" ? cursor.lastPlaylistId : "";
+  // نافذة دوّارة: كل تشغيل يحدّث مسلسلين تاليين حسب الأقدم، فيدور
+  // التحديث على كل المكتبة بدل تحديث نفس الأقدم فقط إلى الأبد.
+  // Free-tier (2026-12-09): مسلسلان لا 5 — بمكتبة 4 مسلسلات يُفحص
+  // كل مسلسل كل ساعتين تقريباً، وهذا كافٍ لالتقاط حلقات جديدة (تنزل
+  // يومياً/أسبوعياً). والدوران بالساعة بدل مفتاح مؤشر في KV يوفّر
+  // كتابة المؤشر كل تشغيل.
   const ordered = [...imported].sort((a, b) =>
     String(a.fetchedAt || a.addedAt || "").localeCompare(String(b.fetchedAt || b.addedAt || ""))
   );
-  let start = 0;
-  if (cursorAt) {
-    const at = ordered.findIndex((entry) => entry.playlistId === cursorAt);
-    if (at >= 0) start = (at + 1) % ordered.length;
-  }
+  const start = ordered.length ? new Date().getUTCHours() % ordered.length : 0;
   const candidates = [];
-  for (let i = 0; i < Math.min(5, ordered.length); i++) {
+  for (let i = 0; i < Math.min(2, ordered.length); i++) {
     candidates.push(ordered[(start + i) % ordered.length]);
   }
   // D5: تحديثات الفهرس تُجمع هنا وتُطبَّق على قراءة طازجة في النهاية
@@ -1050,7 +1154,18 @@ async function refreshImportedProviderSeries(env) {
         totalFetched: episodes.length,
         totalAvailable: fresh.episodeCount,
       };
-      await kvPutJson(env, "playlist:" + entry.playlistId, updated);
+      // Free-tier (2026-12-09): تُكتب قائمة التشغيل فقط عند تغيّر
+      // مادي (حلقات جديدة/محذوفة أو عنوان/بوستر مختلف) — لا عند كل
+      // تشغيل ساعي لمجرد طابع fetchedAt جديد. بلا حلقات جديدة لا كتابة.
+      const episodesUnchanged =
+        (existing.episodes || []).length === episodes.length &&
+        (existing.episodes || []).every((ep, i) => ep && ep.videoId === episodes[i].videoId && ep.title === episodes[i].title) &&
+        (existing.title || "") === (updated.title || "") &&
+        (existing.thumbnail || "") === (updated.thumbnail || "");
+      if (episodesUnchanged) {
+        return { playlistId: entry.playlistId, episodeCount: episodes.length, unchanged: true };
+      }
+      await kvPutNonEssential(env, "playlist:" + entry.playlistId, updated);
       indexPatches.set(entry.playlistId, { title: updated.title, thumbnail: updated.thumbnail, episodeCount: episodes.length, truncated: updated.truncated, fetchedAt: updated.fetchedAt });
       return { playlistId: entry.playlistId, episodeCount: episodes.length };
     } catch (error) {
@@ -1069,13 +1184,8 @@ async function refreshImportedProviderSeries(env) {
     }
     await saveSeriesIndex(env, fresh);
   }
-  if (candidates.length) {
-    try {
-      await kvPutJson(env, SYNC_CURSOR_KEY, { lastPlaylistId: candidates[candidates.length - 1].playlistId });
-    } catch (e) {
-      console.error("[AniDoa] Sync cursor save failed:", e && e.message);
-    }
-  }
+  // Free-tier (2026-12-09): مفتاح المؤشر SYNC_CURSOR_KEY أُلغي — الدوران
+  // بالساعة الآن، فلا كتابة مؤشر كل تشغيل.
   return outcomes;
 }
 
@@ -1251,7 +1361,7 @@ async function findProviderSiblingSeasons(providerId, found, env) {
           const search = await searchProviderCatalog(providerId, baseTitle);
           searchResults = (search && search.results) || [];
           if (cacheKey) {
-            try { await kvPutJson(env, cacheKey, { fetchedAt: new Date().toISOString(), results: searchResults }); } catch {}
+            try { await kvPutNonEssential(env, cacheKey, { fetchedAt: new Date().toISOString(), results: searchResults }, { expirationTtl: CACHE_TTL_SECONDS }); } catch {}
           }
         } catch {
           // تُستخدم المواسم من الصفحة نفسها فقط.
@@ -1286,7 +1396,7 @@ async function getSeriesRelations(env, playlistId) {
   // لأسبوع كامل (كما حدث مع Renegade Immortal) — تُعاد المحاولة لاحقاً.
   if (data && data.matched) {
     try {
-      await kvPutJson(env, cacheKey, { fetchedAt: new Date().toISOString(), data });
+      await kvPutNonEssential(env, cacheKey, { fetchedAt: new Date().toISOString(), data }, { expirationTtl: RELATIONS_CACHE_TTL_SECONDS });
     } catch (e) {
       console.error("[AniDoa] Relations cache save failed:", e && e.message);
     }
@@ -1317,7 +1427,10 @@ async function getPopularData(env, providerId, forceRefresh) {
   try {
     const fresh = await fetchProviderPopular(providerId);
     try {
-      await kvPutJson(env, key, fresh);
+      // Free-tier (2026-12-09): تُكتب فقط عند تغيّر القائمة فعلاً.
+      if (!sameCatalogUrls((cached && cached.entries) || [], fresh.entries || [])) {
+        await kvPutNonEssential(env, key, fresh, { expirationTtl: CACHE_TTL_SECONDS });
+      }
     } catch (e) {
       console.error("[AniDoa] Popular cache save failed:", e && e.message);
     }
@@ -1385,7 +1498,10 @@ async function getBrowseData(env, providerId, forceRefresh) {
       return mergeIndexIntoBrowse(env, providerId, { ...cached, error: (fresh && fresh.error) || "تعذر تحديث القائمة — تُعرض آخر نسخة محفوظة." });
     }
     try {
-      await kvPutJson(env, key, fresh);
+      // Free-tier (2026-12-09): تُكتب فقط عند تغيّر القائمة فعلاً.
+      if (!sameCatalogUrls((cached && cached.series) || [], fresh.series || [])) {
+        await kvPutNonEssential(env, key, fresh, { expirationTtl: CACHE_TTL_SECONDS });
+      }
     } catch (e) {
       console.error("[AniDoa] Browse cache save failed:", e && e.message);
     }
@@ -1520,7 +1636,7 @@ async function handleLibrary(kind, env, page) {
  * المسلسلات غير المضافة بعد تُعرض بمعرّفها المحسوب نفسه الذي يستخدمه
  * الاستيراد، فتعمل أزرار الحلقات بعد الاستيراد دون تغيير الروابط.
  */
-const SERIES_PAGE_TTL_MS = 10 * 60 * 1000;
+const SERIES_PAGE_TTL_MS = 60 * 60 * 1000; // Free-tier (2026-12-09): ساعة لا 10 دقائق — قوائم الحلقات تتغير ببطء، وإعادة الكتابة كل 10 دقائق كانت من أكبر مستهلكي الكتابات.
 
 /**
  * صفحة مسلسل من المصدر مع كاش KV قصير (10 دقائق): فتحات صفحة المسلسل
@@ -1528,6 +1644,27 @@ const SERIES_PAGE_TTL_MS = 10 * 60 * 1000;
  * نسخة قديمة بدل صفحة خطأ — الفشل العابر للمصدر كان يفشل الصفحة
  * كاملة (3/3 في فحص المتصفح مقابل 3/3 نجاح curl).
  */
+/**
+ * Free-tier (2026-12-09): مقارنة محتوى قبل الكتابة — الكاشات تُكتب
+ * فقط عند تغيّر المحتوى فعلاً، لا عند كل انتهاء TTL لمجرد طابع جديد.
+ */
+function sameCatalogUrls(prevList, nextList) {
+  const prev = (prevList || []).map((e) => (e && (e.sourceUrl || e.url || "")) || "");
+  const next = (nextList || []).map((e) => (e && (e.sourceUrl || e.url || "")) || "");
+  if (prev.length !== next.length) return false;
+  return prev.every((u, i) => u === next[i]);
+}
+
+function sameSeriesPage(prev, next) {
+  if (!prev || !next) return false;
+  if ((prev.title || "") !== (next.title || "")) return false;
+  const prevEps = Array.isArray(prev.episodes) ? prev.episodes : [];
+  const nextEps = Array.isArray(next.episodes) ? next.episodes : [];
+  if (prevEps.length !== nextEps.length) return false;
+  return prevEps.every((ep, i) =>
+    ep && ep.sourceUrl === nextEps[i].sourceUrl && ep.title === nextEps[i].title);
+}
+
 async function fetchProviderSeriesCached(env, providerId, sourceUrl) {
   // مفتاح الكاش يستخدم الرابط المطبَّع (انظر normalizeProviderSeriesUrl)
   // حتى لا ينشئ /Anime/ و/anime/ إدخالين منفصلين لنفس الصفحة.
@@ -1550,7 +1687,11 @@ async function fetchProviderSeriesCached(env, providerId, sourceUrl) {
       throw new Error("تعذر قراءة حلقات المسلسل");
     }
     try {
-      await kvPutJson(env, key, { fetchedAt: new Date().toISOString(), found });
+      // Free-tier (2026-12-09): تُكتب فقط عند تغيّر المحتوى فعلاً
+      // (عدد/عناوين الحلقات) — لا عند كل انتهاء TTL لمجرد طابع جديد.
+      if (!sameSeriesPage(cached && cached.found, found)) {
+        await kvPutNonEssential(env, key, { fetchedAt: new Date().toISOString(), found }, { expirationTtl: CACHE_TTL_SECONDS });
+      }
     } catch (e) {
       console.error("[AniDoa] Series page cache save failed:", e && e.message);
     }
@@ -1752,8 +1893,18 @@ async function persistMergedSeriesEpisodes(env, series, episodes) {
   // التشغيل قد حُذف — يُتحقق من وجود السجل طازجاً قبل الكتابة.
   const stillThere = await kvGetJson(env, "playlist:" + series.playlistId);
   if (!stillThere) return series;
+  // Free-tier (2026-12-09): كانت هذه الدالة تُعيد كتابة قائمة التشغيل
+  // والفهرس عند كل عرض صفحة مسلسل من المكتبة — حتى بلا أي تغيير.
+  // الآن تُكتب فقط عند تغيّر الحلقات فعلاً؛ الصفحة تعرض القائمة
+  // المدمجة الطازجة في الذاكرة أصلاً، فتخطي الكتابة لا يكسر شيئاً.
+  const storedEpisodes = Array.isArray(stillThere.episodes) ? stillThere.episodes : [];
+  const episodesUnchanged =
+    storedEpisodes.length === episodes.length &&
+    storedEpisodes.every((ep, i) => ep && ep.videoId === episodes[i].videoId && ep.title === episodes[i].title) &&
+    (stillThere.title || "") === (series.title || "");
+  if (episodesUnchanged) return stillThere;
   const updated = { ...series, episodes, fetchedAt: new Date().toISOString() };
-  await kvPutJson(env, "playlist:" + series.playlistId, updated);
+  await kvPutNonEssential(env, "playlist:" + series.playlistId, updated);
   // D5: إعادة قراءة الفهرس طازجاً قبل الكتابة.
   const fresh = await listSeriesIndex(env);
   const at = fresh.findIndex((item) => item.playlistId === series.playlistId);
@@ -2227,8 +2378,13 @@ export default {
             const key = "poster:diag:v1";
             const prev = (await kvGetJson(env, key)) || {};
             const entries = Array.isArray(prev.entries) ? prev.entries : [];
-            entries.push({ host, status, at: (body && body.at) || new Date().toISOString() });
-            await kvPutJson(env, key, { entries: entries.slice(-50) });
+            const last = entries[entries.length - 1];
+            // Free-tier (2026-12-09): تشخيص فقط — لا يُكتب إن كان
+            // الإدخال مكرراً لآخر إدخال، ولا بعد نفاد الميزانية.
+            if (!last || last.host !== host || last.status !== status) {
+              entries.push({ host, status, at: (body && body.at) || new Date().toISOString() });
+              await kvPutNonEssential(env, key, { entries: entries.slice(-50) });
+            }
           }
         } catch { /* تشخيص فقط — لا يفشل الطلب أبداً */ }
         return jsonResponse({ ok: true });
