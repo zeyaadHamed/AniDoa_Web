@@ -246,6 +246,15 @@ describe("renderExternalWatchPage", () => {
     assert.ok(!html.includes("time+offset"), "old time+offset rendered cues ~35s early (1:05 screenshot)");
   });
 
+  it("shows an honest gap note instead of silently blanking the overlay between cues (Batch G, 2026-12-09)", () => {
+    // فحص 2026-12-09: الحلقة 192 فيها فجوة ترجمة 42.1–77.7ث فبدا
+    // المؤقت يعمل بلا سطور — الفجوة الآن تُعرض بعدّاد تنازلي أو
+    // "لا ترجمة في هذا المقطع" بدل الفراغ الصامت.
+    assert.ok(html.includes("الترجمة التالية بعد"), "renderCue must show the next line's time during a cue gap");
+    assert.ok(html.includes("لا ترجمة في هذا المقطع"), "a far next cue must say plainly there is no line in this part");
+    assert.ok(html.includes("next.start"), "renderCue must track the next cue to measure the gap");
+  });
+
   it("resolves the subtitle source from the server-known Arabic track before the player boots (2026-12-08)", () => {
     assert.ok(html.includes("hasArabicTrack === true"), "default must come from the server-validated track, not a lazy player check");
     assert.ok(html.includes("anidoa_subsrc_v2_"), "versioned choice key missing");
@@ -1153,5 +1162,17 @@ describe("Batch E: poster retry race + Jetpack posters (2026-12-08)", () => {
     assert.ok(html.includes("URL.createObjectURL"), "fetch-recovered posters must display via a blob URL");
     assert.ok(html.includes("function anidoaPosterPlaceholder"), "placeholder helper missing");
     assert.ok(html.includes("anidoa-retry="), "retry query param must stay");
+  });
+
+  it("an SVG placeholder is revived in the background after a long throttle instead of staying dead forever (Batch G, 2026-12-09)", () => {
+    const html = renderHome([SAMPLE_SERIES]);
+    // فحص 2026-12-09: خنق دام 6+ دقائق فلم تكفِ محاولات الـ 90ث —
+    // الـ SVG نفسه يُعاد جلبه بعد +5د و+10د (محاولتان كحد أقصى).
+    assert.ok(html.includes("function anidoaPosterRevive"), "poster revive helper missing");
+    assert.ok(html.includes("anidoaPosterRevive(img)"), "the SVG placeholder must schedule a revive");
+    assert.ok(html.includes("300000"), "the first revive must wait 5 minutes for a long throttle to clear");
+    assert.ok(html.includes("posterRevive"), "revive attempts must be counted and bounded per image");
+    assert.ok(html.includes("anidoaPosterDiag(img.dataset.posterSrc,200,true)"), "a successful revive must beacon a 200 recovery");
+    assert.ok(html.includes("__anidoaPosterDiagReviveCount"), "revive beacons must use their own cap so they never crowd out failure beacons");
   });
 });

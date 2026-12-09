@@ -40,7 +40,7 @@
 
 import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT, createSubtitleDebug, filterGarbageCues, fetchDmArabicCues, computeCaptionOffset, SUB_CACHE_VERSION, normalizeCueTimings } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
-import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, normalizeProviderSeriesUrl, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists, latestEpisodeSeriesTitle, cleanCatalogTitle, stripSlugGibberishSuffix, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries } from "./catalog.js";
+import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, normalizeProviderSeriesUrl, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists, latestEpisodeSeriesTitle, cleanCatalogTitle, stripSlugGibberishSuffix, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries, ensureExactTitleFromIndex } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
 import {
   stepCatalogIndex,
@@ -270,7 +270,13 @@ export async function handlePoster(env, url) {
   }
   let finalHost = "";
   try { finalHost = new URL(response.url || target).hostname; } catch { finalHost = parsed.hostname; }
-  if (!isPosterHost(finalHost)) return withSecurityHeaders(new Response("Not found", { status: 404 }));
+  // Batch G (2026-12-09): إعادة توجيه الأصل لمضيف خارج القائمة
+  // تغيير بنية لا "غير موجود" — 503 بلا تخزين حتى تعيد المحاولات
+  // والإنعاش لاحقاً حين تُحدَّث القائمة، وحتى تقرأ المنارة 503
+  // كعطل أصل لا 404 كرابط مرفوض.
+  if (!isPosterHost(finalHost)) {
+    return withSecurityHeaders(new Response("Poster origin host not allowed", { status: 503 }), { "Cache-Control": "no-store" });
+  }
   let buffer;
   try {
     buffer = new Uint8Array(await response.arrayBuffer());
@@ -281,8 +287,24 @@ export async function handlePoster(env, url) {
   const headerType = (response.headers && typeof response.headers.get === "function"
     ? response.headers.get("content-type") || ""
     : "").split(";")[0].trim().toLowerCase();
-  const contentType = headerType.startsWith("image/") ? headerType : sniffImageContentType(buffer);
-  if (!contentType) return withSecurityHeaders(new Response("Not found", { status: 404 }));
+  const sniffedType = sniffImageContentType(buffer);
+  const contentType = sniffedType || (headerType.startsWith("image/") ? headerType : "");
+  // Batch G (2026-12-09): صفحة خنق/تحدٍّ قد ترد 200 بنص HTML مع
+  // Content-Type صورة كاذب — كانت تُخزَّن 24س كصورة فتفشل في
+  // المتصفح للأبد. مستند HTML يُكتشف من أول 512 بايت (doctype/
+  // html/head/body) بغضّ النظر عن الترويسة. SVG حقيقي يبدأ بـ
+  // <svg فلا يُخلط به.
+  const headText = new TextDecoder().decode(buffer.subarray(0, Math.min(512, buffer.byteLength))).toLowerCase();
+  const looksLikeHtml = /<(?:!doctype|html|head|body)[\s>]/.test(headText);
+  if (!contentType || looksLikeHtml) {
+    // جسم غير صورة لرابط صورة = خنق/تحدٍّ عابر من الأصل (أو ملف
+    // تالف) — 503 بلا تخزين حتى تعيد محاولات العميل والإنعاش
+    // الجلب لاحقاً؛ رابط بلا امتداد صورة يبقى 404 (ليس بوستراً).
+    if (/\.(?:avif|bmp|gif|ico|jpe?g|png|svg|webp)(?:[?#]|$)/i.test(parsed.pathname)) {
+      return withSecurityHeaders(new Response("Poster origin returned non-image content", { status: 503 }), { "Cache-Control": "no-store" });
+    }
+    return withSecurityHeaders(new Response("Not found", { status: 404 }));
+  }
   const proxied = new Response(buffer, {
     status: 200,
     headers: {
@@ -2540,8 +2562,17 @@ export default {
             // الأسماء قد يُسقط مسلسل Anime4Up حين يفوز إدخال WIT
             // الحي (مع بوستر) على إدخال الفهرس (بلا بوستر).
             const restored = ensureExactTitleSeries(allItems, merged, query);
+            // Batch G (2026-12-09): شبكة أمان أخيرة — إن غاب العنوان
+            // التام حتى بعد الاستعادة (بحث حي جزئي + تعبئة فهرس
+            // أخطأت) يُفحص الفهرس مباشرةً ويُلحق المسلسل.
+            const withIndex = await ensureExactTitleFromIndex(
+              (providerId) => loadCatalogIndex(env, providerId),
+              ["anime4up", "witanime", "shahiid"],
+              query,
+              restored
+            );
             // مواسم العمل نفسه بطاقة واحدة مع منتقي مواسم (Batch 2).
-            return jsonResponse({ providerId: "all", providerName: "كل المصادر", query, results: groupSeasonEntries(restored) });
+            return jsonResponse({ providerId: "all", providerName: "كل المصادر", query, results: groupSeasonEntries(withIndex) });
           }
           const result = await searchWithIndex(env, provider, query);
           // Batch E: نفس دمج الأسماء في مسار provider=all — إدخال
@@ -2550,7 +2581,15 @@ export default {
           // Batch F: ويُستعاد المسلسل التام إن أسقطه الدمج (كما في
           // مسار all تماماً).
           const singleItems = result.results || [];
-          return jsonResponse({ ...result, results: groupSeasonEntries(ensureExactTitleSeries(singleItems, dedupeCatalogItems(singleItems), query)) });
+          // Batch G (2026-12-09): شبكة أمان الفهرس كما في مسار all.
+          const singleRestored = ensureExactTitleSeries(singleItems, dedupeCatalogItems(singleItems), query);
+          const singleWithIndex = await ensureExactTitleFromIndex(
+            (providerId) => loadCatalogIndex(env, providerId),
+            ["anime4up", "witanime", "shahiid"].includes(provider) ? [provider] : [],
+            query,
+            singleRestored
+          );
+          return jsonResponse({ ...result, results: groupSeasonEntries(singleWithIndex) });
         } catch (error) {
           return errorResponse(error && error.message ? error.message : "تعذر البحث في المصدر.", 400);
         }

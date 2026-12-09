@@ -72,16 +72,32 @@ const POSTER_URL_CLIENT_SCRIPT =
  * نفسه لا مضيف الأصل، والخادم كان يسقط المكرر منها فلا يفرّق بين
  * فشل واحد وعشرين — الآن ترسل مضيف الأصل + مساره (10 كحد أقصى
  * للصفحة) ويجمعها الخادم بعدّاد.
+ *
+ * Batch G (2026-12-09) — الخنق رُصد يدوم 6+ دقائق (منارة 404
+ * عند 10:21 بتوقيت الفحص) فلا الـ 90ث ولا المحاولة الأخيرة
+ * تكفيان: الـ SVG كان نهائياً رغم أن الملف نفسه يرد 200 لاحقاً.
+ * الآن الـ SVG نفسه يُنعَش في الخلفية بعد +5د و+10د (محاولتان
+ * كحد أقصى لكل صورة، فقط ما زال معروضاً) — نجاح الإنعاش يبدّل
+ * الصورة من blob ويرسل منارة 200 (دليل تعافٍ)، وفشله يرسل منارة
+ * بالحالة الفعلية بعدّاد منفصل (10 كحد أقصى) حتى لا يزاحم منارات
+ * الفشل الأولى.
  */
 const POSTER_ERROR_SCRIPT =
   "<script id=\"anidoa-poster-fallback\">\n" +
   "function anidoaPosterPlaceholder(img){try{\n" +
   "var svg=\"<svg xmlns='http://www.w3.org/2000/svg' width='400' height='560'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#1C1539'/><stop offset='1' stop-color='#120E28'/></linearGradient></defs><rect width='400' height='560' fill='url(#g)'/><text x='200' y='290' font-size='72' text-anchor='middle'>🎬</text></svg>\";\n" +
   "img.onerror=null;img.src=\"data:image/svg+xml;utf8,\"+encodeURIComponent(svg);\n" +
+  "anidoaPosterRevive(img);\n" +
   "}catch(e){}}\n" +
-  "function anidoaPosterDiag(u,status){try{\n" +
-  "if(!window.__anidoaPosterDiagCount)window.__anidoaPosterDiagCount=0;\n" +
-  "if(window.__anidoaPosterDiagCount>=10)return;window.__anidoaPosterDiagCount++;\n" +
+  "function anidoaPosterRevive(img){try{\n" +
+  "if(!img||!img.dataset.posterSrc)return;\n" +
+  "var rv=parseInt(img.dataset.posterRevive||\"0\",10)||0;\n" +
+  "if(rv>=2)return;img.dataset.posterRevive=String(rv+1);\n" +
+  "setTimeout(function(){try{if(!img.isConnected||img.src.indexOf('data:image/svg')!==0)return;fetch(img.dataset.posterSrc,{cache:'reload'}).then(function(r){if(r&&r.ok){return r.blob().then(function(b){img.onerror=null;img.src=URL.createObjectURL(b);anidoaPosterDiag(img.dataset.posterSrc,200,true);});}anidoaPosterDiag(img.dataset.posterSrc,r?r.status:0,true);if(rv<1)anidoaPosterRevive(img);}).catch(function(){anidoaPosterDiag(img.dataset.posterSrc,0,true);if(rv<1)anidoaPosterRevive(img);});}catch(e){}},300000);\n" +
+  "}catch(e){}}\n" +
+  "function anidoaPosterDiag(u,status,revive){try{\n" +
+  "if(revive){if(!window.__anidoaPosterDiagReviveCount)window.__anidoaPosterDiagReviveCount=0;if(window.__anidoaPosterDiagReviveCount>=10)return;window.__anidoaPosterDiagReviveCount++;}\n" +
+  "else{if(!window.__anidoaPosterDiagCount)window.__anidoaPosterDiagCount=0;if(window.__anidoaPosterDiagCount>=10)return;window.__anidoaPosterDiagCount++;}\n" +
   "var host='',path='';try{var uu=new URL(u,location.href);var inner=uu.searchParams.get('u');var target=inner?new URL(inner):uu;host=target.hostname;path=target.pathname.slice(0,128);}catch(e){}\n" +
   "var body=JSON.stringify({host:host,status:status,at:new Date().toISOString(),path:path});\n" +
   "if(navigator.sendBeacon){navigator.sendBeacon('/api/poster-diag',new Blob([body],{type:'application/json'}));}\n" +
@@ -1120,7 +1136,7 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
     "    showStatus((message || \"تعذر تشغيل الفيديو داخل AniDoa.\") + \" جرّبت كل المشغلات المتاحة — افتح صفحة المصدر.\", \"error\");\n" +
     "  }\n" +
     "}\n" +
-    "function renderCue(time) { var el=document.getElementById(\"subtitleText\"); if(!overlayEnabled){ if(lastText!==\"\"){lastText=\"\";el.textContent=\"\";el.style.display=\"none\";} return; } var cue=null; for(var i=0;i<subtitles.length;i++){if(time-offset>=subtitles[i].start && time-offset<=subtitles[i].end){cue=subtitles[i];break;}} var text=cue?cue.text:\"\"; if(text!==lastText){lastText=text;el.textContent=text;el.style.display=text?\"inline-block\":\"none\";el.style.fontSize=fontSize+\"px\";}}\n" +
+    "function renderCue(time) { var el=document.getElementById(\"subtitleText\"); if(!overlayEnabled){ if(lastText!==\"\"){lastText=\"\";el.textContent=\"\";el.style.display=\"none\";} return; } var cue=null; var next=null; for(var i=0;i<subtitles.length;i++){if(time-offset>=subtitles[i].start && time-offset<=subtitles[i].end){cue=subtitles[i];break;} if(!next && subtitles[i].start>time-offset){next=subtitles[i];}} var text=\"\"; var gap=false; if(cue){text=cue.text;} else if(next){var remain=Math.max(0,Math.ceil(next.start-(time-offset))); if(remain<=90){text=\"⏳ الترجمة التالية بعد \"+remain+\" ث\";gap=true;} else {text=\"⏳ لا ترجمة في هذا المقطع\";gap=true;}} if(text!==lastText){lastText=text;el.textContent=text;el.style.display=text?\"inline-block\":\"none\";el.style.fontSize=(gap?Math.max(12,fontSize-4):fontSize)+\"px\";el.style.opacity=gap?\"0.65\":\"1\";}}\n" +
     "function arabicDmVideoId(){for(var i=0;i<PLAYERS.length;i++){if(PLAYERS[i].hasArabicTrack&&PLAYERS[i].dailymotionVideoId)return PLAYERS[i].dailymotionVideoId;}return \"\";}\n" +
     "function loadCachedSubtitles(){var dmId=arabicDmVideoId();var subUrl=\"/api/subtitles?videoId=\"+encodeURIComponent(CURRENT_VIDEO_ID)+\"&playlist=\"+encodeURIComponent(PLAYLIST_ID)+(dmId?\"&dmVideoId=\"+encodeURIComponent(dmId):\"\");return fetch(subUrl).then(function(r){return r.json().then(function(d){return {ok:r.ok,data:d};});}).then(function(result){if(result.ok&&Array.isArray(result.data.subtitles)){subtitles=result.data.subtitles;if(typeof result.data.offset===\"number\"&&isFinite(result.data.offset)){offset=result.data.offset;updateSync();}document.getElementById(\"downloadSrtBtn\").disabled=!subtitles.length;showStatus(\"تم تحميل الترجمة العربية المحفوظة (\"+subtitles.length+\" سطراً).\",\"success\");if(subtitleSource){applySubtitleSource(subtitleSource);}else{showStatus(result.data.error||\"لا توجد ترجمة محفوظة بعد. يمكنك رفع ملف SRT أو VTT.\",\"info\");}}}).catch(function(){showStatus(\"تعذر تحميل الترجمة المحفوظة.\",\"error\");});}\n" +
     "function syncArabicFromTracks(tracks){\n  tracks=tracks||[];\n  var before=playerHasArabic;\n  playerHasArabic=playerHasArabic||tracks.indexOf(\"ar\")!==-1;\n  if(tracks.length&&tracks.indexOf(\"ar\")===-1){playerHasArabic=false;}\n  if(playerHasArabic!==before){updateSubtitleSourceUI();}\n}\n" +

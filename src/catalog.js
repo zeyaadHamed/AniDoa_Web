@@ -1324,7 +1324,15 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
     html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const imageMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i);
   let seriesTitle = cleanCatalogTitle(stripTags(titleMatch && titleMatch[1])) || provider.name;
-  let seriesThumbnail = decodeEntities(imageMatch && imageMatch[1] || "");
+  // Batch G (2026-12-09): og:image ليس دائماً بوستر المسلسل — صفحة
+  // One Piece في Anime4Up تعلن og:image = شعار الموقع نفسه
+  // (images.png 225×225) بينما البوستر الحقيقي في جسم الصفحة داخل
+  // <div class="anime-thumbnail">. يُفضَّل بوستر الجسم عند وجوده،
+  // وإن غاب وكانت og:image شعاراً عاماً تُسقط تماماً (بديل 🎬 صادق
+  // خير من شعار موقع يبدو بوستراً مكسوراً).
+  const bodyPoster = extractSeriesBodyPoster(html);
+  const ogImage = decodeEntities(imageMatch && imageMatch[1] || "");
+  let seriesThumbnail = bodyPoster || (isGenericPlaceholderImage(ogImage) ? "" : ogImage);
   // صفحة Shahiid /series/<slug>/ تعيد توجيهاً إلى أرشيف مواسم؛
   // عنوانها وصورتها يعوَّضان من صفحة الموسم عند دمج الحلقات أدناه.
   let shahiidSeasonsMerged = false;
@@ -2307,6 +2315,134 @@ export function ensureExactTitleSeries(allItems, merged, query) {
     extra.push(item);
   }
   return extra.length ? [...out, ...extra] : out;
+}
+
+/**
+ * أسماء ملفات معروفة كشعارات/بدائل عامة للموقع لا بوسترات أعمال:
+ * og:image لبعض صفحات Anime4Up هو شعار الموقع نفسه (images.png
+ * 225×225) فيظهر شعارٌ مكان بوستر المسلسل — يُسقط حتى لا يضلّل.
+ */
+const GENERIC_PLACEHOLDER_IMAGE_NAMES = new Set([
+  "images.png",
+  "logo.png",
+  "logo.jpg",
+  "default.png",
+  "default.jpg",
+  "no-image.png",
+  "noimage.png",
+  "placeholder.png",
+  "anime4up.png",
+  "site-logo.png",
+]);
+
+export function isGenericPlaceholderImage(url) {
+  if (!url) return false;
+  const clean = String(url).split("?")[0].split("#")[0];
+  const name = clean.split("/").pop().toLowerCase();
+  return GENERIC_PLACEHOLDER_IMAGE_NAMES.has(name);
+}
+
+/**
+ * بوستر المسلسل من جسم صفحة المصدر: قالب Anime4Up يضعه في
+ * <div class="anime-thumbnail"><img src="..."> — وهو البوستر
+ * الحقيقي للعمل، بينما og:image قد يكون شعار الموقع (انظر أعلاه).
+ * يُرجع "" إن غابت الكتلة أو كان الرابط غير https.
+ */
+export function extractSeriesBodyPoster(html) {
+  if (!html) return "";
+  const match = String(html).match(
+    /<div[^>]*class=["'][^"']*anime-thumbnail[^"']*["'][^>]*>\s*<img[^>]+src=["']([^"']+)/i
+  );
+  if (!match || !match[1]) return "";
+  try {
+    const resolved = new URL(match[1].trim());
+    return resolved.protocol === "https:" ? resolved.href : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Batch G (2026-12-09) — شبكة أمان أخيرة للعنوان التام في البحث:
+ * ensureExactTitleSeries يستعيد المسلسل من allItems فقط، فإن فشل
+ * البحث الحي وأخطأت تعبئة الفهرس (أو فشلت قراءة KV لحظياً) يختفي
+ * المسلسل من النتائج رغم وجوده في الفهرس — كما رُصد في فحص المتصفح
+ * 2026-12-09 (41 نتيجة بلا مسلسل Anime4Up بينما الـ API يرجعه
+ * عادةً وبه المسلسل). هنا يُفحص فهرس كل مصدر مفهرس غاب عنه صف
+ * بالعنوان التام مباشرةً ويُلحق المسلسل إن وُجد، مع إعادة محاولة
+ * واحدة لقراءة الفهرس عند فشلها (قراءة KV رخيصة). مصدر ظهر منه
+ * صف بالعنوان التام لا يُفحص فهرسه أصلاً، فلا قراءة إضافية في
+ * الحالة العادية.
+ * loadIndexFn(providerId) => entries object (key -> {title, url}).
+ */
+export async function ensureExactTitleFromIndex(loadIndexFn, providerIds, query, results) {
+  const exactTitle = strictTitleKey(query);
+  const out = Array.isArray(results) ? results : [];
+  if (!exactTitle) return out;
+  const queryNorm = normalizeSeriesName(query);
+  const seenUrls = new Set(
+    out.map((item) => String((item && item.url) || "").toLowerCase().replace(/\/+$/, ""))
+  );
+  // مصدر يُعدّ مُمثَّلاً إن ظهر منه صف بالعنوان التام أصلاً — يُفحص
+  // فقط من غاب من المصادر المفهرسة (في فحص 2026-12-09 ظهر المسلسل
+  // من WIT وShahiid وغاب من Anime4Up، فالفحص هنا يطال Anime4Up
+  // وحده لا كل المصادر).
+  const represented = new Set();
+  for (const item of out) {
+    if (
+      item &&
+      typeof item === "object" &&
+      item.kind === "series" &&
+      item.providerId &&
+      strictTitleKey(item.title) === exactTitle
+    ) {
+      represented.add(item.providerId);
+    }
+  }
+  const toCheck = (Array.isArray(providerIds) ? providerIds : []).filter(
+    (providerId) => !represented.has(providerId)
+  );
+  if (!toCheck.length) return out;
+  const loaded = await Promise.all(
+    toCheck.map(async (providerId) => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          return { providerId, entries: await loadIndexFn(providerId) };
+        } catch {
+          if (attempt === 0) {
+            try {
+              await new Promise((res) => setTimeout(res, 200));
+            } catch {
+              /* لا شيء */
+            }
+          }
+        }
+      }
+      return { providerId, entries: null };
+    })
+  );
+  const appended = [];
+  for (const { providerId, entries } of loaded) {
+    if (!entries || typeof entries !== "object") continue;
+    for (const [key, entry] of Object.entries(entries)) {
+      if (!entry || typeof entry !== "object" || !entry.url) continue;
+      const title = stripSlugGibberishSuffix(entry.title || "");
+      const keyMatches = queryNorm && normalizeSeriesName(key) === queryNorm;
+      if (strictTitleKey(title) !== exactTitle && !keyMatches) continue;
+      const urlKey = String(entry.url).toLowerCase().replace(/\/+$/, "");
+      if (!urlKey || seenUrls.has(urlKey)) continue;
+      seenUrls.add(urlKey);
+      appended.push({
+        title: title || String(key || ""),
+        url: entry.url,
+        kind: "series",
+        providerId,
+        fromIndex: true,
+        thumbnail: "",
+      });
+    }
+  }
+  return appended.length ? [...out, ...appended] : out;
 }
 
 /**

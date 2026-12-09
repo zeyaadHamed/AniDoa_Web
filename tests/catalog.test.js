@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, normalizeProviderSeriesUrl, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isSynopsisBoilerplate, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks, shahiidSeasonLinkScore, shahiidSeasonSlugCandidates, stripSlugGibberishSuffix, humanizeSlug, fixBareEpisodeTitles, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, normalizeProviderSeriesUrl, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isSynopsisBoilerplate, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks, shahiidSeasonLinkScore, shahiidSeasonSlugCandidates, stripSlugGibberishSuffix, humanizeSlug, fixBareEpisodeTitles, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries, isGenericPlaceholderImage, extractSeriesBodyPoster, ensureExactTitleFromIndex } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -1395,6 +1395,74 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
     assert.equal(restored.length, merged.length, "nothing to restore when the exact title already survived");
     assert.deepEqual(ensureExactTitleSeries(all, merged, ""), merged, "an empty query restores nothing");
     assert.deepEqual(ensureExactTitleSeries(all, merged, "one piece"), merged, "a different query restores nothing");
+  });
+
+  it("fetchProviderSeries prefers the real body poster over a site-logo og:image (Batch G, 2026-12-09)", async () => {
+    // صفحة One Piece في Anime4Up: og:image = شعار الموقع (images.png
+    // 225×225) والبوستر الحقيقي في <div class="anime-thumbnail">.
+    const html = '<title>One Piece - Anime4Up</title>' +
+      '<meta property="og:title" content="One Piece">' +
+      '<meta property="og:image" content="https://animee4up.com/wp-content/uploads/2025/02/images.png">' +
+      '<div class="anime-thumbnail"><img src="https://animee4up.com/wp-content/uploads/2026/04/ghkfglrftyeyu45.jpg" class="thumbnail img-responsive" alt="One Piece"></div>' +
+      '<a href="https://animee4up.com/anime/one-piece-gfjgfh/episode-1/">One Piece Episode 1</a>';
+    const series = await fetchProviderSeries("anime4up", "https://animee4up.com/anime/one-piece-gfjgfh/", async () =>
+      new Response(html, { status: 200, headers: { "Content-Type": "text/html" } })
+    );
+    assert.equal(series.thumbnail, "https://animee4up.com/wp-content/uploads/2026/04/ghkfglrftyeyu45.jpg", "the real body poster must win over the site logo");
+    assert.equal(series.title, "One Piece");
+  });
+
+  it("fetchProviderSeries drops a site-logo og:image when no body poster exists (Batch G, 2026-12-09)", async () => {
+    const html = '<title>Example - Anime4Up</title>' +
+      '<meta property="og:title" content="Example">' +
+      '<meta property="og:image" content="https://animee4up.com/wp-content/uploads/2025/02/images.png">' +
+      '<a href="https://animee4up.com/anime/example/episode-1/">Example Episode 1</a>';
+    const series = await fetchProviderSeries("anime4up", "https://animee4up.com/anime/example/", async () =>
+      new Response(html, { status: 200, headers: { "Content-Type": "text/html" } })
+    );
+    assert.equal(series.thumbnail, "", "a site logo must never pose as a series poster");
+    assert.ok(isGenericPlaceholderImage("https://animee4up.com/wp-content/uploads/2025/02/images.png"), "images.png is a known generic placeholder");
+    assert.equal(isGenericPlaceholderImage("https://animee4up.com/wp-content/uploads/2026/04/ghkfglrftyeyu45.jpg"), false, "a real poster filename is not a placeholder");
+    assert.equal(isGenericPlaceholderImage("https://example.com/poster.png"), false, "an ordinary poster.png is not a placeholder");
+    assert.equal(extractSeriesBodyPoster(html), "", "no anime-thumbnail block means no body poster");
+  });
+
+  it("ensureExactTitleFromIndex restores the exact-title series of an unrepresented provider straight from its index (Batch G, 2026-12-09)", async () => {
+    // سيناريو فحص المتصفح 2026-12-09: المسلسل ظهر من WIT وShahiid
+    // وغاب من Anime4Up — الشبكة تفحص فهرس Anime4Up وحده وتُلحقه.
+    const entries = {
+      "dragon ball z": { title: "Dragon Ball Z", url: "https://animee4up.com/anime/drdfagon-bqsall-fdz/", thumbnail: "" },
+      "dragon ball z movie 14 kami to kami": { title: "Dragon Ball Z Movie 14 Kami To Kami", url: "https://animee4up.com/anime/dragon-ball-z-movie-14-kami-to-kami/", thumbnail: "" },
+    };
+    const results = [
+      { providerId: "witanime", title: "Dragon Ball Z", url: "https://witanime.onl/anime/dragon-ball-z/", kind: "series", thumbnail: "" },
+      { providerId: "shahiid", title: "Dragon Ball Z", url: "https://shahiid-anime.net/series/dragon-ball-z/", kind: "series", thumbnail: "" },
+      { providerId: "anime4up", title: "Dragon Ball Z Movie 14 Kami To Kami", url: "https://animee4up.com/anime/dragon-ball-z-movie-14-kami-to-kami/", kind: "series", thumbnail: "" },
+    ];
+    const checked = [];
+    const out = await ensureExactTitleFromIndex(async (pid) => { checked.push(pid); return entries; }, ["anime4up", "witanime", "shahiid"], "dragon ball z", results);
+    assert.deepEqual(checked, ["anime4up"], "only the unrepresented provider's index is read");
+    assert.equal(out.length, 4, "the Anime4Up series must be appended");
+    assert.ok(out.some((r) => r.url === "https://animee4up.com/anime/drdfagon-bqsall-fdz/" && r.providerId === "anime4up" && r.fromIndex === true), "the appended row must be the Anime4Up index entry");
+    assert.ok(out.some((r) => r.url === "https://witanime.onl/anime/dragon-ball-z/"), "the WIT row must stay");
+  });
+
+  it("ensureExactTitleFromIndex retries a failed index read and never duplicates a present URL (Batch G, 2026-12-09)", async () => {
+    const entries = {
+      "dragon ball z": { title: "Dragon Ball Z", url: "https://animee4up.com/anime/drdfagon-bqsall-fdz/", thumbnail: "" },
+    };
+    let calls = 0;
+    const flaky = async () => { calls++; if (calls === 1) throw new Error("KV hiccup"); return entries; };
+    const results = [
+      { providerId: "witanime", title: "Dragon Ball Z", url: "https://witanime.onl/anime/dragon-ball-z/", kind: "series", thumbnail: "" },
+    ];
+    const out = await ensureExactTitleFromIndex(flaky, ["anime4up"], "dragon ball z", results);
+    assert.equal(calls, 2, "one retry must follow a failed index read");
+    assert.equal(out.length, 2, "the series must be restored after the retry");
+    const again = await ensureExactTitleFromIndex(async () => entries, ["anime4up"], "dragon ball z", out);
+    assert.equal(again.length, 2, "a represented provider is never re-checked or duplicated");
+    assert.deepEqual(await ensureExactTitleFromIndex(async () => entries, ["anime4up"], "", results), results, "an empty query returns the results untouched");
+    assert.deepEqual(await ensureExactTitleFromIndex(async () => ({}), ["anime4up"], "dragon ball z", results), results, "an index without the title changes nothing");
   });
 
   it("dedupeCatalogItems merges episodes by series + number but keeps different episodes apart", () => {

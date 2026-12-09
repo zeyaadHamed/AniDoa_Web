@@ -2772,7 +2772,11 @@ test("GET /poster rejects disallowed hosts without fetching, non-images, and a m
     assert.equal(evil.status, 404);
     assert.equal(calls, 0, "disallowed host must not be fetched at all");
     const notImage = await worker.fetch(new Request("https://anidoa.test/poster?u=https%3A%2Fanimee4up.com%2Fx.jpg"), env);
-    assert.equal(notImage.status, 404);
+    // Batch G (2026-12-09): جسم غير صورة لرابط صورة لم يعد 404 —
+    // الأصل حين يخنق يرد صفحة HTML (عطل عابر) فيُعاد 503 بلا تخزين
+    // حتى تعيد محاولات العميل والإنعاش الجلب؛ 404 بقي لرابط بلا
+    // امتداد صورة (ليس بوستراً أصلاً).
+    assert.equal(notImage.status, 503);
     const missing = await worker.fetch(new Request("https://anidoa.test/poster"), env);
     assert.equal(missing.status, 404);
     const http = await worker.fetch(new Request("https://anidoa.test/poster?u=http%3A%2F%2Fanimee4up.com%2Fx.jpg"), env);
@@ -3244,6 +3248,81 @@ test("GET /poster returns 503 no-store (not 404) when the origin fails all retri
   }
 });
 
+test("GET /poster returns 503 no-store when the origin answers 200 with an HTML challenge page for an image URL (Batch G, 2026-12-09)", async () => {
+  // فحص 2026-12-09: منارة 404 لبوستر Bleach بينما الملف نفسه يرد
+  // 200 — الأصل حين يخنق يرد صفحة تحدي HTML مع Content-Type صورة
+  // كاذب، فكان الوكيل يقدّمها كصورة ويخزّنها 24س. الآن: جسم غير
+  // صورة لرابط صورة = عطل عابر (503 بلا تخزين) لا 404.
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response("<!DOCTYPE html><html><head><title>Just a moment...</title></head><body>challenge</body></html>", {
+      status: 200,
+      headers: { "Content-Type": "image/jpeg" },
+    });
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fanimee4up.com%2Fwp-content%2Fuploads%2F2026%2F10%2Fbx179876-Wg62CAzp5WQ1.jpg"),
+      env
+    );
+    assert.equal(response.status, 503, "an HTML body masquerading as an image is a transient origin failure");
+    assert.equal(response.headers.get("cache-control"), "no-store", "a masquerading body must never be cached as an image");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("GET /poster still serves real images and keeps 404 for genuinely non-image URLs (Batch G, 2026-12-09)", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]);
+  try {
+    globalThis.fetch = async () =>
+      new Response(jpeg, { status: 200, headers: { "Content-Type": "text/html" } });
+    const ok = await worker.fetch(
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fanimee4up.com%2Fwp-content%2Fuploads%2F2026%2F10%2Fbx179876-Wg62CAzp5WQ1.jpg"),
+      env
+    );
+    assert.equal(ok.status, 200, "a real JPEG must still be served even with a lying text/html header");
+    assert.equal(ok.headers.get("content-type"), "image/jpeg", "the sniffed type wins over the header");
+    globalThis.fetch = async () =>
+      new Response("<html><body>not an image</body></html>", { status: 200, headers: { "Content-Type": "text/html" } });
+    const bad = await worker.fetch(
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fanimee4up.com%2Fposter"),
+      env
+    );
+    assert.equal(bad.status, 404, "a non-image body for a URL with no image extension stays 404");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("GET /poster returns 503 no-store when the origin redirects to a host outside the allowlist (Batch G, 2026-12-09)", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    const res = new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), {
+      status: 200,
+      headers: { "Content-Type": "image/jpeg" },
+    });
+    Object.defineProperty(res, "url", { value: "https://cdn.evil.example/poster.jpg" });
+    return res;
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fanimee4up.com%2Fwp-content%2Fuploads%2F2026%2F10%2Fbx179876-Wg62CAzp5WQ1.jpg"),
+      env
+    );
+    assert.equal(response.status, 503, "a redirect to a disallowed host is an origin-side problem, not 'not found'");
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal(calls, 1, "an ok response with a disallowed final host needs no origin retries");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("POST /api/poster-diag stores browser poster failures and GET reads them (Batch E, 2026-12-08)", async () => {
   const kv = makeKv();
   const env = { ANIDOA_KV: kv };
@@ -3385,6 +3464,60 @@ test("GET /api/catalog/search keeps the exact-title Anime4Up series when a WIT l
     assert.equal(a4Series.length, 1, "the exact-title Anime4Up series must survive the merge: " + JSON.stringify(body.results.map((r) => r.providerId + ":" + r.title)));
     assert.equal(a4Series[0].url, "https://animee4up.com/anime/drdfagon-bqsall-fdz/");
     assert.ok(body.results.some((r) => r.providerId === "witanime" && r.url === "https://witanime.onl/anime/dragon-ball-z/"), "the WIT row must stay too — same work, different coverage");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("GET /api/catalog/search restores the exact-title Anime4Up series when the backfill's index read fails once (Batch G, 2026-12-09)", async () => {
+  // فحص المتصفح 2026-12-09: 41 نتيجة بلا مسلسل Anime4Up بينما الـ
+  // API يرجعه عادةً — البحث الحي جزئي (أفلام فقط) وتعبئة الفهرس
+  // أخطأت فلم يبقَ للمسلسل مصدر. الشبكة الأخيرة تفحص الفهرس
+  // مباشرةً (مع إعادة محاولة) فتُلحق المسلسل.
+  const entries = {
+    "dragon ball z": { providerId: "anime4up", title: "Dragon Ball Z", url: "https://animee4up.com/anime/drdfagon-bqsall-fdz/", thumbnail: "", kind: "series", fromIndex: true },
+  };
+  const indexValue = JSON.stringify({ version: 1, entries });
+  let indexGets = 0;
+  const kv = {
+    async get(key) {
+      if (key === "catalog:index:anime4up") {
+        indexGets++;
+        if (indexGets <= 1) throw new Error("KV read unavailable");
+        return indexValue;
+      }
+      return null;
+    },
+    async put() {},
+    async delete() {},
+  };
+  const env = { ANIDOA_KV: kv };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("animee4up.com")) {
+      return new Response("<html><body></body></html>", { status: 200 });
+    }
+    if (url.includes("witanime.onl")) {
+      return new Response(
+        '<html><body><a href="https://witanime.onl/anime/dragon-ball-z/"><img src="https://witanime.onl/wp-content/uploads/2026/07/dragon-ball-z-270x165.webp">Dragon Ball Z</a></body></html>',
+        { status: 200 }
+      );
+    }
+    return new Response("not found", { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/api/catalog/search?provider=all&q=dragon%20ball%20z"),
+      env
+    );
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.ok(indexGets >= 2, "the index must be read again by the safety net after the backfill failure, got " + indexGets);
+    const a4Series = body.results.filter((r) => r.providerId === "anime4up" && r.title === "Dragon Ball Z" && r.kind === "series");
+    assert.equal(a4Series.length, 1, "the exact-title Anime4Up series must be restored from the index: " + JSON.stringify(body.results.map((r) => r.providerId + ":" + r.title)));
+    assert.equal(a4Series[0].url, "https://animee4up.com/anime/drdfagon-bqsall-fdz/");
+    assert.ok(body.results.some((r) => r.providerId === "witanime" && r.url === "https://witanime.onl/anime/dragon-ball-z/"), "the WIT row must stay too");
   } finally {
     globalThis.fetch = originalFetch;
   }
