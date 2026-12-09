@@ -2264,6 +2264,52 @@ export function dedupeCatalogItems(items) {
 }
 
 /**
+ * مفتاح عنوان صارم للمقارنة التامة: أحرف صغيرة ومسافات موحّدة فقط —
+ * بلا إزالة الغلاف العربي (على عكس normalizeSeriesName) حتى لا يُعاد
+ * عنوان مغلَّف أُدمج عمداً مع عنوانه العاري (Batch 1: "جميع حلقات
+ * انمي One Piece مترجمة اونلاين" يُدمج مع "One Piece" ولا يُستعاد).
+ */
+function strictTitleKey(value) {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0600-\u06ff]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * بقاء المسلسل ذي العنوان التام بعد الدمج (Batch F، 2026-12-09):
+ * دمج الأسماء في dedupeCatalogItems يبقي صفاً واحداً لكل عمل عبر
+ * المصادر — فإن كان لإدخال WIT الحي بوسترٌ بينما إدخال Anime4Up
+ * من الفهرس بلا بوستر، يفوز WIT ويختفي مسلسل Anime4Up من النتائج
+ * رغم أن المستخدم كتب عنوانه حرفياً (فحص 2026-12-09: بحث
+ * "dragon ball z" أرجع 41 نتيجة بلا مسلسل Anime4Up بينما الـ API
+ * يرجعه عادةً). العنوان التام الذي كتبه المستخدم يجب ألا يسقط
+ * أبداً: أي مسلسل عنوانه الصارم يطابق الاستعلام الصارم ولم يبقَ
+ * في القائمة المدمجة (برابطه) يُعاد إلحاقه — فيظهر العمل من كل
+ * مصدر يقدّمه بدل أن يحجبه مصدر واحد. لا يمسّ غير المسلسلات ولا
+ * يكرّر رابطاً موجوداً أصلاً.
+ */
+export function ensureExactTitleSeries(allItems, merged, query) {
+  const exactTitle = strictTitleKey(query);
+  const out = Array.isArray(merged) ? merged : [];
+  if (!exactTitle) return out;
+  const seenUrls = new Set(
+    out.map((item) => String((item && item.url) || "").toLowerCase().replace(/\/+$/, ""))
+  );
+  const extra = [];
+  for (const item of Array.isArray(allItems) ? allItems : []) {
+    if (!item || typeof item !== "object" || item.kind !== "series" || !item.url) continue;
+    if (strictTitleKey(item.title) !== exactTitle) continue;
+    const urlKey = String(item.url).toLowerCase().replace(/\/+$/, "");
+    if (!urlKey || seenUrls.has(urlKey)) continue;
+    seenUrls.add(urlKey);
+    extra.push(item);
+  }
+  return extra.length ? [...out, ...extra] : out;
+}
+
+/**
  * اسم المسلسل من بطاقة حلقة في "أحدث الحلقات": بطاقات Anime4Up تحمله
  * صراحة (seriesTitle)، أما غيرها فيُشتق بحذف جزء "الحلقة N" من العنوان.
  * عنوان بلا اسم مسلسل ("الحلقة 10" وحدها) يُرجع "" — لا يجوز دمجها مع

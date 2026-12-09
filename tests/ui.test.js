@@ -930,6 +930,22 @@ describe("Batch 4: poster retry/fallback + mobile overflow (2026-12-08)", () => 
   });
 });
 
+describe("Batch F: poster late retries + truthful diagnostics (2026-12-09)", () => {
+  it("retries failing posters 5 times including late 30s/90s attempts before the SVG placeholder", () => {
+    const html = renderHome([SAMPLE_SERIES]);
+    assert.ok(html.includes("if(n<5)"), "poster retries must run 5 times, not 3");
+    assert.ok(html.includes("[1000,3000,8000,30000,90000]"), "late retries at +30s/+90s must be scheduled");
+    assert.ok(html.includes("function anidoaPosterDiag"), "poster diag must still be defined");
+  });
+
+  it("reports the failing poster's origin host and path, with a 10-per-page cap", () => {
+    const html = renderHome([SAMPLE_SERIES]);
+    assert.ok(html.includes("__anidoaPosterDiagCount>=10"), "diag cap must be 10 per page, not 3");
+    assert.ok(html.includes("searchParams.get('u')"), "diag must parse the origin host out of the /poster URL instead of reporting the proxy host");
+    assert.ok(html.includes("path:path"), "diag must include the failing origin path");
+  });
+});
+
 describe("Batch 5: poster proxy + sandbox + honest player status + wrapped header (2026-12-08)", () => {
   it("posterProxyUrl routes allowlisted poster hosts through /poster and leaves other hosts alone", async () => {
     const { posterProxyUrl } = await import("../src/ui.js");
@@ -1023,11 +1039,11 @@ describe("P1: library delete uses two-tap in-page confirmation, no native dialog
 });
 
 describe("Batch C Push 2: posters load in real browsers + mobile nav fits + delete window (2026-12-08)", () => {
-  it("poster error handler retries 3 times with backoff and the watchdog rescues silent failures", () => {
+  it("poster error handler retries 5 times with backoff (including late 30s/90s attempts) and the watchdog rescues silent failures (Batch F, 2026-12-09)", () => {
     const html = renderHome([SAMPLE_SERIES]);
     assert.ok(html.includes("function anidoaPosterError"), "poster error handler missing");
     assert.ok(html.includes("dataset.retries"), "handler must count retries instead of a single retry");
-    assert.ok(html.includes("[1000,3000,8000]"), "retries must back off 1s/3s/8s");
+    assert.ok(html.includes("[1000,3000,8000,30000,90000]"), "retries must back off 1s/3s/8s/30s/90s");
     assert.ok(html.includes("function anidoaPosterWatchdog"), "watchdog missing");
     assert.ok(html.includes("naturalWidth===0"), "watchdog must catch images that completed with zero width");
     assert.ok(html.includes("DOMContentLoaded"), "watchdog must be wired to run after load");

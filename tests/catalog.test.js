@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, normalizeProviderSeriesUrl, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isSynopsisBoilerplate, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks, shahiidSeasonLinkScore, shahiidSeasonSlugCandidates, stripSlugGibberishSuffix, humanizeSlug, fixBareEpisodeTitles, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, normalizeProviderSeriesUrl, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isSynopsisBoilerplate, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks, shahiidSeasonLinkScore, shahiidSeasonSlugCandidates, stripSlugGibberishSuffix, humanizeSlug, fixBareEpisodeTitles, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -1364,6 +1364,37 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
     assert.equal(merged[0].providerId, "animxin");
     assert.equal(merged[0].thumbnail, "https://animxin.asia/poster.jpg");
     assert.equal(merged[1].title, "One Piece Film Red");
+  });
+
+  it("ensureExactTitleSeries restores an exact-title series dropped by the cross-provider title merge (Batch F, 2026-12-09)", () => {
+    // فحص 2026-12-09 02:05: بحث "dragon ball z" أرجع 41 نتيجة بلا
+    // مسلسل Anime4Up — إدخال WIT الحي (مع بوستر) فاز في الدمج على
+    // إدخال فهرس Anime4Up (بلا بوستر) فسقط المسلسل المطلوب.
+    const all = [
+      { providerId: "anime4up", title: "Dragon Ball Z", url: "https://animee4up.com/anime/drdfagon-bqsall-fdz/", thumbnail: "", kind: "series", fromIndex: true },
+      { providerId: "witanime", title: "Dragon Ball Z", url: "https://witanime.onl/anime/dragon-ball-z/", thumbnail: "https://witanime.onl/p.jpg", kind: "series" },
+      { providerId: "anime4up", title: "Dragon Ball Z Movie 14 Kami To Kami", url: "https://animee4up.com/anime/dragon-ball-z-movie-14-kami-to-kami/", thumbnail: "", kind: "series" },
+    ];
+    const merged = dedupeCatalogItems(all);
+    assert.equal(merged.length, 2, "the title merge must collapse the two DBZ series rows first");
+    assert.equal(merged[0].providerId, "witanime", "the WIT row (with poster) wins the merge");
+    const restored = ensureExactTitleSeries(all, merged, "dragon ball z");
+    assert.equal(restored.length, 3, "the exact-title Anime4Up series must be restored");
+    assert.ok(restored.some((r) => r.url === "https://animee4up.com/anime/drdfagon-bqsall-fdz/"), "the Anime4Up DBZ series must be present");
+    assert.ok(restored.some((r) => r.url === "https://witanime.onl/anime/dragon-ball-z/"), "the WIT row must stay too");
+  });
+
+  it("ensureExactTitleSeries never duplicates an already-present URL and ignores non-series and non-exact titles (Batch F, 2026-12-09)", () => {
+    const all = [
+      { providerId: "anime4up", title: "Dragon Ball Z", url: "https://animee4up.com/anime/drdfagon-bqsall-fdz/", thumbnail: "https://animee4up.com/p.png", kind: "series" },
+      { providerId: "anime4up", title: "Dragon Ball Z Movie 14", url: "https://animee4up.com/anime/dragon-ball-z-movie-14-kami-to-kami/", thumbnail: "", kind: "series" },
+      { providerId: "witanime", title: "Dragon Ball Z — الحلقة 169", url: "https://witanime.onl/episode/dragon-ball-z-169/", thumbnail: "", kind: "episode" },
+    ];
+    const merged = dedupeCatalogItems(all);
+    const restored = ensureExactTitleSeries(all, merged, "dragon ball z");
+    assert.equal(restored.length, merged.length, "nothing to restore when the exact title already survived");
+    assert.deepEqual(ensureExactTitleSeries(all, merged, ""), merged, "an empty query restores nothing");
+    assert.deepEqual(ensureExactTitleSeries(all, merged, "one piece"), merged, "a different query restores nothing");
   });
 
   it("dedupeCatalogItems merges episodes by series + number but keeps different episodes apart", () => {

@@ -171,7 +171,7 @@ test("POST /api/poster-diag is skipped past the budget but still answers ok", as
   assert.equal(kv.store.has("poster:diag:v1"), false);
 });
 
-test("POST /api/poster-diag writes when the budget allows, and skips exact duplicates", async () => {
+test("POST /api/poster-diag writes when the budget allows, and aggregates exact duplicates into a counted entry (Batch F, 2026-12-09)", async () => {
   const kv = makeCountingKv();
   const env = { ANIDOA_KV: kv };
   const post = () =>
@@ -187,9 +187,10 @@ test("POST /api/poster-diag writes when the budget allows, and skips exact dupli
   assert.equal((await first.json()).ok, true);
   const second = await post();
   assert.equal((await second.json()).ok, true);
-  assert.equal(kv.puts.filter((key) => key === "poster:diag:v1").length, 1);
+  assert.equal(kv.puts.filter((key) => key === "poster:diag:v1").length, 2, "each beacon updates the aggregated count");
   const stored = JSON.parse(kv.store.get("poster:diag:v1"));
-  assert.equal(stored.entries.length, 1);
+  assert.equal(stored.entries.length, 1, "identical failures must aggregate into one row, not duplicate rows");
+  assert.equal(stored.entries[0].count, 2, "the row must count both failures");
 });
 
 test("POST /api/catalog/refresh-latest skips the whole sync past the budget", async () => {

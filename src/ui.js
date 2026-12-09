@@ -64,6 +64,14 @@ const POSTER_URL_CLIENT_SCRIPT =
  * نجح الوكيل تُعرض الصورة من blob (تجاوزاً لأي عطل في تحميل
  * <img> نفسه)، وإن فشل يُرسَل منارة تشخيص (مضيف + حالة HTTP)
  * إلى /api/poster-diag (3 كحد أقصى للصفحة) ثم الـ SVG.
+ *
+ * Batch F (2026-12-09) — الاستسلام كان مبكراً: 3 محاولات في 12ث
+ * فقط ثم SVG نهائي، فخنقٌ عابر يدوم دقيقة يترك 0/20 بوستراً
+ * للأبد (فحص 02:05). الآن 5 محاولات (1ث/3ث/8ث/30ث/90ث) فيعطي
+ * الخنق فرصة للزوال قبل الـ SVG. والمنارة كانت تسجّل مضيف الوكيل
+ * نفسه لا مضيف الأصل، والخادم كان يسقط المكرر منها فلا يفرّق بين
+ * فشل واحد وعشرين — الآن ترسل مضيف الأصل + مساره (10 كحد أقصى
+ * للصفحة) ويجمعها الخادم بعدّاد.
  */
 const POSTER_ERROR_SCRIPT =
   "<script id=\"anidoa-poster-fallback\">\n" +
@@ -73,9 +81,9 @@ const POSTER_ERROR_SCRIPT =
   "}catch(e){}}\n" +
   "function anidoaPosterDiag(u,status){try{\n" +
   "if(!window.__anidoaPosterDiagCount)window.__anidoaPosterDiagCount=0;\n" +
-  "if(window.__anidoaPosterDiagCount>=3)return;window.__anidoaPosterDiagCount++;\n" +
-  "var host='';try{host=new URL(u).hostname;}catch(e){}\n" +
-  "var body=JSON.stringify({host:host,status:status,at:new Date().toISOString()});\n" +
+  "if(window.__anidoaPosterDiagCount>=10)return;window.__anidoaPosterDiagCount++;\n" +
+  "var host='',path='';try{var uu=new URL(u,location.href);var inner=uu.searchParams.get('u');var target=inner?new URL(inner):uu;host=target.hostname;path=target.pathname.slice(0,128);}catch(e){}\n" +
+  "var body=JSON.stringify({host:host,status:status,at:new Date().toISOString(),path:path});\n" +
   "if(navigator.sendBeacon){navigator.sendBeacon('/api/poster-diag',new Blob([body],{type:'application/json'}));}\n" +
   "else{fetch('/api/poster-diag',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:body}).catch(function(){});}\n" +
   "}catch(e){}}\n" +
@@ -84,7 +92,7 @@ const POSTER_ERROR_SCRIPT =
   "if(img.dataset.retryPending==='1')return;\n" +
   "var n=parseInt(img.dataset.retries||\"0\",10)||0;\n" +
   "if(!img.dataset.posterSrc){img.dataset.posterSrc=img.src.replace(/[?&]anidoa-retry=\\d+/g,\"\");}\n" +
-  "if(n<3){img.dataset.retries=String(n+1);img.dataset.retryPending='1';var s=img.dataset.posterSrc;setTimeout(function(){img.dataset.retryPending='0';if(img.isConnected){img.src=s+(s.indexOf(\"?\")>=0?\"&\":\"?\")+\"anidoa-retry=\"+(n+1);}},[1000,3000,8000][n]);return;}\n" +
+  "if(n<5){img.dataset.retries=String(n+1);img.dataset.retryPending='1';var s=img.dataset.posterSrc;setTimeout(function(){img.dataset.retryPending='0';if(img.isConnected){img.src=s+(s.indexOf(\"?\")>=0?\"&\":\"?\")+\"anidoa-retry=\"+(n+1);}},[1000,3000,8000,30000,90000][n]);return;}\n" +
   "if(img.dataset.posterDiag==='1'){anidoaPosterPlaceholder(img);return;}\n" +
   "img.dataset.posterDiag='1';\n" +
   "fetch(img.dataset.posterSrc,{cache:'reload'}).then(function(r){if(r&&r.ok){return r.blob().then(function(b){img.onerror=null;img.src=URL.createObjectURL(b);});}anidoaPosterDiag(img.dataset.posterSrc,r?r.status:0);anidoaPosterPlaceholder(img);}).catch(function(){anidoaPosterDiag(img.dataset.posterSrc,0);anidoaPosterPlaceholder(img);});\n" +

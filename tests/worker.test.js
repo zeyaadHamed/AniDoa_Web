@@ -500,6 +500,17 @@ test("POST /api/catalog/refresh-latest runs the sync and rotates the series wind
   const kv = makeKv(seed);
   const env = { ANIDOA_KV: kv };
   const originalFetch = globalThis.fetch;
+  // تثبيت ساعة UTC عند 1 داخل هذا الاختبار فقط: بداية النافذة
+  // الدوّارة = الساعة % عدد المسلسلات، ففي الساعات التي تقع فيها
+  // النافذة على أحدث مسلسلين (مثلاً الساعة 10 مع 6 مسلسلات) يبقى
+  // التشغيل الثاني على نفس النافذة لأن المحدَّثين يبقيان الأحدث —
+  // فيفشل الاختبار حسب الساعة لا حسب الكود. الساعة 1 تجعل النافذة
+  // في المنتصف فيتقدّم الدوران حتماً بين التشغيلين.
+  const OriginalDate = globalThis.Date;
+  class FixedHourDate extends OriginalDate {
+    getUTCHours() { return 1; }
+  }
+  globalThis.Date = FixedHourDate;
   globalThis.fetch = async () =>
     new Response('<title>Series</title><a href="/series-episode-1/">Series Episode 1</a>', {
       status: 200,
@@ -537,6 +548,7 @@ test("POST /api/catalog/refresh-latest runs the sync and rotates the series wind
     assert.equal(latestBody.sync.series.length, 2);
   } finally {
     globalThis.fetch = originalFetch;
+    globalThis.Date = OriginalDate;
   }
 });
 
@@ -3182,7 +3194,8 @@ test("GET /poster falls back to the bare Photon URL when the ?fit= fetch is thro
     );
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("content-type"), "image/webp");
-    assert.equal(calls.filter((c) => c.includes("?fit=")).length, 3, "the full ?fit= URL must be tried 3 times first");
+    // Batch F (2026-12-09): 4 محاولات للمصدر لا 3.
+    assert.equal(calls.filter((c) => c.includes("?fit=")).length, 4, "the full ?fit= URL must be tried 4 times first");
     assert.ok(calls.includes("https://i0.wp.com/shahiid-anime.net/wp-content/uploads/dbkai_saiyan_promo1.jpg"), "the bare Photon URL must be fetched as fallback");
   } finally {
     globalThis.fetch = originalFetch;
@@ -3202,8 +3215,30 @@ test("GET /poster does not strip the query for non-Photon hosts when the origin 
       new Request("https://anidoa.test/poster?u=https%3A%2F%2Fanimee4up.com%2Fx.jpg%3Fv%3D1"),
       env
     );
-    assert.equal(response.status, 404);
-    assert.equal(calls, 3, "no bare-URL fallback for non-Photon hosts: exactly the 3 retries");
+    assert.equal(response.status, 503, "a dead origin is a transient 503, not a 404 (Batch F, 2026-12-09)");
+    assert.equal(response.headers.get("cache-control"), "no-store", "a transient poster failure must never be cached");
+    assert.equal(calls, 4, "no bare-URL fallback for non-Photon hosts: exactly the 4 retries (Batch F, 2026-12-09)");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("GET /poster returns 503 no-store (not 404) when the origin fails all retries (Batch F, 2026-12-09)", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return new Response("slow", { status: 429 });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fanimee4up.com%2Fwp-content%2Fuploads%2F2026%2F01%2Fkuromukuro.jpg"),
+      env
+    );
+    assert.equal(response.status, 503, "a dead origin is transient, not 'not found'");
+    assert.equal(response.headers.get("cache-control"), "no-store", "a transient poster failure must never be cached");
+    assert.equal(calls, 4, "four origin attempts before giving up");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -3224,6 +3259,36 @@ test("POST /api/poster-diag stores browser poster failures and GET reads them (B
   assert.equal(body.entries[0].status, 404);
   const bad = await worker.fetch(jsonRequest("https://anidoa.test/api/poster-diag", "POST", { status: 404 }), env);
   assert.equal(bad.status, 200, "a diag without a host must still succeed silently");
+});
+
+test("POST /api/poster-diag aggregates repeat failures by origin host+status with a count instead of dropping them (Batch F, 2026-12-09)", async () => {
+  // فحص 2026-12-09 02:05 خزّن منارة 404 واحدة رغم 0/20 — الإدخال
+  // المكرر كان يُسقط فلا يفرّق المخزن بين فشل واحد وعشرين فشلاً.
+  const kv = makeKv();
+  const env = { ANIDOA_KV: kv };
+  const first = await worker.fetch(
+    jsonRequest("https://anidoa.test/api/poster-diag", "POST", { host: "animee4up.com", status: 503, at: "2026-12-09T00:05:57.000Z", path: "/wp-content/uploads/2026/12/a.jpg" }),
+    env
+  );
+  assert.equal(first.status, 200);
+  const second = await worker.fetch(
+    jsonRequest("https://anidoa.test/api/poster-diag", "POST", { host: "animee4up.com", status: 503, at: "2026-12-09T00:06:10.000Z", path: "/wp-content/uploads/2026/12/b.jpg" }),
+    env
+  );
+  assert.equal(second.status, 200);
+  const third = await worker.fetch(
+    jsonRequest("https://anidoa.test/api/poster-diag", "POST", { host: "witanime.onl", status: 503, at: "2026-12-09T00:06:11.000Z", path: "/wp-content/uploads/2026/07/c.webp" }),
+    env
+  );
+  assert.equal(third.status, 200);
+  const read = await worker.fetch(new Request("https://anidoa.test/api/poster-diag"), env);
+  const body = await read.json();
+  assert.equal(body.entries.length, 2, "identical (host,status) failures must aggregate into one counted entry");
+  const a4 = body.entries.find((e) => e.host === "animee4up.com");
+  assert.equal(a4.count, 2, "two identical failures must count as 2, not collapse to 1 silent row");
+  assert.equal(a4.sample, "/wp-content/uploads/2026/12/a.jpg", "the first failing path is kept as the sample");
+  assert.equal(a4.lastAt, "2026-12-09T00:06:10.000Z");
+  assert.equal(body.entries.find((e) => e.host === "witanime.onl").count, 1);
 });
 
 test("GET /api/catalog/search keeps the exact-title Anime4Up series when live search returns only movies (Batch E, 2026-12-08)", async () => {
@@ -3279,6 +3344,47 @@ test("GET /api/catalog/search keeps the exact-title Anime4Up series when live se
     assert.ok(a4.some((r) => r.title.includes("Movie 06")), "Movie 06 (long title, cut by the old cap) must be present");
     assert.ok(a4.some((r) => r.title.includes("Movie 11")), "Movie 11 must be present");
     assert.ok(a4.some((r) => r.title.includes("Movie 13")), "Movie 13 (longest title) must be present");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("GET /api/catalog/search keeps the exact-title Anime4Up series when a WIT live row with a poster would win the title merge (Batch F, 2026-12-09)", async () => {
+  // فحص 2026-12-09 02:05: بحث "dragon ball z" في الواجهة أرجع 41
+  // نتيجة بلا مسلسل Anime4Up — البحث الحي لـ WIT أعاد صف المسلسل
+  // مع بوستر ففاز في دمج الأسماء على إدخال فهرس Anime4Up (بلا
+  // بوستر، لأنه مبني من خريطة موقع) فسقط المسلسل المطلوب. العنوان
+  // التام يجب أن يبقى من كل مصدر يقدّمه.
+  const entries = {
+    "dragon ball z": { providerId: "anime4up", title: "Dragon Ball Z", url: "https://animee4up.com/anime/drdfagon-bqsall-fdz/", thumbnail: "", kind: "series", fromIndex: true },
+  };
+  const env = { ANIDOA_KV: makeKv({ "catalog:index:anime4up": JSON.stringify({ version: 1, entries }) }) };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("animee4up.com")) {
+      // البحث الحي لـ Anime4Up لا يعيد المسلسل نفسه أبداً هنا.
+      return new Response("<html><body></body></html>", { status: 200 });
+    }
+    if (url.includes("witanime.onl")) {
+      return new Response(
+        '<html><body><a href="https://witanime.onl/anime/dragon-ball-z/"><img src="https://witanime.onl/wp-content/uploads/2026/07/dragon-ball-z-270x165.webp">Dragon Ball Z</a></body></html>',
+        { status: 200 }
+      );
+    }
+    return new Response("not found", { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/api/catalog/search?provider=all&q=dragon%20ball%20z"),
+      env
+    );
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    const a4Series = body.results.filter((r) => r.providerId === "anime4up" && r.title === "Dragon Ball Z" && r.kind === "series");
+    assert.equal(a4Series.length, 1, "the exact-title Anime4Up series must survive the merge: " + JSON.stringify(body.results.map((r) => r.providerId + ":" + r.title)));
+    assert.equal(a4Series[0].url, "https://animee4up.com/anime/drdfagon-bqsall-fdz/");
+    assert.ok(body.results.some((r) => r.providerId === "witanime" && r.url === "https://witanime.onl/anime/dragon-ball-z/"), "the WIT row must stay too — same work, different coverage");
   } finally {
     globalThis.fetch = originalFetch;
   }

@@ -40,7 +40,7 @@
 
 import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT, createSubtitleDebug, filterGarbageCues, fetchDmArabicCues, computeCaptionOffset, SUB_CACHE_VERSION, normalizeCueTimings } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
-import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, normalizeProviderSeriesUrl, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists, latestEpisodeSeriesTitle, cleanCatalogTitle, stripSlugGibberishSuffix, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle } from "./catalog.js";
+import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, normalizeProviderSeriesUrl, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists, latestEpisodeSeriesTitle, cleanCatalogTitle, stripSlugGibberishSuffix, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
 import {
   stepCatalogIndex,
@@ -244,7 +244,10 @@ export async function handlePoster(env, url) {
     }
     return lastResponse;
   }
-  let response = await fetchPosterWithRetries(target, [0, 500, 2000]);
+  // Batch F (2026-12-09): محاولة رابعة بمهلة 5ث — الخنق العابر في
+  // ساعات الذروة كان ينجو من 3 محاولات فيُعاد 404 للمتصفح بينما
+  // curl المتأخر ينجح من الكاش الدافئ.
+  let response = await fetchPosterWithRetries(target, [0, 500, 2000, 5000]);
   // متابعة Batch E (2026-12-08): رابط Photon بخيار ?fit=… يفشل
   // أحياناً من الوكيل (429/انقطاع عابر) رغم أن الأصل يرد 200 في
   // اللحظة نفسها — فشل واحد رُصد حياً (404 من الوكيل بينما الأصل
@@ -259,8 +262,11 @@ export async function handlePoster(env, url) {
     const bareTarget = parsed.origin + parsed.pathname;
     if (bareTarget !== target) response = await fetchPosterWithRetries(bareTarget, [0, 1000]);
   }
+  // Batch F (2026-12-09): فشل جلب المصدر بعد كل المحاولات عطلٌ
+  // عابر لا "غير موجود" — يُعاد 503 بلا تخزين حتى لا يُخزَّن الفشل
+  // ولا تُضلَّل المنارة (404 تعني الآن: رابط مرفوض/غير صورة فقط).
   if (!response || !response.ok) {
-    return withSecurityHeaders(new Response("Not found", { status: 404 }));
+    return withSecurityHeaders(new Response("Poster origin unavailable", { status: 503 }), { "Cache-Control": "no-store" });
   }
   let finalHost = "";
   try { finalHost = new URL(response.url || target).hostname; } catch { finalHost = parsed.hostname; }
@@ -269,7 +275,7 @@ export async function handlePoster(env, url) {
   try {
     buffer = new Uint8Array(await response.arrayBuffer());
   } catch {
-    return withSecurityHeaders(new Response("Not found", { status: 404 }));
+    return withSecurityHeaders(new Response("Poster origin unavailable", { status: 503 }), { "Cache-Control": "no-store" });
   }
   if (buffer.byteLength > POSTER_MAX_BYTES) return withSecurityHeaders(new Response("Not found", { status: 404 }));
   const headerType = (response.headers && typeof response.headers.get === "function"
@@ -2374,17 +2380,26 @@ export default {
           const body = await request.json().catch(() => null);
           const host = body && typeof body.host === "string" ? body.host.slice(0, 128) : "";
           const status = body && Number.isFinite(Number(body.status)) ? Number(body.status) : 0;
+          const sample = body && typeof body.path === "string" ? body.path.slice(0, 256) : "";
           if (host) {
             const key = "poster:diag:v1";
             const prev = (await kvGetJson(env, key)) || {};
             const entries = Array.isArray(prev.entries) ? prev.entries : [];
-            const last = entries[entries.length - 1];
-            // Free-tier (2026-12-09): تشخيص فقط — لا يُكتب إن كان
-            // الإدخال مكرراً لآخر إدخال، ولا بعد نفاد الميزانية.
-            if (!last || last.host !== host || last.status !== status) {
-              entries.push({ host, status, at: (body && body.at) || new Date().toISOString() });
-              await kvPutNonEssential(env, key, { entries: entries.slice(-50) });
+            const at = (body && body.at) || new Date().toISOString();
+            // Batch F (2026-12-09): التجميع بدل الإسقاط — إدخالات
+            // مكررة (نفس المضيف+الحالة) كانت تُسقط فلا يفرّق المخزن
+            // بين فشل واحد وعشرين فشلاً (منارة 404 واحدة في فحص
+            // 02:05 رغم 0/20). الآن يُحسب العدد ويُحفظ أول مسار.
+            const existing = entries.find((e) => e && e.host === host && e.status === status);
+            if (existing) {
+              existing.count = (typeof existing.count === "number" ? existing.count : 1) + 1;
+              existing.lastAt = at;
+              if (!existing.sample && sample) existing.sample = sample;
+            } else {
+              entries.push({ host, status, count: 1, at, lastAt: at, sample });
             }
+            // Free-tier (2026-12-09): تشخيص فقط — لا يُكتب بعد نفاد الميزانية.
+            await kvPutNonEssential(env, key, { entries: entries.slice(-50) });
           }
         } catch { /* تشخيص فقط — لا يفشل الطلب أبداً */ }
         return jsonResponse({ ok: true });
@@ -2519,15 +2534,23 @@ export default {
                 }
               })
             );
-            const merged = dedupeCatalogItems(batches.flatMap((batch) => batch.results || []));
+            const allItems = batches.flatMap((batch) => batch.results || []);
+            const merged = dedupeCatalogItems(allItems);
+            // Batch F (2026-12-09): العنوان التام يجب أن يبقى — دمج
+            // الأسماء قد يُسقط مسلسل Anime4Up حين يفوز إدخال WIT
+            // الحي (مع بوستر) على إدخال الفهرس (بلا بوستر).
+            const restored = ensureExactTitleSeries(allItems, merged, query);
             // مواسم العمل نفسه بطاقة واحدة مع منتقي مواسم (Batch 2).
-            return jsonResponse({ providerId: "all", providerName: "كل المصادر", query, results: groupSeasonEntries(merged) });
+            return jsonResponse({ providerId: "all", providerName: "كل المصادر", query, results: groupSeasonEntries(restored) });
           }
           const result = await searchWithIndex(env, provider, query);
           // Batch E: نفس دمج الأسماء في مسار provider=all — إدخال
           // الفهرس ذو العنوان التام قد يطابق عنواناً حياً برابط
           // مختلف، فيُبقي صفاً واحداً لا صفين.
-          return jsonResponse({ ...result, results: groupSeasonEntries(dedupeCatalogItems(result.results || [])) });
+          // Batch F: ويُستعاد المسلسل التام إن أسقطه الدمج (كما في
+          // مسار all تماماً).
+          const singleItems = result.results || [];
+          return jsonResponse({ ...result, results: groupSeasonEntries(ensureExactTitleSeries(singleItems, dedupeCatalogItems(singleItems), query)) });
         } catch (error) {
           return errorResponse(error && error.message ? error.message : "تعذر البحث في المصدر.", 400);
         }
