@@ -257,7 +257,7 @@ test("translation fails closed when the Durable Object rate limiter is unavailab
   try {
     const response = await worker.fetch(
       new Request(
-        "https://anidoa.test/api/subtitles?playlist=" +
+        "https://anidoa.test/api/subtitles?translate=1&playlist=" +
           PLAYLIST_ID +
           "&videoId=" +
           VIDEO_ID
@@ -350,7 +350,7 @@ test("an in-flight episode translation returns 409 instead of starting a duplica
   try {
     const response = await worker.fetch(
       new Request(
-        "https://anidoa.test/api/subtitles?playlist=" +
+        "https://anidoa.test/api/subtitles?translate=1&playlist=" +
           PLAYLIST_ID +
           "&videoId=" +
           VIDEO_ID
@@ -606,7 +606,7 @@ test("WIT episodes use the provider's own Arabic track — no subtitle fetch, no
   try {
     const response = await worker.fetch(
       new Request(
-        "https://anidoa.test/api/subtitles?playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID
+        "https://anidoa.test/api/subtitles?translate=1&playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID
       ),
       env
     );
@@ -645,7 +645,7 @@ test("Anime4Up episodes use the provider's own Arabic track — no subtitle fetc
   try {
     const response = await worker.fetch(
       new Request(
-        "https://anidoa.test/api/subtitles?playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID
+        "https://anidoa.test/api/subtitles?translate=1&playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID
       ),
       env
     );
@@ -683,7 +683,7 @@ test("subtitles for a legacy non-provider episode return 404 without any network
   try {
     const response = await worker.fetch(
       new Request(
-        "https://anidoa.test/api/subtitles?playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID
+        "https://anidoa.test/api/subtitles?translate=1&playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID
       ),
       env
     );
@@ -727,7 +727,7 @@ test("AnimeXin episodes without a YouTube match return 404 NO_SUBTITLES with man
   try {
     const response = await worker.fetch(
       new Request(
-        "https://anidoa.test/api/subtitles?playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID
+        "https://anidoa.test/api/subtitles?translate=1&playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID
       ),
       env
     );
@@ -829,7 +829,7 @@ test("AnimeXin episodes fetch a matched English subtitle file and translate it t
   try {
     const response = await worker.fetch(
       new Request(
-        "https://anidoa.test/api/subtitles?playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID
+        "https://anidoa.test/api/subtitles?translate=1&playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID
       ),
       env
     );
@@ -1407,7 +1407,7 @@ test("GET /api/subtitles returns step-by-step debug only with ?debug=1", async (
   globalThis.fetch = async () => new Response("Forbidden", { status: 403 });
   try {
     const plain = await worker.fetch(
-      new Request("https://anidoa.test/api/subtitles?playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID),
+      new Request("https://anidoa.test/api/subtitles?translate=1&playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID),
       env
     );
     const plainBody = await plain.json();
@@ -1415,7 +1415,7 @@ test("GET /api/subtitles returns step-by-step debug only with ?debug=1", async (
     assert.equal(plainBody.code, "NO_SUBTITLES");
     assert.equal("debug" in plainBody, false, "debug must stay out of the normal visitor response");
     const debugged = await worker.fetch(
-      new Request("https://anidoa.test/api/subtitles?playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID + "&debug=1"),
+      new Request("https://anidoa.test/api/subtitles?translate=1&playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID + "&debug=1"),
       env
     );
     const debugBody = await debugged.json();
@@ -1480,7 +1480,7 @@ test("subtitles with dmVideoId compute the YT->DM offset once and reuse it from 
     throw new Error("Unexpected network call: " + url);
   };
   const subtitleUrl =
-    "https://anidoa.test/api/subtitles?playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID + "&dmVideoId=k7eni3msyGj23aNgt3s";
+    "https://anidoa.test/api/subtitles?translate=1&playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID + "&dmVideoId=k7eni3msyGj23aNgt3s";
   try {
     const first = await worker.fetch(new Request(subtitleUrl), env);
     const firstBody = await first.json();
@@ -1579,7 +1579,7 @@ test("stale unversioned subtitle cache is re-translated and stored with the curr
   };
   try {
     const response = await worker.fetch(
-      new Request("https://anidoa.test/api/subtitles?playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID),
+      new Request("https://anidoa.test/api/subtitles?translate=1&playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID),
       env
     );
     const body = await response.json();
@@ -1621,7 +1621,7 @@ test("manual translations are never invalidated by the auto cache version (2026-
   };
   try {
     const response = await worker.fetch(
-      new Request("https://anidoa.test/api/subtitles?playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID),
+      new Request("https://anidoa.test/api/subtitles?translate=1&playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID),
       env
     );
     const body = await response.json();

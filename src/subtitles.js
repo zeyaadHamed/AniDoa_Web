@@ -864,6 +864,13 @@ export function scoreSearchCandidate(candidateTitle, seriesTitle, episodeNumber)
   }
   const ep = String(episodeNumber);
   const epPattern = new RegExp("(episode|ep)\\s*0*" + ep + "(\\D|$)");
+  // مطابقة صارمة (طلب المالك 2026-12-13: ترجمة حقيقية لا عكّ):
+  // مرشح يذكر رقم حلقة مختلف يُرفض، ومرشح بلا رقم الحلقة أصلاً
+  // يُرفض — ترجمة حلقة أخرى أسوأ من لا ترجمة.
+  const mentioned = [...title.matchAll(/(?:episode|ep)\\s*0*(\\d{1,4})(\\D|$)/g)].map((m) => m[1]);
+  if (mentioned.some((n) => n !== ep)) return 0;
+  const standalone = new RegExp("(^|\\D)0*" + ep + "(\\D|$)");
+  if (!epPattern.test(title) && !standalone.test(title)) return 0;
   if (epPattern.test(title)) score += 2;
   // فيديو معلَن بترجمة إنجليزية ("Eng sub") أرجح بكثير أن يحمل مسار
   // ترجمة قابلاً للسحب من فيديو خام بلا ترجمة — يُقدَّم في الترتيب.

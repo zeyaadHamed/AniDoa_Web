@@ -631,6 +631,12 @@ async function handleGetSubtitles(request, env, url) {
   if (providerId !== "animxin") {
     return errorResponse("لا توجد ترجمة عربية محفوظة لهذه الحلقة بعد. ارفع ملف SRT أو VTT لترجمته.", 404, { code: "NO_SUBTITLES", manual: true });
   }
+  // الترجمة عند الضغط فقط (طلب المالك 2026-12-13): فتح الصفحة لا
+  // يشغّل خط الترجمة؛ لو Daily فيه عربي لا نحتاجها أصلاً، ولو مفيش
+  // يدوس المستخدم زر الترجمة فيُطلب ?translate=1 صراحة.
+  if (url.searchParams.get("translate") !== "1") {
+    return errorResponse("لا توجد ترجمة AniDoa محفوظة بعد — اضغط «ترجمة AniDoa» لترجمتها الآن.", 404, { code: "NEED_TRANSLATE", manual: true });
+  }
   let english = null;
   // تشخيص خطوة بخطوة لمسار الترجمة (بحث الفيديو + سحب الترجمة):
   // يُعرض في الاستجابة عند طلب ?debug=1 فقط، ولا يظهر في واجهة الزائر.

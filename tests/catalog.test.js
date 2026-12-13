@@ -1263,7 +1263,7 @@ describe("Anime4Up browse archives + A4SL server resolution + private DM rejecti
           return new Response(JSON.stringify({ play: "https://videa.hu/player?v=AbCdEf1234567890" }), { status: 200 });
         }
         if (String(init.body || "").includes("id=" + VOE_HASH)) {
-          return new Response(JSON.stringify({ play: "https://voe.sx/e/abc123" }), { status: 200 });
+          return new Response(JSON.stringify({ play: "https://unsupported.example/e/abc123" }), { status: 200 });
         }
         return new Response(JSON.stringify({}), { status: 200 });
       }
@@ -1660,14 +1660,14 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
       if (String(init.body || "").includes("id=" + VIDEA_HASH)) {
         return new Response("blocked", { status: 403 });
       }
-      return new Response(JSON.stringify({ play: "https://voe.sx/e/abc123" }), { status: 200 });
+      return new Response(JSON.stringify({ play: "https://unsupported.example/e/abc123" }), { status: 200 });
     }, { cookies: "cf_clearance=xyz; session=abc" });
     assert.equal(detailed.players.length, 0);
     assert.equal(detailed.attempts.length, 2);
     const videaAttempt = detailed.attempts.find((a) => a.name === "videa");
     assert.equal(videaAttempt.status, 403);
     assert.equal(videaAttempt.error, "HTTP 403");
-    assert.deepEqual(detailed.unsupported, [{ serverName: "voe.sx", host: "voe.sx" }]);
+    assert.deepEqual(detailed.unsupported, [{ serverName: "voe.sx", host: "unsupported.example" }]);
     assert.ok(seen.every((c) => c.redirect === "follow"), "POST must follow redirects");
     assert.ok(seen.every((c) => c.cookie === "cf_clearance=xyz; session=abc"), "POST must carry episode-page cookies");
     assert.ok(seen.every((c) => c.method === "POST"));
@@ -1769,9 +1769,9 @@ describe("Batch 1 fix: A4SL diagnostics are not repeated (2026-12-08)", () => {
       await fetchProviderEpisode("anime4up", "https://animee4up.com/episode/one-piece-1180/", async (url, init) => {
         if (init && init.method === "POST") {
           if (String(init.body || "").includes("id=" + VOE_HASH)) {
-            return new Response(JSON.stringify({ play: "https://voe.sx/e/abc123" }), { status: 200 });
+            return new Response(JSON.stringify({ play: "https://unsupported.example/e/abc123" }), { status: 200 });
           }
-          return new Response(JSON.stringify({ play: "https://doodstream.com/e/abc123" }), { status: 200 });
+          return new Response(JSON.stringify({ play: "https://also-unsupported.example/e/abc123" }), { status: 200 });
         }
         return new Response(html, { status: 200 });
       });
@@ -1782,8 +1782,8 @@ describe("Batch 1 fix: A4SL diagnostics are not repeated (2026-12-08)", () => {
     assert.ok(!message.includes("unsupported host"), "no English duplicate line");
     // One Arabic line per tried mirror page (3 pages max): the host must
     // not be repeated twice within a single mirror's diagnostics.
-    assert.equal(message.split("خادم غير قابل للتضمين داخل AniDoa (voe.sx)").length - 1, 3, "voe.sx once per tried mirror, got: " + message);
-    assert.ok(message.includes("خادم غير قابل للتضمين داخل AniDoa (doodstream.com)"));
+    assert.equal(message.split("خادم غير قابل للتضمين داخل AniDoa (unsupported.example)").length - 1, 3, "host once per tried mirror, got: " + message);
+    assert.ok(message.includes("خادم غير قابل للتضمين داخل AniDoa (also-unsupported.example)"));
   });
 });
 

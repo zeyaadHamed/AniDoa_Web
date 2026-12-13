@@ -196,7 +196,7 @@ describe("scoreSearchCandidate", () => {
   it("scores series-title + episode-number matches highest", () => {
     assert.equal(scoreSearchCandidate("Test Donghua Episode 1 English Sub", "Test Donghua", 1), 7);
     assert.ok(scoreSearchCandidate("Test Donghua Episode 2", "Test Donghua", 2) > 0);
-    assert.equal(scoreSearchCandidate("Test Donghua Episode 1", "Test Donghua", 2), 3);
+    assert.equal(scoreSearchCandidate("Test Donghua Episode 1", "Test Donghua", 2), 0); // رقم حلقة مختلف يُرفض
   });
 
   it("boosts videos advertised with English subtitles — they are the ones that carry caption tracks", () => {

@@ -3413,6 +3413,34 @@ function playerFromEmbedUrl(src, finalUrl, playerIdFallback) {
     }
     return null;
   }
+  // سيرفرات مشاهدة إضافية (طلب المالك 2026-12-13): مضيفات تضمين
+  // معروفة من Anime4Up/Shahiid تُعرض iframe عاماً داخل AniDoa.
+  const GENERIC_EMBED_HOSTS = [
+    ["megamax.me", "MegaMax"],
+    ["uqload.vc", "Uqload"],
+    ["uqload.io", "Uqload"],
+    ["mp4upload.com", "Mp4upload"],
+    ["vkvideo.ru", "VK"],
+    ["voe.sx", "Voe"],
+    ["doodstream.com", "Doodstream"],
+    ["dood.la", "Doodstream"],
+    ["mixdrop.co", "Mixdrop"],
+    ["mixdrop.ag", "Mixdrop"],
+    ["lulustream.com", "Lulustream"],
+    ["streamtape.com", "Streamtape"],
+    ["filemoon.sx", "Filemoon"],
+    ["vidhide.com", "Vidhide"],
+    ["mega.nz", "Mega"],
+    ["vik1ngfile.site", "Vik1ngfile"],
+  ];
+  for (const [host, label] of GENERIC_EMBED_HOSTS) {
+    if (embed.hostname === host || embed.hostname.endsWith("." + host)) {
+      return { playerType: "embed", embedUrl: embed.toString(), label };
+    }
+  }
+  if (/^[a-z0-9-]+\.[a-z0-9-]+\.shop$/i.test(embed.hostname)) {
+    return { playerType: "embed", embedUrl: embed.toString(), label: "Anime4Up" };
+  }
   const embedMatch = embed.hostname.endsWith("dailymotion.com")
     ? embed.pathname.match(/^\/embed\/video\/([A-Za-z0-9_-]{5,40})$/)
     : null;
@@ -3597,8 +3625,8 @@ export async function resolveShahiidServerPlayers(html, finalUrl, fetchImpl = fe
  * مشغّل لها في AniDoa فتُتجاهل بعد حلّها.
  */
 const ANIME4UP_SERVER_PREFERENCE = ["videa", "anime4up1", "anime4up2", "megamax", "megamax 2"];
-const ANIME4UP_RESOLVE_ATTEMPTS = 6;
-const ANIME4UP_RESOLVE_MAX_PLAYERS = 3;
+const ANIME4UP_RESOLVE_ATTEMPTS = 10;
+const ANIME4UP_RESOLVE_MAX_PLAYERS = 6;
 // مهلة حلّ A4SL أطول من مهلة الجلب العامة: الـ POST قد يتبع إعادة
 // توجيه قبل أن يرد، والمهلة القصيرة كانت تُسقطه صامتاً.
 const ANIME4UP_RESOLVE_TIMEOUT_MS = 15000;
