@@ -57,6 +57,12 @@ export function normalizeProviderSeriesUrl(rawUrl) {
     if (parts.length > 1 && parts[1].toLowerCase() === "series") parts[1] = "series";
     if (parts.length > 1 && parts[1].toLowerCase() === "seasons") parts[1] = "seasons";
     parsed.pathname = parts.join("/");
+    // شرطة أخيرة موحّدة لصفحات المسلسل: /anime/<slug> و/anime/<slug>/
+    // نفس الصفحة، وبدون التوحيد يتفرع مفتاح الكاش فلا يخدم التسخين
+    // ضغطة البطاقة (2026-12-13).
+    if (/^\/(?:anime|series|seasons)\/[^/]+$/.test(parsed.pathname)) {
+      parsed.pathname += "/";
+    }
     return parsed.toString();
   } catch {
     return String(rawUrl || "");

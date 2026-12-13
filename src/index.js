@@ -2124,7 +2124,26 @@ async function handleSeries(env, url) {
     } else if (episodeUrl) {
       const candidates = deriveSeriesUrlCandidates(providerId, episodeUrl);
       try {
-        found = await fetchProviderSeriesFromCandidates(providerId, candidates);
+        // المرشحات عبر الكاش أولاً (2026-12-13): ضغطة بطاقة السويبر
+        // كانت تجلب حياً دائماً متجاوزة كاش التسخين، فتضرب خطأً عند
+        // خنق الأصل رغم أن الصفحة مسخّنة في KV.
+        let candidateFound = null;
+        let lastCandidateError = null;
+        for (const candidate of candidates) {
+          try {
+            const attempt = await fetchProviderSeriesCached(env, providerId, candidate);
+            if (attempt && Array.isArray(attempt.episodes) && attempt.episodes.length) {
+              candidateFound = attempt;
+              break;
+            }
+          } catch (e) {
+            lastCandidateError = e;
+          }
+        }
+        if (!candidateFound) {
+          throw lastCandidateError || new Error("تعذر فتح صفحة المسلسل من الروابط المرشحة.");
+        }
+        found = candidateFound;
       } catch (candidateError) {
         // سلَغ الحلقة قد لا يطابق سلَغ المسلسل (One Piece: الحلقة
         // "ون-بيس-one-piece" بينما صفحة المسلسل "one-piece-gfjgfh"):
