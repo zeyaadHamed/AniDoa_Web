@@ -2087,7 +2087,7 @@ test("GET /api/catalog/browse serves the last good list when a refresh returns n
     series: [
       { providerId: "anime4up", title: "Black Clover", url: "https://animee4up.com/anime/black-clover-2nd-season/", thumbnail: "https://animee4up.com/poster.jpg", kind: "series" },
     ],
-    fetchedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+    fetchedAt: new Date(Date.now() - 7 * 60 * 60 * 1000).toISOString(), // أقدم من BROWSE_TTL (6 ساعات)
     error: null,
   };
   const env = { ANIDOA_KV: makeKv({ "browse:anime4up": JSON.stringify(browse) }) };

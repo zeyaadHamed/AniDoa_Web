@@ -1238,7 +1238,7 @@ async function runCatalogSync(env) {
   // اقتربت كتابات اليوم من الحد حتى لا يزاحم الأساسيات.
   try {
     const estimated = await estimateWritesToday(env);
-    if (estimated < 450) {
+    if (estimated < 250) {
       const pool = [];
       for (const providerId of ["anime4up", "witanime", "shahiid", "animxin"]) {
         const entries = await loadCatalogIndex(env, providerId).catch(() => ({}));
@@ -1251,9 +1251,9 @@ async function runCatalogSync(env) {
       if (pool.length) {
         const now = new Date();
         const slot = Math.floor(now.getTime() / (60 * 60 * 1000));
-        const start = (slot * 25) % pool.length;
+        const start = (slot * 8) % pool.length;
         let warmed = 0;
-        for (let i = 0; i < Math.min(25, pool.length); i++) {
+        for (let i = 0; i < Math.min(8, pool.length); i++) {
           const item = pool[(start + i) % pool.length];
           try {
             const found = await fetchProviderSeriesCached(env, item.providerId, item.url);
@@ -1616,7 +1616,7 @@ async function handleHome(env, user) {
   return htmlResponse(renderHome(dedupeSeriesIndexEntries(seriesList), { user: null }));
 }
 
-const BROWSE_TTL_MS = 60 * 60 * 1000;
+const BROWSE_TTL_MS = 6 * 60 * 60 * 1000; // 6 ساعات: تقليل جلب/كتابات (شكوى بطء وKV 2026-12-13)
 const POPULAR_TTL_MS = 60 * 60 * 1000;
 
 /**
@@ -2014,6 +2014,19 @@ async function fetchSeriesMeta(env, title) {
 }
 
 async function handleLibrary(kind, env, page, user, filters) {
+  // كاش HTML للمكتبة (شكوى بطء 2026-12-13: 6.8 ثانية): بناء
+  // الصفحة يقرأ فهارس آلاف العناوين ويدمجها كل زيارة. الصفحة
+  // نفسها لكل الزوار عدا أفاتار الهيدر، فتُكاشَج 30 دقيقة لكل
+  // حالة مستخدم — قراءة KV واحدة بدل عشرات وحساب ثقيل.
+  const cacheFilters = filters || {};
+  const cacheKey = "libpage:v1:" + kind + ":" + (page || 1) + ":" +
+    (Array.isArray(cacheFilters.genre) ? cacheFilters.genre.join(",") : cacheFilters.genre || "") + ":" +
+    (cacheFilters.source || "") + ":" + (cacheFilters.order || "") + ":" +
+    (user ? user.username : "guest");
+  try {
+    const cachedHtml = await env.ANIDOA_KV.get(cacheKey);
+    if (cachedHtml) return htmlResponse(cachedHtml);
+  } catch { /* يُبنى حياً */ }
   const providerIds = kind === "donghua" ? ["animxin"] : ["anime4up", "witanime", "shahiid"];
   const results = await Promise.all(providerIds.map(async (id) => {
     try {
@@ -2096,7 +2109,7 @@ async function handleLibrary(kind, env, page, user, filters) {
   const currentPage = Math.max(1, Math.min(Number.isInteger(page) ? page : 1, totalPages));
   const start = (currentPage - 1) * LIBRARY_PAGE_SIZE;
   const pageItems = filteredItems.slice(start, start + LIBRARY_PAGE_SIZE);
-  return htmlResponse(renderLibraryPage(kind, results, {
+  const libraryHtml = renderLibraryPage(kind, results, {
     page: currentPage,
     totalPages,
     totalCount,
@@ -2104,7 +2117,11 @@ async function handleLibrary(kind, env, page, user, filters) {
     basePath: kind === "donghua" ? "/library/donghua" : "/library/anime",
     user: user || null,
     filters: activeFilters,
-  }));
+  });
+  // كتابة واحدة لكل صفحة/فلتر كل 30 دقيقة — أرخص بكثير من إعادة
+  // البناء، وتُحسب ضمن ميزانية الكتابات غير الأساسية.
+  kvPutNonEssential(env, cacheKey, libraryHtml, { expirationTtl: 30 * 60 }).catch(() => {});
+  return htmlResponse(libraryHtml);
 }
 
 /**
@@ -2761,6 +2778,8 @@ async function handleWatch(env, url, user) {
   if (user) {
     try {
       const data = await loadUserData(env, user.username);
+      const lastHistory = (data.history || [])[0];
+      if (!lastHistory || lastHistory.playlistId !== series.playlistId || lastHistory.episodeId !== episode.videoId) {
       data.history = recordHistoryItem(data.history, {
         playlistId: series.playlistId,
         episodeId: episode.videoId,
@@ -2771,6 +2790,7 @@ async function handleWatch(env, url, user) {
         sourceUrl: series.sourceUrl || "",
       });
       await saveUserData(env, user.username, data);
+      }
     } catch (e) {
       console.error("[AniDoa] History save failed:", e && e.message);
     }
