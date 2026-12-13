@@ -972,14 +972,14 @@ async function importProviderSeries(env, providerId, sourceUrl, expectedTitle, o
       });
     }
     const episodes = await Promise.all(found.episodes.map(async (episode) => ({
-      videoId: await canonicalVideoId(providerId, episode.url),
+      videoId: episode.videoId || await canonicalVideoId(providerId, episode.url || episode.sourceUrl),
       title: episode.title,
       thumbnail: "",
       position: episode.position,
       episodeNumber: typeof episode.episodeNumber === "number" ? episode.episodeNumber : null,
       publishedAt: "",
       providerId,
-      sourceUrl: episode.url,
+      sourceUrl: episode.url || episode.sourceUrl,
       sourceType: "provider",
       // موسم الحلقة (Shahiid): يُحفَظ كما جاء من دمج المواسم حتى لا
       // تتداخل أرقام الحلقات في قوائم المواسم المدمجة (2026-12-08).
@@ -1332,7 +1332,7 @@ async function refreshImportedProviderSeries(env) {
           episodeNumber: typeof episode.episodeNumber === "number" ? episode.episodeNumber : (old && old.episodeNumber) || null,
           publishedAt: old && old.publishedAt || "",
           providerId: existing.providerId,
-          sourceUrl: episode.url,
+          sourceUrl: episode.url || episode.sourceUrl,
           sourceType: "provider",
           // موسم الحلقة الطازج من دمج المواسم يقدَّم على المحفوظ (2026-12-08).
           ...(typeof episode.season === "number" ? { season: episode.season } : {}),
@@ -2631,14 +2631,14 @@ async function handleSeries(env, url, user) {
       }
     }
     const episodes = await Promise.all(found.episodes.map(async (episode) => ({
-      videoId: await canonicalVideoId(providerId, episode.url),
+      videoId: episode.videoId || await canonicalVideoId(providerId, episode.url || episode.sourceUrl),
       title: episode.title,
       thumbnail: "",
       position: episode.position,
       episodeNumber: typeof episode.episodeNumber === "number" ? episode.episodeNumber : null,
       publishedAt: "",
       providerId,
-      sourceUrl: episode.url,
+      sourceUrl: episode.url || episode.sourceUrl,
       sourceType: "provider",
       // موسم الحلقة (Shahiid): يُحفَظ كما جاء من دمج المواسم حتى لا
       // تتداخل أرقام الحلقات في قوائم المواسم المدمجة (2026-12-08).
