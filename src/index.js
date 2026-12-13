@@ -1871,6 +1871,33 @@ async function fetchGenreTitles(env, genre) {
       }
     }
   }
+  if (!titles.size) {
+    // Kitsu: AniList وJikan محجوبان من مخرج الـ Worker (تحقق حي
+    // 2026-12-13) وKitsu يعمل — عناوين التصنيف الأشهر منه.
+    const slug = genre.toLowerCase().replace(/[^a-z]+/g, "-");
+    for (let offset = 0; offset < 80; offset += 20) {
+      try {
+        const response = await fetch(
+          "https://kitsu.io/api/edge/anime?filter[categories]=" + slug +
+            "&sort=-userCount&page[limit]=20&page[offset]=" + offset,
+          { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(15000) }
+        );
+        if (!response.ok) break;
+        const data = await response.json();
+        const items = data && Array.isArray(data.data) ? data.data : [];
+        if (!items.length) break;
+        for (const item of items) {
+          const attrs = (item && item.attributes) || {};
+          if (attrs.canonicalTitle) titles.add(normalizeSeriesName(attrs.canonicalTitle));
+          const names = attrs.titles || {};
+          if (names.en) titles.add(normalizeSeriesName(names.en));
+          if (names.en_jp) titles.add(normalizeSeriesName(names.en_jp));
+        }
+      } catch {
+        break;
+      }
+    }
+  }
   if (titles.size) {
     await kvPutNonEssential(env, key, { titles: [...titles] }, { expirationTtl: 24 * 60 * 60 }).catch(() => {});
   }
@@ -1936,6 +1963,38 @@ async function fetchSeriesMeta(env, title) {
             status: item.status || "",
             description: String(item.synopsis || "").slice(0, 1200),
             trailerId: item.trailer && item.trailer.youtube_id ? String(item.trailer.youtube_id) : "",
+          };
+        }
+      }
+    } catch {
+      meta = null;
+    }
+  }
+  if (!meta) {
+    // Kitsu يعمل من مخرج الـ Worker بينما AniList/Jikan محجوبان.
+    try {
+      const response = await fetch(
+        "https://kitsu.io/api/edge/anime?filter[text]=" + encodeURIComponent(clean) +
+          "&page[limit]=1&include=categories",
+        { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(15000) }
+      );
+      if (response.ok) {
+        const data = await response.json();
+        const item = data && Array.isArray(data.data) ? data.data[0] : null;
+        const attrs = (item && item.attributes) || null;
+        if (attrs) {
+          const rating = Number.parseFloat(attrs.averageRating);
+          meta = {
+            title: attrs.canonicalTitle || clean,
+            genres: (data.included || [])
+              .map((c) => c && c.attributes && c.attributes.title)
+              .filter(Boolean)
+              .slice(0, 8),
+            score: Number.isFinite(rating) ? Math.round(rating) : null,
+            year: attrs.startDate ? Number.parseInt(String(attrs.startDate).slice(0, 4), 10) || null : null,
+            status: attrs.status || "",
+            description: String(attrs.synopsis || "").slice(0, 1200),
+            trailerId: attrs.youtubeVideoId ? String(attrs.youtubeVideoId) : "",
           };
         }
       }
