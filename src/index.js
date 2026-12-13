@@ -2468,8 +2468,19 @@ async function handleSeries(env, url, user) {
         // D1: الرابط المطلوب ميت (404 نهائي من الأصل — سلَغ عربي مثل
         // ون-بيس-one-piece): جرّب الرابط القانوني من فهرس KV قبل 502.
         const canonicalUrl = await findCanonicalSeriesUrlFromIndex(env, providerId, sourceUrl);
-        if (!canonicalUrl) throw sourceError;
-        found = await fetchProviderSeriesCached(env, providerId, canonicalUrl);
+        if (canonicalUrl) {
+          found = await fetchProviderSeriesCached(env, providerId, canonicalUrl);
+        } else if (episodeUrl) {
+          // سلَغ المسلسل المشتق من الحلقة قد يكون 404 (Shahiid:
+          // موسم ثالث على صفحة مسلسل مدمجة بسلَغ مختلف — سكرين
+          // المالك 2026-12-13): صفحة الحلقة نفسها تعرف رابط
+          // مسلسلها الحقيقي.
+          const resolvedUrl = await resolveSeriesUrlFromEpisodePage(providerId, episodeUrl);
+          if (!resolvedUrl) throw sourceError;
+          found = await fetchProviderSeriesCached(env, providerId, resolvedUrl);
+        } else {
+          throw sourceError;
+        }
       }
     } else if (episodeUrl) {
       const candidates = deriveSeriesUrlCandidates(providerId, episodeUrl);
