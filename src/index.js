@@ -2758,7 +2758,10 @@ async function handleWatch(env, url, user) {
       404
     );
   }
-  const episodes = sanitizeStoredEpisodes(series.episodes);
+  // حلقة أحدث من صفحة المصدر (Touch 69 بينما الصفحة عند 53):
+  // تُدمج حلقات تغذية الأحدث قبل البحث حتى لا تضرب المشاهدة 404.
+  const mergedForWatch = await mergeLatestEpisodesIntoSeries(env, series.providerId, series.title, series.episodes);
+  const episodes = mergedForWatch.episodes;
   if (episodes.length === 0) {
     return htmlResponse(renderErrorPage("المسلسل بلا حلقات صالحة", "قائمة الحلقات المحفوظة لا تحوي أي حلقة قابلة للتشغيل. أعد إضافة المسلسل من كتالوج المصادر."), 404);
   }
