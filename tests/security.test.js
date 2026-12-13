@@ -73,7 +73,7 @@ describe("hourBucket / dayBucket / rateLimitKey", () => {
 });
 
 describe("securityHeaders", () => {
-  it("includes a CSP covering provider players and fonts, with no YouTube hosts", () => {
+  it("includes a CSP covering provider players and fonts; YouTube only as nocookie trailer (owner request 2026-12-13)", () => {
     const headers = securityHeaders();
     const csp = headers["Content-Security-Policy"];
     assert.ok(csp.includes("https://fonts.googleapis.com"));
@@ -81,9 +81,9 @@ describe("securityHeaders", () => {
     assert.ok(csp.includes("frame-ancestors 'none'"));
     assert.ok(csp.includes("dailymotion.com"), "Dailymotion player host must stay allowed");
     assert.ok(csp.includes("videa.hu"), "Videa player host must stay allowed");
-    assert.ok(!csp.includes("youtube.com"), "no YouTube host in CSP");
+    assert.ok(!csp.includes("www.youtube.com"), "no YouTube episode player host in CSP");
     assert.ok(!csp.includes("ytimg.com"), "no ytimg host in CSP");
-    assert.ok(!csp.includes("youtube-nocookie"), "no youtube-nocookie in CSP");
+    assert.ok(csp.includes("https://www.youtube-nocookie.com"), "trailer embed host allowed");
   });
 
   it("includes the standard hardening headers", () => {

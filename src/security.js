@@ -27,7 +27,9 @@ const CSP_DIRECTIVES = [
   // Dailymotion — 2026-12-08) وShare4Max (مشغل حلقات Shahiid —
   // التضمين الفعلي على share4max.org لا .com فقط، 2026-12-08)
   // وOdysee (مشغّل بديل لحلقات AnimXin بعد تخصيص Dailymotion).
-  "frame-src https://geo.dailymotion.com https://*.dailymotion.com https://videa.hu https://ok.ru https://*.ok.ru https://rumble.com https://*.rumble.com https://share4max.com https://*.share4max.com https://share4max.org https://*.share4max.org https://odysee.com https://*.odysee.com",
+  // youtube-nocookie للتريلر فقط بطلب صريح من المالك 2026-12-13 —
+  // ليس مصدر حلقات ولا مشغل حلقات.
+  "frame-src https://geo.dailymotion.com https://*.dailymotion.com https://videa.hu https://ok.ru https://*.ok.ru https://rumble.com https://*.rumble.com https://share4max.com https://*.share4max.com https://share4max.org https://*.share4max.org https://odysee.com https://*.odysee.com https://www.youtube-nocookie.com",
   // media-src يغطي روابط التحميل المباشر من Yandex Disk (مشغل <video>
   // الأصلي) — default-src 'self' وحده كان سيحجبها.
   "media-src 'self' https://*.yandex.net https://*.yandex.com https://yadi.sk",

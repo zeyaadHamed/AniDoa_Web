@@ -53,7 +53,8 @@ import {
   DONGHUA_TITLES_KEY,
 } from "./indexer.js";
 import { translateSubtitles, getActiveModel } from "./translator.js";
-import { renderHome, renderExternalWatchPage, renderErrorPage, renderLibraryPage, renderSeriesPage, logoSVG } from "./ui.js";
+import { renderHome, renderExternalWatchPage, renderErrorPage, renderLibraryPage, renderSeriesPage, renderAuthPage, logoSVG } from "./ui.js";
+import { registerUser, verifyLogin, createSession, destroySession, getSessionUser, sessionCookieHeader, clearSessionCookieHeader, loadUserData, saveUserData, sanitizeSeriesRef, toggleSeriesRef, recordHistoryItem, countAccounts, bumpAccountCount } from "./accounts.js";
 import {
   guardedKvPut,
   guardedKvDelete,
@@ -543,9 +544,15 @@ async function saveSeriesIndexFresh(env, mutate, kind = WRITE_KIND_NON_ESSENTIAL
   return next;
 }
 
-async function handleDeleteSeries(request, env, url) {
+async function handleDeleteSeries(request, env, url, user) {
   const playlistId = url.searchParams.get("playlistId");
   if (!playlistId) return errorResponse("حدد playlistId للحذف.", 400);
+  if (user) {
+    const data = await loadUserData(env, user.username);
+    data.library = data.library.filter((item) => item.playlistId !== playlistId);
+    await saveUserData(env, user.username, data);
+    return jsonResponse({ ok: true, message: "تمت إزالة المسلسل من مكتبتك." });
+  }
   await guardedKvDelete(env, "playlist:" + playlistId, WRITE_KIND_ESSENTIAL);
   // D5: إعادة قراءة الفهرس طازجاً قبل الحفظ — استيراد بدأ قبل الحذف
   // وكتب بعده كان يُحيي المحذوف.
@@ -907,7 +914,13 @@ function importError(message, status) {
  * واسترجاع المشاهدة في handleWatch — مسار واحد لا مساران يتباعدان.
  * الأخطاء تُرمى مع status (422 إدخال/رفض، 502 فشل مصدر).
  */
-async function importProviderSeries(env, providerId, sourceUrl, expectedTitle) {
+async function importProviderSeries(env, providerId, sourceUrl, expectedTitle, options) {
+  // طلب المالك 2026-12-13: المشاهدة لا تضيف للمكتبة أبداً — الإضافة
+  // صريحة بزر فقط. addToLibrary=false (استرجاع المشاهدة) يحفظ سجل
+  // الحلقات للتشغيل دون أي إدخال في أي مكتبة. ومع حساب مسجل تُحفظ
+  // الإضافة في مكتبة الحساب لا الفهرس العام.
+  const addToLibrary = !options || options.addToLibrary !== false;
+  const accountUser = (options && options.user) || null;
   let found;
   try {
     found = await fetchProviderSeries(providerId, sourceUrl, fetch, true, { expectedTitle });
@@ -935,7 +948,7 @@ async function importProviderSeries(env, providerId, sourceUrl, expectedTitle) {
     // ترحيل إدخال إرث: نفس المسلسل مخزّن تحت معرّف مرآة قديم — يُحذف
     // المفتاح القديم من الفهرس حتى لا يتكرر المسلسل، ثم يُستورد من جديد
     // تحت المعرف القانوني المستقل عن المرآة.
-    const legacy = await findSeriesByCanonicalOrLegacy(env, providerId, found.sourceUrl);
+    const legacy = addToLibrary ? await findSeriesByCanonicalOrLegacy(env, providerId, found.sourceUrl) : { series: null };
     if (legacy.series && legacy.legacyPlaylistId) {
       await kvDeleteNonEssential(env, "playlist:" + legacy.legacyPlaylistId);
       // D5: إعادة قراءة الفهرس طازجاً قبل الحفظ.
@@ -948,7 +961,7 @@ async function importProviderSeries(env, providerId, sourceUrl, expectedTitle) {
     // مطابقة بالعنوان كملاذ أخير (سلَغ المصدر نفسه مخطئ الإملاء):
     // إدخال مخزّن بالاسم نفسه تحت معرّف مختلف يُحذف حتى لا يتكرر
     // المسلسل بعد استيراده تحت المعرف القانوني.
-    const titleEntry = await findSeriesByTitle(env, providerId, found.title);
+    const titleEntry = addToLibrary ? await findSeriesByTitle(env, providerId, found.title) : null;
     if (titleEntry && titleEntry.playlistId !== playlistId) {
       await kvDeleteNonEssential(env, "playlist:" + titleEntry.playlistId);
       // D5: إعادة قراءة الفهرس طازجاً قبل الحفظ.
@@ -989,6 +1002,32 @@ async function importProviderSeries(env, providerId, sourceUrl, expectedTitle) {
       totalAvailable: found.episodeCount,
     };
     await kvPutEssential(env, "playlist:" + playlistId, series);
+    if (!addToLibrary) {
+      return {
+        entry: {
+          playlistId, providerId, sourceType: "provider", sourceUrl: found.sourceUrl,
+          title: series.title, thumbnail: series.thumbnail,
+          episodeCount: episodes.length, truncated: series.truncated,
+          fetchedAt: series.fetchedAt, addedAt: new Date().toISOString(),
+        },
+        series,
+      };
+    }
+    if (accountUser) {
+      const data = await loadUserData(env, accountUser.username);
+      const at = data.library.findIndex((item) => item.playlistId === playlistId);
+      const userEntry = {
+        playlistId, providerId, sourceType: "provider", sourceUrl: found.sourceUrl,
+        title: series.title, thumbnail: series.thumbnail,
+        episodeCount: episodes.length, truncated: series.truncated,
+        fetchedAt: series.fetchedAt,
+        addedAt: at >= 0 ? data.library[at].addedAt : new Date().toISOString(),
+      };
+      if (at >= 0) data.library[at] = userEntry;
+      else data.library.unshift(userEntry);
+      await saveUserData(env, accountUser.username, data);
+      return { entry: userEntry, series };
+    }
     // D5: إعادة قراءة الفهرس طازجاً قبل الحفظ — الجلب استغرق وقتاً
     // فالقراءة الأولى قديمة (انظر saveSeriesIndexFresh).
     const freshIndex = await listSeriesIndex(env);
@@ -1027,7 +1066,7 @@ async function importProviderSeries(env, providerId, sourceUrl, expectedTitle) {
   }
 }
 
-async function handleImportProviderSeries(request, env) {
+async function handleImportProviderSeries(request, env, user) {
   const parsed = await readJsonBody(request, MAX_JSON_REQUEST_BYTES);
   if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
   const body = parsed.value || {};
@@ -1038,7 +1077,7 @@ async function handleImportProviderSeries(request, env) {
   // Shippuuden" برابط ناروتو الأصلي نفسه).
   const expectedTitle = typeof body.expectedTitle === "string" ? body.expectedTitle : "";
   try {
-    const { entry } = await importProviderSeries(env, providerId, sourceUrl, expectedTitle);
+    const { entry } = await importProviderSeries(env, providerId, sourceUrl, expectedTitle, { user });
     return jsonResponse({ ok: true, message: "تمت إضافة المسلسل إلى مكتبة AniDoa.", series: entry });
   } catch (error) {
     return errorResponse(error && error.message ? error.message : "فشل استيراد المسلسل.", (error && error.status) || 502);
@@ -1562,10 +1601,19 @@ async function getSeriesRelations(env, playlistId) {
   return withRecommendationsFallback(env, data, series.providerId || "", series.title || "");
 }
 
-async function handleHome(env) {
+async function handleHome(env, user) {
+  if (user) {
+    const data = await loadUserData(env, user.username);
+    return htmlResponse(renderHome(dedupeSeriesIndexEntries(data.library), {
+      user,
+      favorites: data.favorites,
+      watchLater: data.watchLater,
+      history: data.history,
+    }));
+  }
   const seriesList = await listSeriesIndex(env);
   // العمل نفسه من مصدرين بطاقة واحدة في الرئيسية (يُفضَّل الأعلى حلقات).
-  return htmlResponse(renderHome(dedupeSeriesIndexEntries(seriesList)));
+  return htmlResponse(renderHome(dedupeSeriesIndexEntries(seriesList), { user: null }));
 }
 
 const BROWSE_TTL_MS = 60 * 60 * 1000;
@@ -1762,7 +1810,92 @@ async function searchWithIndex(env, providerId, query) {
 
 const LIBRARY_PAGE_SIZE = 60;
 
-async function handleLibrary(kind, env, page) {
+const GENRE_LIST = ["Action", "Adventure", "Comedy", "Drama", "Fantasy", "Horror", "Mecha", "Music", "Mystery", "Psychological", "Romance", "Sci-Fi", "Slice of Life", "Sports", "Supernatural", "Thriller"];
+
+/**
+ * عناوين تصنيف من AniList (API عام مجاني بلا مفتاح) تُطابَق مع
+ * فهرسنا بالاسم المطبَّع. تُكاشَج 24 ساعة. عند حجب AniList من
+ * مخرج الـ Worker تُرجع مجموعة فارغة فيعرض الفلتر لا نتائج
+ * بصدق بدل تصنيفات مخترعة.
+ */
+async function fetchGenreTitles(env, genre) {
+  if (!GENRE_LIST.includes(genre)) return new Set();
+  const key = "genre:titles:v1:" + genre.toLowerCase().replace(/[^a-z]+/g, "-");
+  const cached = await kvGetJson(env, key);
+  if (cached && Array.isArray(cached.titles)) return new Set(cached.titles);
+  const titles = new Set();
+  for (let page = 1; page <= 4; page++) {
+    const response = await fetch("https://graphql.anilist.co", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        query: "query($genre:String,$page:Int){Page(page:$page,perPage:50){media(genre_in:[$genre],type:ANIME,sort:POPULARITY_DESC){title{romaji english}}}}",
+        variables: { genre, page },
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) break;
+    const data = await response.json();
+    const media = data && data.data && data.data.Page && data.data.Page.media;
+    if (!Array.isArray(media) || !media.length) break;
+    for (const item of media) {
+      const t = (item && item.title) || {};
+      if (t.romaji) titles.add(normalizeSeriesName(t.romaji));
+      if (t.english) titles.add(normalizeSeriesName(t.english));
+    }
+  }
+  if (titles.size) {
+    await kvPutNonEssential(env, key, { titles: [...titles] }, { expirationTtl: 24 * 60 * 60 }).catch(() => {});
+  }
+  return titles;
+}
+
+/**
+ * بيانات وصفية للمسلسل (قصة/تصنيفات/تقييم/تريلر) من AniList
+ * بالعنوان — التريلر بطلب صريح من المالك 2026-12-13 وهو عرض
+ * دعائي فقط، لا مصدر حلقات. تُكاشَج 30 يوماً؛ عند غياب نتيجة
+ * تُرجع null بصدق.
+ */
+async function fetchSeriesMeta(env, title) {
+  const clean = String(title || "").trim().slice(0, 200);
+  if (!clean) return null;
+  const key = "seriesmeta:v1:" + (await stableSourceId("", clean.toLowerCase()));
+  const cached = await kvGetJson(env, key);
+  if (cached && typeof cached === "object") return cached.meta || null;
+  let meta = null;
+  try {
+    const response = await fetch("https://graphql.anilist.co", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        query: "query($s:String){Media(search:$s,type:ANIME){title{romaji english} genres averageScore seasonYear status episodes description(asHtml:false) trailer{id site}}}",
+        variables: { s: clean },
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (response.ok) {
+      const data = await response.json();
+      const media = data && data.data && data.data.Media;
+      if (media) {
+        meta = {
+          title: (media.title && (media.title.english || media.title.romaji)) || clean,
+          genres: Array.isArray(media.genres) ? media.genres : [],
+          score: typeof media.averageScore === "number" ? media.averageScore : null,
+          year: typeof media.seasonYear === "number" ? media.seasonYear : null,
+          status: media.status || "",
+          description: String(media.description || "").replace(/<[^>]+>/g, "").slice(0, 1200),
+          trailerId: media.trailer && media.trailer.site === "youtube" ? String(media.trailer.id || "") : "",
+        };
+      }
+    }
+  } catch {
+    meta = null;
+  }
+  await kvPutNonEssential(env, key, { meta }, { expirationTtl: 30 * 24 * 60 * 60 }).catch(() => {});
+  return meta;
+}
+
+async function handleLibrary(kind, env, page, user, filters) {
   const providerIds = kind === "donghua" ? ["animxin"] : ["anime4up", "witanime", "shahiid"];
   const results = await Promise.all(providerIds.map(async (id) => {
     try {
@@ -1804,17 +1937,40 @@ async function handleLibrary(kind, env, page) {
   }));
   // P10b — أعداد أحدث الحلقات تُدمج في البطاقات قبل الترقيم.
   const withCounts = await mergeLatestCountsIntoLibrary(env, providerIds, ordered);
-  const totalCount = withCounts.length;
+  // فلاتر المكتبة (طلب المالك 2026-12-13): مصدر وترتيب وتصنيف.
+  // التصنيف من AniList يُطابَق بالعنوان مع فهرسنا (انظر
+  // fetchGenreTitles) — بلا بيانات تصنيف حقيقية لا يُخترع تصنيف.
+  const activeFilters = filters || {};
+  let filteredItems = withCounts;
+  if (activeFilters.source && providerIds.includes(activeFilters.source)) {
+    filteredItems = filteredItems.filter((item) => item.providerId === activeFilters.source);
+  }
+  if (activeFilters.genre) {
+    const genreTitles = await fetchGenreTitles(env, activeFilters.genre).catch(() => null);
+    if (genreTitles && genreTitles.size) {
+      filteredItems = filteredItems.filter((item) => genreTitles.has(normalizeSeriesName(item.title)));
+    } else {
+      filteredItems = [];
+    }
+  }
+  if (activeFilters.order === "alpha") {
+    filteredItems = [...filteredItems].sort((a, b) => String(a.title).localeCompare(String(b.title)));
+  } else if (activeFilters.order === "episodes") {
+    filteredItems = [...filteredItems].sort((a, b) => (b.episodeCount || 0) - (a.episodeCount || 0));
+  }
+  const totalCount = filteredItems.length;
   const totalPages = Math.max(1, Math.ceil(totalCount / LIBRARY_PAGE_SIZE));
   const currentPage = Math.max(1, Math.min(Number.isInteger(page) ? page : 1, totalPages));
   const start = (currentPage - 1) * LIBRARY_PAGE_SIZE;
-  const pageItems = withCounts.slice(start, start + LIBRARY_PAGE_SIZE);
+  const pageItems = filteredItems.slice(start, start + LIBRARY_PAGE_SIZE);
   return htmlResponse(renderLibraryPage(kind, results, {
     page: currentPage,
     totalPages,
     totalCount,
     pageItems,
     basePath: kind === "donghua" ? "/library/donghua" : "/library/anime",
+    user: user || null,
+    filters: activeFilters,
   }));
 }
 
@@ -2107,7 +2263,24 @@ async function persistMergedSeriesEpisodes(env, series, episodes) {
   return updated;
 }
 
-async function handleSeries(env, url) {
+/**
+ * حالة المسلسل عند المستخدم الحالي: في مكتبته؟ مفضلته؟ لاحقاً؟
+ * للزائر: المكتبة العامة هي المرجع (inLibrary كما حددها المستدعي).
+ */
+async function seriesUserState(env, user, series, guestInLibrary) {
+  if (!user) return { user: null, inLibrary: Boolean(guestInLibrary), isFavorite: false, isWatchLater: false };
+  const data = await loadUserData(env, user.username);
+  const ref = { providerId: series.providerId || "", url: series.sourceUrl || "" };
+  const inList = (list) => list.some((item) => item && item.providerId === ref.providerId && item.url === ref.url);
+  return {
+    user,
+    inLibrary: data.library.some((item) => item.playlistId === series.playlistId),
+    isFavorite: inList(data.favorites),
+    isWatchLater: inList(data.watchLater),
+  };
+}
+
+async function handleSeries(env, url, user) {
   const playlistId = url.searchParams.get("playlist") || "";
   const providerId = url.searchParams.get("provider") || "";
   const sourceUrl = url.searchParams.get("url") || "";
@@ -2142,7 +2315,7 @@ async function handleSeries(env, url) {
     const parsedSeason = parseSeasonFromSeries(seriesForPage.title || "", seriesForPage.sourceUrl || "");
     const seasons = await findLibrarySiblingSeasons(env, seriesForPage).catch(() => []);
     return htmlResponse(renderSeriesPage(seriesForPage, episodes, {
-      inLibrary: true,
+      ...(await seriesUserState(env, user, seriesForPage, true)),
       seasons,
       currentSeason: parsedSeason ? parsedSeason.season : null,
       seasonKind: parsedSeason ? parsedSeason.kind : null,
@@ -2253,7 +2426,7 @@ async function handleSeries(env, url) {
       }
       await syncSeriesIndexCount(env, storedSeries.playlistId, storedEpisodes.length);
       if (storedEpisodes.length) return htmlResponse(renderSeriesPage(storedSeries, storedEpisodes, {
-        inLibrary: true,
+        ...(await seriesUserState(env, user, storedSeries, true)),
         seasons: await storedSeasonsFor(storedSeries),
         currentSeason: (parseSeasonFromSeries(storedSeries.title || "", storedSeries.sourceUrl || "") || providerParsedSeason || {}).season ?? null,
         seasonKind: (parseSeasonFromSeries(storedSeries.title || "", storedSeries.sourceUrl || "") || providerParsedSeason || {}).kind || null,
@@ -2283,7 +2456,7 @@ async function handleSeries(env, url) {
         }
         await syncSeriesIndexCount(env, storedSeries.playlistId, storedEpisodes.length);
         return htmlResponse(renderSeriesPage(storedSeries, storedEpisodes, {
-          inLibrary: true,
+          ...(await seriesUserState(env, user, storedSeries, true)),
           seasons: await storedSeasonsFor(storedSeries),
           currentSeason: (parseSeasonFromSeries(storedSeries.title || "", storedSeries.sourceUrl || "") || providerParsedSeason || {}).season ?? null,
           seasonKind: (parseSeasonFromSeries(storedSeries.title || "", storedSeries.sourceUrl || "") || providerParsedSeason || {}).kind || null,
@@ -2323,7 +2496,7 @@ async function handleSeries(env, url) {
       totalAvailable: found.episodeCount,
     };
     return htmlResponse(renderSeriesPage(series, episodes, {
-      inLibrary: false,
+      ...(await seriesUserState(env, user, series, false)),
       seasons: providerSeasons,
       currentSeason: providerParsedSeason ? providerParsedSeason.season : null,
       seasonKind: providerParsedSeason ? providerParsedSeason.kind : null,
@@ -2336,7 +2509,7 @@ async function handleSeries(env, url) {
   }
 }
 
-async function handleWatch(env, url) {
+async function handleWatch(env, url, user) {
   let playlistId = url.searchParams.get("playlist") || "";
   let videoId = url.searchParams.get("episode") || "";
   const pathParts = url.pathname.split("/").filter(Boolean);
@@ -2367,7 +2540,7 @@ async function handleWatch(env, url) {
       const expectedId = await canonicalSeriesId(recoverProvider, recoverUrl).catch(() => "");
       if (expectedId && expectedId === playlistId) {
         try {
-          const imported = await importProviderSeries(env, recoverProvider, recoverUrl, "");
+          const imported = await importProviderSeries(env, recoverProvider, recoverUrl, "", { addToLibrary: false });
           series = imported.series;
           playlistId = imported.entry.playlistId;
         } catch (error) {
@@ -2409,6 +2582,25 @@ async function handleWatch(env, url) {
     }
   } else {
     episode = episodes[0];
+  }
+  // سجل آخر مشاهدة للحساب (طلب المالك 2026-12-13): يُحفظ عند فتح
+  // الحلقة، ولا يضيف المسلسل للمكتبة — السجل شيء والمكتبة شيء.
+  if (user) {
+    try {
+      const data = await loadUserData(env, user.username);
+      data.history = recordHistoryItem(data.history, {
+        playlistId: series.playlistId,
+        episodeId: episode.videoId,
+        episodeNumber: typeof episode.episodeNumber === "number" ? episode.episodeNumber : null,
+        title: series.title || "",
+        thumbnail: series.thumbnail || "",
+        providerId: series.providerId || "",
+        sourceUrl: series.sourceUrl || "",
+      });
+      await saveUserData(env, user.username, data);
+    } catch (e) {
+      console.error("[AniDoa] History save failed:", e && e.message);
+    }
   }
   if (episode.unavailable) {
     return htmlResponse(
@@ -2464,6 +2656,7 @@ async function handleWatch(env, url) {
       }, {
         range: selectedRange,
         rangeBaseUrl: watchRangeBaseUrl,
+        user: user || null,
       }));
     };
     const alternativesNote = (alternatives) =>
@@ -2547,6 +2740,75 @@ export default {
       const url = new URL(request.url);
       const path = url.pathname;
       const method = request.method.toUpperCase();
+      const user = await getSessionUser(env, request).catch(() => null);
+
+      if ((path === "/login" || path === "/register") && method === "GET") {
+        if (user) return new Response(null, { status: 302, headers: { Location: "/" } });
+        return htmlResponse(renderAuthPage(path === "/register" ? "register" : "login"));
+      }
+
+      if (path === "/api/auth/register" && method === "POST") {
+        const parsed = await readJsonBody(request, MAX_JSON_REQUEST_BYTES);
+        if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
+        const body = parsed.value || {};
+        try {
+          // أول حساب يستلم نسخة من المكتبة العامة (مكتبة المالك).
+          const firstAccount = (await countAccounts(env)) === 0;
+          const claim = firstAccount ? dedupeSeriesIndexEntries(await listSeriesIndex(env)) : [];
+          const created = await registerUser(env, body.username, body.password, claim);
+          await bumpAccountCount(env);
+          const token = await createSession(env, created.username);
+          return jsonResponse(
+            { ok: true, username: created.username, claimedLibrary: claim.length },
+            200,
+            { "Set-Cookie": sessionCookieHeader(token) }
+          );
+        } catch (error) {
+          return errorResponse((error && error.message) || "تعذر إنشاء الحساب.", 400);
+        }
+      }
+
+      if (path === "/api/auth/login" && method === "POST") {
+        const parsed = await readJsonBody(request, MAX_JSON_REQUEST_BYTES);
+        if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
+        const body = parsed.value || {};
+        const verified = await verifyLogin(env, body.username, body.password);
+        if (!verified) return errorResponse("اسم المستخدم أو كلمة المرور غير صحيحة.", 401);
+        const token = await createSession(env, verified.username);
+        return jsonResponse({ ok: true, username: verified.username }, 200, {
+          "Set-Cookie": sessionCookieHeader(token),
+        });
+      }
+
+      if (path === "/api/auth/logout" && method === "POST") {
+        await destroySession(env, request).catch(() => {});
+        return jsonResponse({ ok: true }, 200, { "Set-Cookie": clearSessionCookieHeader() });
+      }
+
+      if (path === "/api/auth/me" && method === "GET") {
+        return jsonResponse({ user: user ? { username: user.username } : null });
+      }
+
+      if (path === "/api/user/list" && method === "POST") {
+        if (!user) return errorResponse("سجّل دخولك أولاً.", 401);
+        const parsed = await readJsonBody(request, MAX_JSON_REQUEST_BYTES);
+        if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
+        const body = parsed.value || {};
+        const listName = body.list === "favorites" ? "favorites" : body.list === "watchLater" ? "watchLater" : "";
+        if (!listName) return errorResponse("قائمة غير معروفة.", 400);
+        const ref = sanitizeSeriesRef(body.ref);
+        if (!ref) return errorResponse("بيانات المسلسل غير صالحة.", 400);
+        const data = await loadUserData(env, user.username);
+        const result = toggleSeriesRef(data[listName], ref, body.action === "remove" ? "remove" : "add");
+        data[listName] = result.list;
+        await saveUserData(env, user.username, data);
+        return jsonResponse({ ok: true, list: listName, present: result.present });
+      }
+
+      if (path === "/api/series-meta" && method === "GET") {
+        const meta = await fetchSeriesMeta(env, url.searchParams.get("title") || "");
+        return jsonResponse({ meta });
+      }
 
       if (path === "/api/health" && method === "GET") {
         let kvStatus = "error";
@@ -2778,7 +3040,7 @@ export default {
       }
 
       if (path === "/api/catalog/import" && method === "POST") {
-        return await handleImportProviderSeries(request, env);
+        return await handleImportProviderSeries(request, env, user);
       }
 
       if (path === "/api/catalog/series" && method === "GET") {
@@ -2796,13 +3058,20 @@ export default {
         const provider = url.searchParams.get("provider") || "";
         const query = url.searchParams.get("q") || "";
         try {
-          if (provider === "all") {
+          // بحث المكتبات (طلب المالك 2026-12-13): provider=anime
+          // يبحث مصادر الأنمي فقط، وprovider=donghua الدونغهوا فقط.
+          const scopedProviders =
+            provider === "anime" ? ["anime4up", "witanime", "shahiid"]
+            : provider === "donghua" ? ["animxin"]
+            : provider === "all" ? ["anime4up", "witanime", "animxin", "shahiid"]
+            : null;
+          if (scopedProviders) {
             // "كل المصادر": يُوسَّع خادمياً إلى كل المصادر وتُدمج
             // النتائج مع إزالة التكرار (نفس العنوان+النوع مرة واحدة،
             // ويُفضَّل الإدخال الذي يحمل بوستراً) — حتى لا يفشل البحث
             // إن أرسل أي عميل (أو صفحة مخزّنة) provider=all حرفياً.
             const batches = await Promise.all(
-              ["anime4up", "witanime", "animxin", "shahiid"].map(async (providerId) => {
+              scopedProviders.map(async (providerId) => {
                 try {
                   return await searchWithIndex(env, providerId, query);
                 } catch (error) {
@@ -2821,12 +3090,12 @@ export default {
             // أخطأت) يُفحص الفهرس مباشرةً ويُلحق المسلسل.
             const withIndex = await ensureExactTitleFromIndex(
               (providerId) => loadCatalogIndex(env, providerId),
-              ["anime4up", "witanime", "shahiid", "animxin"],
+              scopedProviders,
               query,
               restored
             );
             // مواسم العمل نفسه بطاقة واحدة مع منتقي مواسم (Batch 2).
-            return jsonResponse({ providerId: "all", providerName: "كل المصادر", query, results: groupSeasonEntries(withIndex) });
+            return jsonResponse({ providerId: provider, providerName: provider === "anime" ? "مصادر الأنمي" : provider === "donghua" ? "مصادر الدونغهوا" : "كل المصادر", query, results: groupSeasonEntries(withIndex) });
           }
           const result = await searchWithIndex(env, provider, query);
           // Batch E: نفس دمج الأسماء في مسار provider=all — إدخال
@@ -2855,12 +3124,16 @@ export default {
       }
 
       if (path === "/api/series" && method === "GET") {
+        if (user) {
+          const data = await loadUserData(env, user.username);
+          return jsonResponse({ series: dedupeSeriesIndexEntries(data.library) });
+        }
         const seriesList = await listSeriesIndex(env);
         return jsonResponse({ series: dedupeSeriesIndexEntries(seriesList) });
       }
 
       if (path === "/api/series" && method === "DELETE") {
-        return await handleDeleteSeries(request, env, url);
+        return await handleDeleteSeries(request, env, url, user);
       }
 
       if (path === "/api/subtitles" && method === "GET") {
@@ -2872,25 +3145,24 @@ export default {
       }
 
       if (path === "/" && method === "GET") {
-        return await handleHome(env);
+        return await handleHome(env, user);
       }
 
-      if (path === "/library/donghua" && method === "GET") {
+      if ((path === "/library/donghua" || path === "/library/anime") && method === "GET") {
         const page = Number.parseInt(url.searchParams.get("page") || "1", 10);
-        return await handleLibrary("donghua", env, page);
-      }
-
-      if (path === "/library/anime" && method === "GET") {
-        const page = Number.parseInt(url.searchParams.get("page") || "1", 10);
-        return await handleLibrary("anime", env, page);
+        return await handleLibrary(path === "/library/donghua" ? "donghua" : "anime", env, page, user, {
+          genre: url.searchParams.get("genre") || "",
+          source: url.searchParams.get("source") || "",
+          order: url.searchParams.get("order") || "",
+        });
       }
 
       if (path === "/series" && method === "GET") {
-        return await handleSeries(env, url);
+        return await handleSeries(env, url, user);
       }
 
       if ((path === "/watch" || path.startsWith("/watch/")) && method === "GET") {
-        return await handleWatch(env, url);
+        return await handleWatch(env, url, user);
       }
 
       if (path.startsWith("/api/")) {

@@ -32,18 +32,18 @@ describe("logoSVG", () => {
 });
 
 describe("renderHome", () => {
-  it("renders the library with source search and catalog discovery", () => {
+  it("renders the library; search lives in the libraries, not on home (owner 2026-12-13)", () => {
     const html = renderHome([SAMPLE_SERIES]);
     assert.ok(html.includes("<svg"), "logo SVG missing");
     assert.ok(html.includes("ارتقِ إلى"), "cultivation hero missing");
     assert.ok(html.includes("Anime4Up"), "Anime4Up source badge missing");
     assert.ok(html.includes("AnimXin"), "Animxin source badge missing");
     assert.ok(html.includes("Test Series"), "series title missing");
-    assert.ok(html.includes('id="searchInput"'), "search input missing");
-    assert.ok(html.includes('id="catalogSearch"'), "source catalog search missing");
-    assert.ok(html.includes('id="catalogProvider"'), "provider selector missing");
-    assert.ok(html.includes("catalog-poster"), "search results must render a poster (2026-12-08)");
-    assert.ok(html.includes("item.thumbnail"), "search results must use the result thumbnail (2026-12-08)");
+    assert.ok(!html.includes('id="searchInput"'), "home search input must be gone");
+    assert.ok(!html.includes('id="catalogSearch"'), "home catalog search must be gone");
+    assert.ok(!html.includes('class="header-search"'), "header search must be gone");
+    assert.ok(html.includes("/login"), "login link missing");
+    assert.ok(html.includes("/register"), "register link missing");
     assert.ok(html.includes("/watch?playlist=" + SAMPLE_SERIES.playlistId), "watch link missing");
     assert.ok(!html.includes('id="ytAddForm"'), "YouTube playlist add form must be gone");
     assert.ok(!html.includes('id="ytPlaylistUrl"'), "YouTube playlist URL input must be gone");
@@ -68,20 +68,18 @@ describe("renderHome", () => {
     assert.ok(!html.includes('id="latest-panel"'), "old latest list panel must be gone");
     assert.ok(!html.includes("أخطاء: "), "raw provider errors must not be printed on the homepage");
     assert.ok(!html.includes("HTTP 403"), "raw HTTP errors must not be printed on the homepage");
-    // Fix 8: already-added state for search results.
-    assert.ok(html.includes("alreadyAdded"), "already-added check missing");
-    assert.ok(html.includes("في المكتبة ✓"), "already-added button state missing");
-    // The title fallback must apply even when the stored entry has a
-    // sourceUrl on another mirror — otherwise a series found via a
-    // different mirror never shows as already added.
-    assert.ok(
-      html.includes("if(e.title && item.title && normTitle(e.title)===normTitle(item.title))return e;"),
-      "alreadyAdded must fall back to the normalized title for any stored entry"
-    );
-    assert.ok(
-      !html.includes("if(!e.sourceUrl && e.title"),
-      "alreadyAdded must not gate the title fallback on a missing sourceUrl"
-    );
+    // Account sections render for a logged-in user.
+    const accountHtml = renderHome([SAMPLE_SERIES], {
+      user: { username: "ziad" },
+      history: [{ playlistId: SAMPLE_SERIES.playlistId, episodeId: "DM_" + "b".repeat(24), episodeNumber: 5, title: "Test Series", thumbnail: "" }],
+      favorites: [{ providerId: "animxin", url: "https://animxin.asia/anime/x/", title: "Fav Series", thumbnail: "" }],
+      watchLater: [{ providerId: "animxin", url: "https://animxin.asia/anime/y/", title: "Later Series", thumbnail: "" }],
+    });
+    assert.ok(accountHtml.includes("آخر مشاهدة"), "continue-watching section missing");
+    assert.ok(accountHtml.includes("وصلت للحلقة 5"), "last episode label missing");
+    assert.ok(accountHtml.includes("المفضلة"), "favorites section missing");
+    assert.ok(accountHtml.includes("مشاهدة لاحقاً"), "watch-later section missing");
+    assert.ok(accountHtml.includes("تسجيل الخروج"), "logout button missing");
   });
 
   it("shows the truncated badge when a series is capped at 2000 episodes", () => {
@@ -104,19 +102,16 @@ describe("renderHome", () => {
     assert.ok(html.includes("/api/series?playlistId="), "remove handler must target the series endpoint");
   });
 
-  it("searches via a named runCatalogSearch, dedupes results and drives /?q= directly (2026-12-08)", () => {
-    const html = renderHome([SAMPLE_SERIES]);
-    assert.ok(html.includes("async function runCatalogSearch()"), "catalog search must be a named function");
-    assert.ok(html.includes("runCatalogSearch();"), "/?q= must call the search function directly");
-    assert.ok(!html.includes("dispatchEvent(new Event('submit'"), "synthetic submit dispatch must be gone");
-    assert.ok(html.includes("dedupedFound"), "search results must be deduped by normalized title");
-    assert.ok(html.includes("seenFound"), "dedupe must track seen titles");
-  });
-
-  it("retries a failed catalog search batch once instead of zeroing the search (2026-12-08)", () => {
-    const html = renderHome([SAMPLE_SERIES]);
-    assert.ok(html.includes("attempt < 2"), "search retry loop missing");
-    assert.ok(html.includes("setTimeout(res, 800)"), "search retry delay missing");
+  it("library pages carry scoped search + genre/source/order filters (owner 2026-12-13)", () => {
+    const donghua = renderLibraryPage("donghua", [], { pageItems: [], totalCount: 0, totalPages: 1, page: 1 });
+    assert.ok(donghua.includes('id="librarySearch"'), "donghua library search missing");
+    assert.ok(donghua.includes('SEARCH_SCOPE = "donghua"'), "donghua search must scope to donghua sources");
+    assert.ok(donghua.includes('name="genre"'), "genre filter missing");
+    assert.ok(donghua.includes('name="order"'), "order filter missing");
+    const anime = renderLibraryPage("anime", [], { pageItems: [], totalCount: 0, totalPages: 1, page: 1 });
+    assert.ok(anime.includes('SEARCH_SCOPE = "anime"'), "anime search must scope to anime sources");
+    assert.ok(anime.includes('name="source"'), "source filter missing");
+    assert.ok(anime.includes("attempt < 2"), "search retry loop missing");
   });
 });
 
@@ -417,7 +412,7 @@ describe("navigation and library pages", () => {
     assert.ok(html.includes('href="/library/donghua"'), "donghua library nav missing");
     assert.ok(html.includes('href="/library/anime"'), "anime library nav missing");
     assert.ok(html.includes('href="/#latest-swipers"'), "latest episodes nav missing");
-    assert.ok(html.includes('class="header-search"'), "header search missing");
+    assert.ok(!html.includes('class="header-search"'), "header search removed by owner request 2026-12-13");
     assert.ok(!html.includes("source-strip"), "unreliable source-status widget must be gone");
     assert.ok(!html.includes("حالة نطاقات المصادر"), "status widget label must be gone");
     assert.ok(!html.includes("api/providers"), "providers status fetch must be gone");
@@ -446,7 +441,7 @@ describe("renderLibraryPage", () => {
     assert.ok(html.includes("Renegade Immortal"), "series title missing");
     assert.ok(html.includes("/series?provider=animxin&amp;url=https%3A%2F%2Fanimexin.dev%2Frenegade-immortal%2F") || html.includes("/series?provider=animxin&url=https%3A%2F%2Fanimexin.dev%2Frenegade-immortal%2F"), "series page link missing");
     assert.ok(html.includes("/poster?u=https%3A%2F%2Fanimexin.dev%2Fposter.jpg"), "poster must go through the same-origin poster proxy");
-    assert.ok(html.includes('id="libraryFilter"'), "library filter missing");
+    assert.ok(html.includes('id="librarySearch"'), "library scoped search missing (2026-12-13)");
     assert.ok(html.includes('href="/library/anime"'), "anime library nav missing");
   });
 
@@ -785,8 +780,8 @@ describe("Batch 2: seasons on the series and library pages (2026-12-08)", () => 
     assert.ok(html.includes("loadRelationsFallback"), "client recommendations fallback missing");
     assert.ok(html.includes("/api/catalog/browse?provider="), "fallback must read the provider browse list");
     assert.ok(html.includes("var SERIES_TITLE"), "fallback needs the series title to exclude the series itself");
-    const home = renderHome([SAMPLE_SERIES]);
-    assert.ok(home.includes("seasonChips"), "home search results must render season chips for grouped seasons");
+    const library = renderLibraryPage("anime", [], { pageItems: [], totalCount: 0, totalPages: 1, page: 1 });
+    assert.ok(library.includes("season-picker"), "library search results must render season chips for grouped seasons");
   });
 });
 
@@ -880,15 +875,16 @@ describe("radical redesign (2026-12-08): aurora identity, hero CTAs, Shahiid lab
     assert.ok(homeHtml.includes("ارتقِ إلى"), "hero title must stay");
     assert.ok(homeHtml.includes('class="hero-cta"'), "hero CTA row missing");
     assert.ok(homeHtml.includes('href="#library"'), "library CTA missing");
-    assert.ok(homeHtml.includes('href="#catalog-panel"'), "catalog CTA missing");
+    assert.ok(homeHtml.includes('href="/library/donghua"'), "donghua library CTA missing");
+    assert.ok(homeHtml.includes('href="/library/anime"'), "anime library CTA missing");
     assert.ok(homeHtml.includes('class="hero-seal"'), "the 道 seal stays");
   });
 
   it("keeps every JS hook the home page needs", () => {
-    for (const id of ["searchInput", "seriesGrid", "catalogSearch", "catalogProvider", "catalogQuery", "catalogBtn", "catalogAlert", "catalogResults", "refreshLatestBtn", "syncStatus", "resumeBar", "noResults", "latest-swipers", "swiperAnime", "swiperDonghua", "swiperPopular", "swiperTopRated"]) {
+    for (const id of ["seriesGrid", "refreshLatestBtn", "syncStatus", "resumeBar", "latest-swipers", "swiperAnime", "swiperDonghua", "swiperPopular", "swiperTopRated"]) {
       assert.ok(homeHtml.includes('id="' + id + '"'), "home id missing after redesign: " + id);
     }
-    assert.ok(homeHtml.includes("Shahiid Anime"), "catalog provider list must offer Shahiid");
+    assert.ok(!homeHtml.includes('id="catalogSearch"'), "home catalog search removed by owner 2026-12-13");
   });
 
   it("shows Shahiid Anime (not 'مصدر خارجي') as the series source label", () => {
@@ -899,7 +895,7 @@ describe("radical redesign (2026-12-08): aurora identity, hero CTAs, Shahiid lab
   it("names Shahiid in the anime library subtitle", () => {
     const libHtml = renderLibraryPage("anime", []);
     assert.ok(libHtml.includes("Shahiid Anime"), "anime library subtitle must name Shahiid as a source");
-    assert.ok(libHtml.includes('id="libraryFilter"'), "library filter must stay");
+    assert.ok(libHtml.includes('id="librarySearch"'), "library scoped search must stay");
     assert.ok(libHtml.includes('id="libraryGrid"') || libHtml.includes("لا توجد مسلسلات بعد"), "library grid/empty state must stay");
   });
 });
@@ -987,7 +983,8 @@ describe("Batch 5: poster proxy + sandbox + honest player status + wrapped heade
     const html = renderHome([SAMPLE_SERIES]);
     assert.ok(html.includes("function posterUrl(u)"), "posterUrl helper must be in the home script");
     assert.ok(html.includes("posterUrl(card.thumbnail)"), "swiper cards must proxy their posters");
-    assert.ok(html.includes("posterUrl(item.thumbnail)"), "catalog search results must proxy their posters");
+    const libHtml = renderLibraryPage("anime", [], { pageItems: [], totalCount: 0, totalPages: 1, page: 1 });
+    assert.ok(libHtml.includes("posterUrl(item.thumbnail)"), "library search results must proxy their posters");
   });
 
   it("generic player iframes are sandboxed without top navigation, and only a verified player says it is ready", () => {
@@ -1067,8 +1064,8 @@ describe("Batch C Push 2: posters load in real browsers + mobile nav fits + dele
       error: null,
     }));
     const html = renderLibraryPage("anime", many);
-    assert.equal((html.match(/loading="eager"/g) || []).length, 8, "first 8 library posters must load eagerly");
-    assert.equal((html.match(/loading="lazy"/g) || []).length, 2, "posters below the fold must stay lazy");
+    assert.equal((html.match(/<img[^>]*loading="eager"/g) || []).length, 8, "first 8 library posters must load eagerly");
+    assert.equal((html.match(/class="thumb"[^>]*loading="lazy"/g) || []).length, 2, "posters below the fold must stay lazy");
     const homeHtml = renderHome([SAMPLE_SERIES]);
     assert.ok(homeHtml.includes('loading="eager"'), "home library posters must load eagerly");
     assert.ok(homeHtml.includes("fetchLatest(0)"), "home latest fetch must be wrapped with a retry");

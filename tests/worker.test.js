@@ -3604,8 +3604,8 @@ test("watch link of a non-library series imports server-side and plays instead o
     assert.equal(watch.status, 200, "recovery watch must render instead of a dead 404");
     assert.ok(watchHtml.includes("k3bfVnc1ZofnF7Nb81E"), "the player embed must render after recovery");
     const index = JSON.parse(await kv.get("series:index"));
-    assert.equal(index.length, 1, "the series joins the library through recovery");
-    assert.equal(index[0].title, "Test Donghua");
+    // قاعدة المالك 2026-12-13: المشاهدة لا تضيف للمكتبة أبداً.
+    assert.equal(index.length, 0, "watching must NOT add the series to the library");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -3630,4 +3630,102 @@ test("watch recovery refuses a playlist id that is not the canonical id of provi
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("accounts: register claims guest library, login/logout, favorites and watch-later (2026-12-13)", async () => {
+  const guestEntry = {
+    playlistId: PLAYLIST_ID, providerId: "animxin", sourceType: "provider",
+    sourceUrl: "https://animxin.asia/anime/x/", title: "X Series",
+    thumbnail: "", episodeCount: 10, addedAt: "2026-12-01T00:00:00.000Z",
+  };
+  const env = {
+    ANIDOA_KV: makeKv({ "series:index": JSON.stringify([guestEntry]) }),
+    ANIDOA_RATE_LIMITER: makeLimiter(),
+  };
+  const register = await worker.fetch(
+    jsonRequest("https://anidoa.test/api/auth/register", "POST", { username: "ziad", password: "secret1" }),
+    env
+  );
+  assert.equal(register.status, 200);
+  const registerBody = await register.json();
+  assert.equal(registerBody.username, "ziad");
+  assert.equal(registerBody.claimedLibrary, 1, "first account claims the existing library");
+  const cookie = register.headers.get("Set-Cookie") || "";
+  assert.match(cookie, /anidoa_session=[a-f0-9]{64}/);
+  assert.match(cookie, /HttpOnly/);
+  const sessionCookie = cookie.split(";")[0];
+
+  const duplicate = await worker.fetch(
+    jsonRequest("https://anidoa.test/api/auth/register", "POST", { username: "ziad", password: "secret1" }),
+    env
+  );
+  assert.equal(duplicate.status, 400, "duplicate username rejected");
+
+  const wrongLogin = await worker.fetch(
+    jsonRequest("https://anidoa.test/api/auth/login", "POST", { username: "ziad", password: "wrong-pass" }),
+    env
+  );
+  assert.equal(wrongLogin.status, 401);
+
+  const me = await worker.fetch(
+    new Request("https://anidoa.test/api/auth/me", { headers: { Cookie: sessionCookie } }),
+    env
+  );
+  assert.deepEqual((await me.json()).user, { username: "ziad" });
+
+  const myLibrary = await worker.fetch(
+    new Request("https://anidoa.test/api/series", { headers: { Cookie: sessionCookie } }),
+    env
+  );
+  assert.equal((await myLibrary.json()).series.length, 1, "account library has the claimed series");
+
+  const fav = await worker.fetch(
+    jsonRequest("https://anidoa.test/api/user/list", "POST",
+      { list: "favorites", action: "add", ref: { providerId: "animxin", url: "https://animxin.asia/anime/x/", title: "X Series", thumbnail: "" } },
+      { Cookie: sessionCookie }),
+    env
+  );
+  assert.equal((await fav.json()).present, true);
+
+  const guestList = await worker.fetch(
+    jsonRequest("https://anidoa.test/api/user/list", "POST",
+      { list: "favorites", action: "add", ref: { providerId: "animxin", url: "https://animxin.asia/anime/x/", title: "X" } }),
+    env
+  );
+  assert.equal(guestList.status, 401, "guests cannot use account lists");
+
+  const home = await worker.fetch(
+    new Request("https://anidoa.test/", { headers: { Cookie: sessionCookie } }),
+    env
+  );
+  const homeHtml = await home.text();
+  assert.match(homeHtml, /المفضلة/, "home shows favorites section");
+  assert.doesNotMatch(homeHtml, /catalog-panel/, "home has no catalog search panel");
+  assert.doesNotMatch(homeHtml, /class="header-search"/, "home has no header search");
+
+  const logout = await worker.fetch(
+    new Request("https://anidoa.test/api/auth/logout", { method: "POST", headers: { Cookie: sessionCookie } }),
+    env
+  );
+  assert.equal(logout.status, 200);
+  const meAfter = await worker.fetch(
+    new Request("https://anidoa.test/api/auth/me", { headers: { Cookie: sessionCookie } }),
+    env
+  );
+  assert.equal((await meAfter.json()).user, null, "session destroyed on logout");
+});
+
+test("watch recovery does not add the series to any library (2026-12-13)", async () => {
+  const env = {
+    ANIDOA_KV: makeKv({ "series:index": JSON.stringify([]) }),
+    ANIDOA_RATE_LIMITER: makeLimiter(),
+  };
+  // رابط استرجاع بمعرف غير مطابق: لا استيراد ولا إضافة.
+  const response = await worker.fetch(
+    new Request("https://anidoa.test/watch?playlist=" + PLAYLIST_ID + "&episode=" + VIDEO_ID +
+      "&provider=animxin&url=" + encodeURIComponent("https://animxin.asia/anime/does-not-match/")),
+    env
+  );
+  assert.equal(response.status, 404);
+  assert.equal(env.ANIDOA_KV.store.get("series:index"), JSON.stringify([]), "library untouched");
 });
