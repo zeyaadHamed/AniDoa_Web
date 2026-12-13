@@ -68,18 +68,13 @@ describe("renderHome", () => {
     assert.ok(!html.includes('id="latest-panel"'), "old latest list panel must be gone");
     assert.ok(!html.includes("أخطاء: "), "raw provider errors must not be printed on the homepage");
     assert.ok(!html.includes("HTTP 403"), "raw HTTP errors must not be printed on the homepage");
-    // Account sections render for a logged-in user.
-    const accountHtml = renderHome([SAMPLE_SERIES], {
-      user: { username: "ziad" },
-      history: [{ playlistId: SAMPLE_SERIES.playlistId, episodeId: "DM_" + "b".repeat(24), episodeNumber: 5, title: "Test Series", thumbnail: "" }],
-      favorites: [{ providerId: "animxin", url: "https://animxin.asia/anime/x/", title: "Fav Series", thumbnail: "" }],
-      watchLater: [{ providerId: "animxin", url: "https://animxin.asia/anime/y/", title: "Later Series", thumbnail: "" }],
-    });
-    assert.ok(accountHtml.includes("آخر مشاهدة"), "continue-watching section missing");
-    assert.ok(accountHtml.includes("وصلت للحلقة 5"), "last episode label missing");
-    assert.ok(accountHtml.includes("المفضلة"), "favorites section missing");
-    assert.ok(accountHtml.includes("مشاهدة لاحقاً"), "watch-later section missing");
-    assert.ok(accountHtml.includes("تسجيل الخروج"), "logout button missing");
+    // Owner 2026-12-13 evening: account sections live on /account,
+    // not home; header carries an avatar button; no latest nav link.
+    const accountHtml = renderHome([SAMPLE_SERIES], { user: { username: "ziad" } });
+    assert.ok(accountHtml.includes('href="/account"'), "avatar account link missing");
+    assert.ok(accountHtml.includes("avatar-circle"), "avatar circle missing");
+    assert.ok(!accountHtml.includes("آخر مشاهدة"), "history section must move off home");
+    assert.ok(!html.includes("/#latest-swipers"), "latest nav link must be gone");
   });
 
   it("shows the truncated badge when a series is capped at 2000 episodes", () => {
@@ -411,7 +406,7 @@ describe("navigation and library pages", () => {
     const html = renderHome([SAMPLE_SERIES]);
     assert.ok(html.includes('href="/library/donghua"'), "donghua library nav missing");
     assert.ok(html.includes('href="/library/anime"'), "anime library nav missing");
-    assert.ok(html.includes('href="/#latest-swipers"'), "latest episodes nav missing");
+    assert.ok(!html.includes('href="/#latest-swipers"'), "latest nav link removed by owner request");
     assert.ok(!html.includes('class="header-search"'), "header search removed by owner request 2026-12-13");
     assert.ok(!html.includes("source-strip"), "unreliable source-status widget must be gone");
     assert.ok(!html.includes("حالة نطاقات المصادر"), "status widget label must be gone");

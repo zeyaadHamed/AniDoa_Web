@@ -53,7 +53,7 @@ import {
   DONGHUA_TITLES_KEY,
 } from "./indexer.js";
 import { translateSubtitles, getActiveModel } from "./translator.js";
-import { renderHome, renderExternalWatchPage, renderErrorPage, renderLibraryPage, renderSeriesPage, renderAuthPage, logoSVG } from "./ui.js";
+import { renderHome, renderExternalWatchPage, renderErrorPage, renderLibraryPage, renderSeriesPage, renderAuthPage, renderAccountPage, logoSVG } from "./ui.js";
 import { registerUser, verifyLogin, createSession, destroySession, getSessionUser, sessionCookieHeader, clearSessionCookieHeader, loadUserData, saveUserData, sanitizeSeriesRef, toggleSeriesRef, recordHistoryItem, countAccounts, bumpAccountCount } from "./accounts.js";
 import {
   guardedKvPut,
@@ -2805,8 +2805,18 @@ async function handleWatch(env, url, user) {
       ]);
       const rendered = renderMergedWatch(episode, primary, alternatives);
       if (rendered) return rendered;
-      const primaryMessage = primary.error && primary.error.message ? primary.error.message : "المشغل غير مدعوم.";
-      return htmlResponse(renderErrorPage("تعذر تشغيل الحلقة داخل AniDoa", primaryMessage + " لم نتمكن من إيجاد مشغل يسمح بالتضمين داخل الموقع لهذه الحلقة." + alternativesNote(alternatives)), 502);
+      // فشل عابر من المصدر (سكرين المالك 2026-12-13: نفس الحلقات
+      // اشتغلت بعدها من السحابة) — محاولة ثانية تلقائية قبل الخطأ.
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      const retryPrimary = await fetchProviderEpisode(providerId, episode.sourceUrl, fetch, yandexKvCache(env))
+        .then((player) => ({ ok: true, player }))
+        .catch((error) => ({ ok: false, error }));
+      const retryRendered = renderMergedWatch(episode, retryPrimary, alternatives);
+      if (retryRendered) return retryRendered;
+      return htmlResponse(renderErrorPage(
+        "تعذر تشغيل الحلقة داخل AniDoa",
+        "المصدر مش بيرد دلوقتي أو مشغل الحلقة دي مش متاح للتضمين داخل الموقع. دوس «إعادة المحاولة» بعد شوية، أو جرّب حلقة تانية." + alternativesNote(alternatives)
+      ), 502);
     }
     // بلا حلقة محددة: جرّب أحدث الحلقات الحقيقية أولاً — روابط الحلقات
     // القديمة المخزّنة قد تكون 404 (سلَغ قديمة ميتة) بينما الأحدث حيّ،
@@ -2859,6 +2869,14 @@ export default {
       const path = url.pathname;
       const method = request.method.toUpperCase();
       const user = await getSessionUser(env, request).catch(() => null);
+
+      if (path === "/account" && method === "GET") {
+        if (!user) return new Response(null, { status: 302, headers: { Location: "/login" } });
+        const data = await loadUserData(env, user.username);
+        const account = await env.ANIDOA_KV.get("user:" + user.username, "json").catch(() => null);
+        const createdAt = account && typeof account === "object" ? account.createdAt || "" : "";
+        return htmlResponse(renderAccountPage(user, data, createdAt));
+      }
 
       if ((path === "/login" || path === "/register") && method === "GET") {
         if (user) return new Response(null, { status: 302, headers: { Location: "/" } });

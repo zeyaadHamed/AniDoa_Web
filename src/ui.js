@@ -291,7 +291,7 @@ header.site{background:rgba(10,8,23,.88);border-bottom-color:rgba(139,92,246,.30
 .panel h2{font-size:21px}
 .card{border-color:rgba(139,92,246,.26);background:linear-gradient(155deg,#1C1539,#120E28)}
 .card:hover{border-color:rgba(167,139,250,.75);box-shadow:0 18px 40px rgba(0,0,0,.30)}
-.card img.thumb{aspect-ratio:16/10}
+.card img.thumb{aspect-ratio:2/3}
 .card-title{min-height:46px}
 .badge{background:rgba(245,158,11,.12);color:var(--secondary-soft);border-color:rgba(245,158,11,.35)}
 .btn.ghost{background:#17122E;border-color:rgba(139,92,246,.30)}
@@ -324,7 +324,7 @@ footer{border-color:rgba(139,92,246,.25)}
 .rel-card-body{padding:10px}
 .rel-card-title{font-weight:800;font-size:13.5px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .rel-card-meta{color:var(--muted);font-size:12px;margin-top:4px}
-.ep-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.ep-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
 .season-group-head{font-size:15px;font-weight:800;color:var(--secondary-soft);margin:16px 0 8px}
 .season-group-head:first-of-type{margin-top:4px}
 @media(min-width:700px){.ep-grid{grid-template-columns:repeat(6,1fr)}}
@@ -337,7 +337,8 @@ footer{border-color:rgba(139,92,246,.25)}
 .seasons h2{font-size:18px;margin:0 0 10px}
 .season-picker{display:flex;gap:8px;flex-wrap:wrap}
 .season-picker .chip{text-decoration:none}
-.ep-num-btn{background:rgba(23,18,46,.9);border:1px solid var(--border);color:var(--text);border-radius:12px;padding:10px 4px;font-weight:800;font-size:14px;text-align:center}
+.ep-num-btn{background:linear-gradient(160deg,#1E1838,#14102E);border:1px solid rgba(139,92,246,.28);color:var(--text);border-radius:14px;padding:12px 4px;font-weight:800;font-size:15px;text-align:center;transition:transform .1s,border-color .15s,background .15s}
+.ep-num-btn:active{transform:scale(.95)}
 .ep-num-btn:hover{border-color:var(--primary)}
 .ep-num-btn.current{background:linear-gradient(135deg,#A78BFA,#6D28D9);border-color:transparent;color:#FFFFFF;box-shadow:0 0 16px rgba(139,92,246,.35)}
 .ep-num-btn.watched{border-color:rgba(16,185,129,.55)}
@@ -370,6 +371,19 @@ footer{border-color:rgba(139,92,246,.25)}
 .genre-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .btn.active-list{background:linear-gradient(135deg,#FBBF24,#D97706);color:#21170A;border:none}
 @media(max-width:760px){.account-bar .who{display:none}.lib-filters{grid-template-columns:1fr 1fr}}
+.avatar-btn{display:flex;align-items:center;gap:8px;padding:5px 12px 5px 5px;border-radius:999px;background:rgba(139,92,246,.14);border:1px solid rgba(139,92,246,.40);font-weight:800;font-size:14px}
+.avatar-btn:hover{border-color:var(--primary)}
+.avatar-circle{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#A78BFA,#6D28D9);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:16px;flex-shrink:0}
+.account-hero{display:flex;gap:18px;align-items:center;background:linear-gradient(145deg,rgba(30,24,56,.98),rgba(18,14,40,.98));border:1px solid rgba(139,92,246,.30);border-radius:22px;padding:24px;margin-top:22px;flex-wrap:wrap}
+.account-hero .avatar-circle{width:76px;height:76px;font-size:34px}
+.account-hero h1{margin:0;font-size:26px}
+.account-stats{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+.account-stats .stat{background:rgba(23,18,46,.9);border:1px solid var(--border);border-radius:14px;padding:8px 14px;text-align:center}
+.account-stats .stat b{display:block;font-size:18px;color:var(--secondary-soft)}
+.account-stats .stat span{font-size:12px;color:var(--muted);font-weight:700}
+.section-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-top:30px}
+.section-head h2{margin:0}
+.section-head .count{color:var(--muted);font-weight:700;font-size:13px}
 .provider-note{font-size:13px;color:var(--muted);margin:0 0 14px}
 .series-page-actions{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
 .series-page-actions .btn{flex:0 0 auto}
@@ -427,15 +441,15 @@ function layout(title, bodyHtml, extraScript, activeNav, user) {
     "<body>\n" +
     '<header class="site"><div class="header-inner">' +
     '<a class="brand" href="/">' + logoSVG(42) + '<span class="logo-text">Ani<em>Doa</em><small>دونغهوا بترجمة عربية ذكية</small></span></a>' +
-    '<nav class="nav">' + navLink("/", "الرئيسية", "home") + navLink("/library/donghua", "مكتبة الدونغهوا", "donghua") + navLink("/library/anime", "مكتبة الأنمي", "anime") + navLink("/#latest-swipers", "أحدث الحلقات", "latest") + "</nav>" +
+    '<nav class="nav">' + navLink("/", "الرئيسية", "home") + navLink("/library/donghua", "مكتبة الدونغهوا", "donghua") + navLink("/library/anime", "مكتبة الأنمي", "anime") + "</nav>" +
     (user
-      ? '<div class="account-bar"><span class="who">👤 ' + escapeHtml(user.username) + '</span><button class="btn small ghost" id="logoutBtn" type="button">تسجيل الخروج</button></div>'
+      ? '<div class="account-bar"><a class="avatar-btn" href="/account" aria-label="حسابي"><span class="avatar-circle">' + escapeHtml(String(user.username || "?").slice(0, 1).toUpperCase()) + '</span><span class="who">' + escapeHtml(user.username) + "</span></a></div>"
       : '<div class="account-bar"><a class="btn small ghost" href="/login">تسجيل الدخول</a><a class="btn small" href="/register">حساب جديد</a></div>') +
     "</div></header>\n" +
     '<main class="container">' + bodyHtml + "</main>\n" +
     "<footer>صُنع بحب لمحبي الدونغهوا — AniDoa &copy; " + new Date().getFullYear() + " — الترجمة تتم بالذكاء الاصطناعي وقد تحتوي على أخطاء بسيطة.</footer>\n" +
     (extraScript || "") +
-    (user ? "<script>document.getElementById('logoutBtn').addEventListener('click',function(){fetch('/api/auth/logout',{method:'POST'}).then(function(){window.location.href='/';});});</" + "script>" : "") +
+    (user ? "<script>var lb=document.getElementById('logoutBtn');if(lb){lb.addEventListener('click',function(){fetch('/api/auth/logout',{method:'POST'}).then(function(){window.location.href='/';});});}</" + "script>" : "") +
     "\n</body>\n</html>"
   );
 }
@@ -481,6 +495,79 @@ export function renderAuthPage(mode) {
     "});\n" +
     "</" + "script>";
   return layout(isRegister ? "حساب جديد" : "تسجيل الدخول", body, script, "", null);
+}
+
+/**
+ * صفحة الحساب الشخصية (طلب المالك 2026-12-13): زي مواقع الأنمي —
+ * صورة/أفاتار الحساب فوق، ومنها آخر مشاهدة والمفضلة ومشاهدة
+ * لاحقاً ومكتبتي، مع إزالة من القوائم وتسجيل خروج.
+ */
+export function renderAccountPage(user, data, createdAt) {
+  const library = Array.isArray(data && data.library) ? data.library : [];
+  const favorites = Array.isArray(data && data.favorites) ? data.favorites : [];
+  const watchLater = Array.isArray(data && data.watchLater) ? data.watchLater : [];
+  const history = Array.isArray(data && data.history) ? data.history : [];
+  const initial = escapeHtml(String(user.username || "?").slice(0, 1).toUpperCase());
+  const card = (item, href, meta, removeList) => {
+    const thumb = item.thumbnail
+      ? '<img class="thumb" src="' + escapeHtml(posterProxyUrl(item.thumbnail)) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="anidoaPosterError(this)">'
+      : '<div class="thumb" style="aspect-ratio:2/3;background:#1B2438;display:flex;align-items:center;justify-content:center;font-size:32px">🎬</div>';
+    return (
+      '<article class="card"><a href="' + href + '">' + thumb + "</a>" +
+      '<div class="card-body"><div class="card-title"><a href="' + href + '"><bdi>' +
+      escapeHtml(decodeEntities(item.title || "مسلسل")) + "</bdi></a></div>" +
+      (meta ? '<div class="card-meta"><span>' + escapeHtml(meta) + "</span></div>" : "") +
+      '<div class="card-actions"><a class="btn small" href="' + href + '">▶ فتح</a>' +
+      (removeList
+        ? '<button class="btn small danger" type="button" data-remove-list="' + removeList + '" data-provider="' + escapeHtml(item.providerId || "") + '" data-url="' + escapeHtml(item.url || "") + '">إزالة</button>'
+        : "") +
+      "</div></div></article>"
+    );
+  };
+  const section = (title, items, emptyText) =>
+    '<div class="section-head"><h2>' + title + '</h2><span class="count">' + items.length + " عمل</span></div>" +
+    (items.length
+      ? '<div class="grid">' + items.join("") + "</div>"
+      : '<div class="empty">' + emptyText + "</div>");
+  const body =
+    '<section class="account-hero"><span class="avatar-circle">' + initial + "</span><div>" +
+    "<h1>" + escapeHtml(user.username) + "</h1>" +
+    '<p class="subtitle" style="margin:2px 0 0">' +
+    (createdAt ? "عضو منذ " + escapeHtml(new Date(createdAt).toLocaleDateString("ar-EG")) : "حسابك في AniDoa") +
+    "</p>" +
+    '<div class="account-stats">' +
+    '<div class="stat"><b>' + library.length + "</b><span>في مكتبتي</span></div>" +
+    '<div class="stat"><b>' + favorites.length + "</b><span>المفضلة</span></div>" +
+    '<div class="stat"><b>' + watchLater.length + "</b><span>مشاهدة لاحقاً</span></div>" +
+    '<div class="stat"><b>' + history.length + "</b><span>شاهدتها</span></div>" +
+    "</div></div>" +
+    '<button class="btn ghost" id="logoutBtn" type="button" style="margin-inline-start:auto">تسجيل الخروج</button></section>' +
+    section("آخر مشاهدة ▶", history.map((item) =>
+      card(item, "/watch?playlist=" + encodeURIComponent(item.playlistId) + "&episode=" + encodeURIComponent(item.episodeId),
+        typeof item.episodeNumber === "number" ? "وصلت للحلقة " + item.episodeNumber : "تابع من حيث توقفت", "")
+    ), "لسه ما شاهدتش حاجة — افتح أي حلقة وهتلاقيها هنا.") +
+    section("المفضلة ⭐", favorites.map((item) =>
+      card(item, "/series?provider=" + encodeURIComponent(item.providerId) + "&url=" + encodeURIComponent(item.url), "", "favorites")
+    ), "مفضلتك فاضية — من صفحة أي مسلسل دوس «أضف للمفضلة».") +
+    section("مشاهدة لاحقاً 🕐", watchLater.map((item) =>
+      card(item, "/series?provider=" + encodeURIComponent(item.providerId) + "&url=" + encodeURIComponent(item.url), "", "watchLater")
+    ), "قائمتك فاضية — من صفحة أي مسلسل دوس «مشاهدة لاحقاً».") +
+    section("مكتبتي 📚", library.map((item) =>
+      card(item, "/series?playlist=" + encodeURIComponent(item.playlistId),
+        typeof item.episodeCount === "number" ? item.episodeCount + " حلقة" : "", "")
+    ), 'مكتبتك فاضية — ابحث في <a href="/library/donghua">مكتبة الدونغهوا</a> أو <a href="/library/anime">مكتبة الأنمي</a> وأضف ما يعجبك.');
+  const script =
+    "<script>\n" +
+    "document.querySelectorAll('[data-remove-list]').forEach(function (btn) {\n" +
+    "  btn.addEventListener('click', function () {\n" +
+    "    btn.disabled = true; btn.textContent = 'جارٍ الإزالة...';\n" +
+    "    fetch('/api/user/list', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ list: btn.getAttribute('data-remove-list'), action: 'remove', ref: { providerId: btn.getAttribute('data-provider'), url: btn.getAttribute('data-url'), title: '', thumbnail: '' } }) })\n" +
+    "      .then(function (r) { if (!r.ok) throw new Error('failed'); window.location.reload(); })\n" +
+    "      .catch(function () { btn.disabled = false; btn.textContent = 'إزالة'; });\n" +
+    "  });\n" +
+    "});\n" +
+    "</" + "script>";
+  return layout("حسابي", body, script, "account", user);
 }
 
 export function renderErrorPage(title, message) {
@@ -568,7 +655,6 @@ export function renderHome(seriesList, opts) {
     '<div class="hero-metrics"><div><strong>3D</strong><span>عوالم غامرة</span></div><div><strong>AR</strong><span>ترجمة عربية</span></div><div><strong>∞</strong><span>رحلات لا تنتهي</span></div></div>' +
     '<div class="hero-cta"><a class="btn" href="#library">تصفّح مكتبتك</a><a class="btn secondary" href="/library/donghua">مكتبة الدونغهوا</a><a class="btn secondary" href="/library/anime">مكتبة الأنمي</a></div></div>' +
     '<div class="hero-seal" aria-hidden="true"><span>道</span><small>THE WAY</small></div></section>' +
-    historyHtml + favoritesHtml + watchLaterHtml +
     '<div class="sync-bar"><button class="btn small" id="refreshLatestBtn" type="button">تحديث الآن</button><span class="sync-status" id="syncStatus">جارٍ تحميل أحدث الحلقات...</span></div>' +
     '<div id="latest-swipers">' +
     swiperSectionHtml("swiperAnime", "أحدث حلقات الأنمي", "من Anime4Up و WIT و Shahiid — اضغط أي حلقة لفتح صفحة مسلسلها.") +

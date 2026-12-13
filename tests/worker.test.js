@@ -3699,7 +3699,21 @@ test("accounts: register claims guest library, login/logout, favorites and watch
     env
   );
   const homeHtml = await home.text();
-  assert.match(homeHtml, /المفضلة/, "home shows favorites section");
+  // Owner 2026-12-13 evening: favorites etc. live on /account.
+  assert.match(homeHtml, /href="\/account"/, "home header has avatar account link");
+  assert.doesNotMatch(homeHtml, /آخر مشاهدة/, "home has no history section");
+  const account = await worker.fetch(
+    new Request("https://anidoa.test/account", { headers: { Cookie: sessionCookie } }),
+    env
+  );
+  assert.equal(account.status, 200);
+  const accountHtml = await account.text();
+  assert.match(accountHtml, /المفضلة/, "account page shows favorites");
+  assert.match(accountHtml, /مشاهدة لاحقاً/, "account page shows watch-later");
+  assert.match(accountHtml, /آخر مشاهدة/, "account page shows history");
+  assert.match(accountHtml, /تسجيل الخروج/, "account page has logout");
+  const guestAccount = await worker.fetch(new Request("https://anidoa.test/account"), env);
+  assert.equal(guestAccount.status, 302, "guests are redirected to login");
   assert.doesNotMatch(homeHtml, /catalog-panel/, "home has no catalog search panel");
   assert.doesNotMatch(homeHtml, /class="header-search"/, "home has no header search");
 
