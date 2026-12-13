@@ -2070,7 +2070,7 @@ async function handleLibrary(kind, env, page, user, filters) {
   // نفسها لكل الزوار عدا أفاتار الهيدر، فتُكاشَج 30 دقيقة لكل
   // حالة مستخدم — قراءة KV واحدة بدل عشرات وحساب ثقيل.
   const cacheFilters = filters || {};
-  const cacheKey = "libpage:v1:" + kind + ":" + (page || 1) + ":" +
+  const cacheKey = "libpage:v2:" + kind + ":" + (page || 1) + ":" +
     (Array.isArray(cacheFilters.genre) ? cacheFilters.genre.join(",") : cacheFilters.genre || "") + ":" +
     (cacheFilters.source || "") + ":" + (cacheFilters.order || "") + ":" +
     (user ? user.username : "guest");
@@ -2171,7 +2171,9 @@ async function handleLibrary(kind, env, page, user, filters) {
   });
   // كتابة واحدة لكل صفحة/فلتر كل 30 دقيقة — أرخص بكثير من إعادة
   // البناء، وتُحسب ضمن ميزانية الكتابات غير الأساسية.
-  await kvPutNonEssential(env, cacheKey, libraryHtml, { expirationTtl: 30 * 60 }).catch(() => {});
+  // HTML خام لا JSON: kvPutNonEssential يرمّز JSON فيظهر النص
+  // مهرباً بعلامات اقتباس و\n حرفية (صفحة بيضاء 2026-12-14).
+  await guardedKvPut(env, cacheKey, libraryHtml, WRITE_KIND_NON_ESSENTIAL, { expirationTtl: 30 * 60 }).catch(() => {});
   return htmlResponse(libraryHtml);
 }
 
