@@ -58,6 +58,7 @@ import {
   guardedKvPut,
   guardedKvDelete,
   budgetAllowsNonEssential,
+  estimateWritesToday,
   WRITE_KIND_ESSENTIAL,
   WRITE_KIND_NON_ESSENTIAL,
 } from "./write-budget.js";
@@ -81,6 +82,10 @@ const SUB_CACHE_TTL_SECONDS = 90 * 24 * 60 * 60;
 // كاشات التصفح/البحث/العلاقات: TTL منطقي ساعة/7 أيام + TTL تخزين
 // فعلي حتى تُحذف المفاتيح القديمة تلقائياً من KV.
 const CACHE_TTL_SECONDS = 2 * 60 * 60;
+// كاش صفحة المسلسل يعيش 30 يوماً (2026-12-13): الحداثة ساعة واحدة
+// لإعادة التحقق، لكن النسخة القديمة هي الملاذ عند خنق الأصل —
+// انتهاؤها بعد ساعتين كان يعيد صفحة الخطأ عند كل ضغطة بطاقة.
+const SERIES_PAGE_CACHE_TTL_SECONDS = 30 * 24 * 60 * 60;
 const RELATIONS_CACHE_TTL_SECONDS = 8 * 24 * 60 * 60;
 
 async function readJsonBody(request, maxBytes) {
@@ -1186,6 +1191,45 @@ async function runCatalogSync(env) {
   } catch (e) {
     summary.catalog = [{ error: (e && e.message) || "فشل تحديث الكتالوج" }];
   }
+  // تسخين تدريجي لمكتبة الأنمي/الدونغهوا (2026-12-13): بطاقات
+  // المكتبة (3370 عملاً) كانت باردة كلها — بوسترها وصفحة مسلسلها
+  // يُجلبان حياً من أصل مخنوق فيفشلان على هاتف المالك. كل تشغيل
+  // يسخّن شريحة دوّارة (25 مسلسلاً: صفحة + بوستر) حتى تُغطى
+  // المكتبة كلها خلال أيام، ثم تُبقى دافئة. يتوقف التسخين إن
+  // اقتربت كتابات اليوم من الحد حتى لا يزاحم الأساسيات.
+  try {
+    const estimated = await estimateWritesToday(env);
+    if (estimated < 450) {
+      const pool = [];
+      for (const providerId of ["anime4up", "witanime", "shahiid", "animxin"]) {
+        const entries = await loadCatalogIndex(env, providerId).catch(() => ({}));
+        for (const entry of Object.values(entries || {})) {
+          if (entry && entry.url && entry.kind === "series") {
+            pool.push({ providerId, url: entry.url, thumbnail: entry.thumbnail || "" });
+          }
+        }
+      }
+      if (pool.length) {
+        const now = new Date();
+        const slot = Math.floor(now.getTime() / (60 * 60 * 1000));
+        const start = (slot * 25) % pool.length;
+        let warmed = 0;
+        for (let i = 0; i < Math.min(25, pool.length); i++) {
+          const item = pool[(start + i) % pool.length];
+          try {
+            const found = await fetchProviderSeriesCached(env, item.providerId, item.url);
+            const thumb = item.thumbnail || (found && found.thumbnail) || "";
+            if (thumb) {
+              const posterUrl = new URL("https://anidoa.internal/poster?u=" + encodeURIComponent(thumb));
+              await handlePoster(env, posterUrl).catch(() => null);
+            }
+            warmed++;
+          } catch { /* التسخين تحسين فقط */ }
+        }
+        summary.warmedLibrary = warmed;
+      }
+    }
+  } catch { /* التسخين تحسين فقط */ }
   // الفهرس العميق: خطوة مشي واحدة لكل مصدر في كل تشغيل مجدول —
   // الأرشيف الكامل يُبنى تدريجياً خلال يومين تقريباً ثم يُعاد أسبوعياً.
   try {
@@ -1838,7 +1882,7 @@ async function fetchProviderSeriesCached(env, providerId, sourceUrl) {
       // Free-tier (2026-12-09): تُكتب فقط عند تغيّر المحتوى فعلاً
       // (عدد/عناوين الحلقات) — لا عند كل انتهاء TTL لمجرد طابع جديد.
       if (!sameSeriesPage(cached && cached.found, found)) {
-        await kvPutNonEssential(env, key, { fetchedAt: new Date().toISOString(), found }, { expirationTtl: CACHE_TTL_SECONDS });
+        await kvPutNonEssential(env, key, { fetchedAt: new Date().toISOString(), found }, { expirationTtl: SERIES_PAGE_CACHE_TTL_SECONDS });
       }
     } catch (e) {
       console.error("[AniDoa] Series page cache save failed:", e && e.message);
