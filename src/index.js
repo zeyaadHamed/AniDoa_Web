@@ -1810,7 +1810,7 @@ async function searchWithIndex(env, providerId, query) {
 
 const LIBRARY_PAGE_SIZE = 60;
 
-const GENRE_LIST = ["Action", "Adventure", "Comedy", "Drama", "Fantasy", "Horror", "Mecha", "Music", "Mystery", "Psychological", "Romance", "Sci-Fi", "Slice of Life", "Sports", "Supernatural", "Thriller"];
+const GENRE_LIST = ["Action", "Adventure", "Comedy", "Drama", "Fantasy", "Horror", "Mecha", "Music", "Mystery", "Psychological", "Romance", "Sci-Fi", "Slice of Life", "Sports", "Supernatural", "Thriller", "Isekai", "Harem", "Martial Arts", "Magic", "Super Power", "School", "Historical", "Military", "Space", "Demons", "Vampires", "Game", "Parody", "Police", "Samurai", "Shounen", "Shoujo", "Seinen", "Josei"];
 
 /**
  * عناوين تصنيف من AniList (API عام مجاني بلا مفتاح) تُطابَق مع
@@ -2039,7 +2039,16 @@ async function handleLibrary(kind, env, page, user, filters) {
     ? allSeries.filter((item) => !isDonghuaTitle(item.title, donghuaSet))
     : allSeries;
   // المسلسل نفسه في مصدرين بطاقة واحدة: يُدمج عبر المصادر قبل العرض.
-  const deduped = dedupeCatalogItems(filtered);
+  const deduped = dedupeCatalogItems(filtered).filter((item) => {
+    // إدخالات خردة من فهارس المصادر (روابط wp-cron وعناوين تنقّل
+    // مثل «&laquo;») كانت تظهر كبطاقات تضرب 404 عند الضغط.
+    const title = String(item.title || "").trim();
+    const itemUrl = String(item.url || "");
+    if (!title || title.length < 2) return false;
+    if (/^(&[a-z]+;|«|»|‹|›)+$/i.test(title)) return false;
+    if (/doing_wp_cron|wp-admin|wp-login/i.test(itemUrl)) return false;
+    return true;
+  });
   const providerNameById = new Map(
     results.map((result) => [result.providerId, result.providerName || result.providerId])
   );
@@ -2063,10 +2072,16 @@ async function handleLibrary(kind, env, page, user, filters) {
   if (activeFilters.source && providerIds.includes(activeFilters.source)) {
     filteredItems = filteredItems.filter((item) => item.providerId === activeFilters.source);
   }
-  if (activeFilters.genre) {
-    const genreTitles = await fetchGenreTitles(env, activeFilters.genre).catch(() => null);
-    if (genreTitles && genreTitles.size) {
-      filteredItems = filteredItems.filter((item) => genreTitles.has(normalizeSeriesName(item.title)));
+  const genreList = (Array.isArray(activeFilters.genre) ? activeFilters.genre : [activeFilters.genre])
+    .filter((g) => GENRE_LIST.includes(g));
+  if (genreList.length) {
+    // اختيار متعدد (طلب المالك 2026-12-13): العمل لازم ينتمي لكل
+    // التصنيفات المختارة — تقاطع مجموعات العناوين.
+    const sets = await Promise.all(genreList.map((g) => fetchGenreTitles(env, g).catch(() => null)));
+    if (sets.every((set) => set && set.size)) {
+      filteredItems = filteredItems.filter((item) =>
+        sets.every((set) => set.has(normalizeSeriesName(item.title)))
+      );
     } else {
       filteredItems = [];
     }
@@ -2623,7 +2638,36 @@ async function handleSeries(env, url, user) {
     }));
   } catch (error) {
     console.error("[AniDoa] Series page failed:", error && error.message);
-    return htmlResponse(renderErrorPage("تعذر فتح صفحة المسلسل", (error && error.message) || "تعذر جلب بيانات المسلسل من المصدر."), 502);
+    // صفحة المصدر ميتة (سكرين المالك 2026-12-13: Shahiid HTTP 404):
+    // نفس العمل عند مصدر آخر من فهرسنا يُفتح بدل صفحة الخطأ.
+    try {
+      const rawUrl = sourceUrl || episodeUrl;
+      const parts = new URL(rawUrl).pathname.split("/").filter(Boolean);
+      const slug = parts.length ? decodeURIComponent(parts[parts.length - 1]) : "";
+      const slugTitle = slug.replace(/-\d+$/, "").replace(/-/g, " ").trim();
+      const wanted = normalizeSeriesName(slugTitle);
+      if (wanted && wanted.length >= 3) {
+        for (const otherId of ["anime4up", "witanime", "shahiid", "animxin"]) {
+          if (otherId === providerId) continue;
+          const entries = await loadCatalogIndexWithRetry(env, otherId).catch(() => []);
+          const hit = (entries || []).find((entry) =>
+            entry && entry.kind === "series" && entry.url &&
+            normalizeSeriesName(entry.title) === wanted);
+          if (hit) {
+            return new Response(null, {
+              status: 302,
+              headers: { Location: "/series?provider=" + otherId + "&url=" + encodeURIComponent(hit.url) },
+            });
+          }
+        }
+      }
+    } catch {
+      // يُعرض الخطأ الأصلي أدناه.
+    }
+    return htmlResponse(renderErrorPage(
+      "تعذر فتح صفحة المسلسل",
+      "صفحة المسلسل عند المصدر مش متاحة دلوقتي، وملقيناش نفس العمل عند مصدر تاني. دوس «إعادة المحاولة» بعد شوية أو ابحث عنه في المكتبة."
+    ), 502);
   }
 }
 
@@ -3287,7 +3331,7 @@ export default {
       if ((path === "/library/donghua" || path === "/library/anime") && method === "GET") {
         const page = Number.parseInt(url.searchParams.get("page") || "1", 10);
         return await handleLibrary(path === "/library/donghua" ? "donghua" : "anime", env, page, user, {
-          genre: url.searchParams.get("genre") || "",
+          genre: url.searchParams.getAll("genre").flatMap((g) => g.split(",")).map((g) => g.trim()).filter(Boolean).slice(0, 4),
           source: url.searchParams.get("source") || "",
           order: url.searchParams.get("order") || "",
         });

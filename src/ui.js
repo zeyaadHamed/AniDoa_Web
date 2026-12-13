@@ -384,6 +384,12 @@ footer{border-color:rgba(139,92,246,.25)}
 .section-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-top:30px}
 .section-head h2{margin:0}
 .section-head .count{color:var(--muted);font-weight:700;font-size:13px}
+.genre-chips{display:flex;gap:8px;flex-wrap:wrap;grid-column:1/-1}
+.genre-chip{position:relative}
+.genre-chip input{position:absolute;opacity:0;inset:0;cursor:pointer}
+.genre-chip span{display:inline-block;padding:8px 16px;border-radius:999px;background:rgba(23,18,46,.9);border:1px solid var(--border);font-weight:800;font-size:13.5px;transition:all .15s}
+.genre-chip input:checked+span{background:linear-gradient(135deg,#A78BFA,#6D28D9);color:#fff;border-color:transparent;box-shadow:0 0 16px rgba(139,92,246,.35)}
+.genre-chip:hover span{border-color:var(--primary)}
 .provider-note{font-size:13px;color:var(--muted);margin:0 0 14px}
 .series-page-actions{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
 .series-page-actions .btn{flex:0 0 auto}
@@ -1036,10 +1042,10 @@ export function renderLibraryPage(kind, browseResults, opts) {
   // ترقيم صفحات المكتبة الكاملة (الفهرس العميق): أرقام حول الصفحة
   // الحالية مع السابق/التالي.
   const filters = options.filters || {};
-  const filterQuery = ["genre", "source", "order"]
-    .filter((k) => filters[k])
-    .map((k) => "&" + k + "=" + encodeURIComponent(filters[k]))
-    .join("");
+  const selectedGenres = Array.isArray(filters.genre) ? filters.genre : (filters.genre ? [filters.genre] : []);
+  const filterQuery =
+    selectedGenres.map((g) => "&genre=" + encodeURIComponent(g)).join("") +
+    ["source", "order"].filter((k) => filters[k]).map((k) => "&" + k + "=" + encodeURIComponent(filters[k])).join("");
   let pagerHtml = "";
   if (totalPages > 1) {
     const pageLinks = [];
@@ -1066,10 +1072,10 @@ export function renderLibraryPage(kind, browseResults, opts) {
     '<form id="librarySearch" class="searchbar"><input id="libraryQuery" type="search" minlength="2" placeholder="' + (isDonghua ? "ابحث عن دونغهوا في مصادر الدونغهوا..." : "ابحث عن أنمي في مصادر الأنمي...") + '" aria-label="بحث في المكتبة" required><button class="btn" id="librarySearchBtn" type="submit">بحث</button></form>' +
     '<div id="librarySearchAlert" class="alert"></div><div id="librarySearchResults" class="catalog-results"></div>' +
     '<form class="lib-filters" method="get" action="' + basePath + '">' +
-    '<select name="genre" aria-label="التصنيف"><option value="">التصنيف: الكل</option>' +
-    [["Action","أكشن"],["Adventure","مغامرات"],["Comedy","كوميديا"],["Drama","دراما"],["Fantasy","فانتازيا"],["Horror","رعب"],["Mecha","ميكا"],["Music","موسيقى"],["Mystery","غموض"],["Psychological","نفسي"],["Romance","رومانسي"],["Sci-Fi","خيال علمي"],["Slice of Life","شريحة من الحياة"],["Sports","رياضة"],["Supernatural","خارق للطبيعة"],["Thriller","إثارة"]]
-      .map(([v, label]) => '<option value="' + v + '"' + (filters.genre === v ? " selected" : "") + ">" + label + "</option>").join("") +
-    "</select>" +
+    '<div class="genre-chips" role="group" aria-label="التصنيفات — اختر أكثر من تصنيف">' +
+    [["Action","أكشن"],["Adventure","مغامرات"],["Comedy","كوميديا"],["Drama","دراما"],["Fantasy","فانتازيا"],["Isekai","إيسيكاي"],["Harem","حريم"],["Martial Arts","فنون قتالية"],["Magic","سحر"],["Super Power","قوى خارقة"],["Romance","رومانسي"],["Horror","رعب"],["Mystery","غموض"],["Psychological","نفسي"],["Sci-Fi","خيال علمي"],["Mecha","ميكا"],["Slice of Life","شريحة من الحياة"],["School","مدرسي"],["Sports","رياضة"],["Supernatural","خارق للطبيعة"],["Thriller","إثارة"],["Historical","تاريخي"],["Military","عسكري"],["Space","فضاء"],["Demons","شياطين"],["Vampires","مصاصو دماء"],["Game","ألعاب"],["Music","موسيقى"],["Parody","محاكاة ساخرة"],["Police","بوليسي"],["Samurai","ساموراي"],["Shounen","شونين"],["Shoujo","شوجو"],["Seinen","سينين"],["Josei","جوسي"]]
+      .map(([v, label]) => '<label class="genre-chip"><input type="checkbox" name="genre" value="' + v + '"' + (selectedGenres.includes(v) ? " checked" : "") + "><span>" + label + "</span></label>").join("") +
+    "</div>" +
     (isDonghua
       ? '<select name="source" aria-label="المصدر"><option value="">المصدر: AnimXin</option></select>'
       : '<select name="source" aria-label="المصدر"><option value="">المصدر: الكل</option>' +
