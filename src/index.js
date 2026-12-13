@@ -1614,7 +1614,7 @@ async function getSeriesRelations(env, playlistId) {
   if (!series) return { matched: false, reason: "not-in-library" };
   // v2: أُضيف الاحتياطي من صفحة المصدر نفسه (ملخص + أعمال مرتبطة) —
   // مفاتيح v1 القديمة (بلا ملخص غالباً) تُتجاهل وتُعاد تعبئتها.
-  const cacheKey = "relations:v3:" + playlistId;
+  const cacheKey = "relations:v4:" + playlistId;
   const cached = await kvGetJson(env, cacheKey);
   if (cached && cached.fetchedAt) {
     const age = Date.now() - Date.parse(cached.fetchedAt);
