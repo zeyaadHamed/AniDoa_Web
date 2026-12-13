@@ -1802,6 +1802,10 @@ function sameCatalogUrls(prevList, nextList) {
 function sameSeriesPage(prev, next) {
   if (!prev || !next) return false;
   if ((prev.title || "") !== (next.title || "")) return false;
+  // البوستر جزء من المقارنة: كاش بلا بوستر (قبل استخراج
+  // background-image لـ WIT) كان يبقى فارغاً للأبد ما دامت
+  // الحلقات ثابتة (2026-12-13).
+  if ((prev.thumbnail || "") !== (next.thumbnail || "")) return false;
   const prevEps = Array.isArray(prev.episodes) ? prev.episodes : [];
   const nextEps = Array.isArray(next.episodes) ? next.episodes : [];
   if (prevEps.length !== nextEps.length) return false;
