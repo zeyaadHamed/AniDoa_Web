@@ -2335,7 +2335,7 @@ async function mergeLatestEpisodesIntoSeries(env, providerId, seriesTitle, episo
   for (const ep of Array.isArray(episodes) ? episodes : []) {
     if (!ep || typeof ep !== "object") continue;
     const url = ep.sourceUrl || ep.url || "";
-    if (!url) continue;
+    if (!url && !ep.videoId) continue;
     let videoId = ep.videoId || (await canonicalVideoId(providerId, url));
     // سجل مخزّن قد يحمل نفس videoId لعدة حلقات (Touch 65-70):
     // يُعاد حسابه من رابط الحلقة حتى يفتح كل زر حلقته فعلاً.
