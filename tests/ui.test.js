@@ -203,13 +203,7 @@ describe("renderExternalWatchPage", () => {
     assert.ok(html.includes('class="series-poster"'), "series poster missing");
     assert.ok(html.includes('id="seriesSynopsis"'), "synopsis container missing");
     assert.ok(html.includes('class="ep-grid"'), "numbered episode grid missing");
-    assert.ok(html.includes('id="seriesSections"'), "relations sections container missing");
-    assert.ok(html.includes('id="relNextSection"'), "next-season section missing");
-    assert.ok(html.includes('id="relMoviesSection"'), "related-movies section missing");
-    assert.ok(html.includes('id="relRecsSection"'), "recommendations section missing");
-    assert.ok(html.includes("/api/relations?playlist="), "relations fetch missing");
-    assert.ok(html.includes("الموسم القادم"), "next-season heading missing");
-    assert.ok(html.includes("اقتراحات مشابهة"), "recommendations heading missing");
+    assert.ok(!html.includes('id="seriesSections"'), "relations belong on series page only");
   });
 
   it("shows a note when the series is truncated at 2000 episodes", () => {
@@ -318,8 +312,7 @@ describe("renderExternalWatchPage", () => {
     assert.ok(!html.includes('id="manualAdminSecret"'), "admin password field must be gone");
     assert.ok(!html.includes("adminSecret"), "no admin secret references in the external watch page");
     assert.ok(html.includes('class="series-hero"'), "series hero missing");
-    assert.ok(html.includes('id="seriesSections"'), "relations sections missing");
-    assert.ok(html.includes("/api/relations?playlist="), "relations fetch missing");
+    assert.ok(!html.includes('id="seriesSections"'), "relations belong on series page only");
   });
 
   it("offers a player switcher with verified badges and auto-advance to the next player", () => {
