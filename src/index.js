@@ -1824,6 +1824,9 @@ async function fetchGenreTitles(env, genre) {
   const cached = await kvGetJson(env, key);
   if (cached && Array.isArray(cached.titles)) return new Set(cached.titles);
   const titles = new Set();
+  // AniList محجوب من مخرج الـ Worker ويرمي استثناءً لا رداً —
+  // بلا try/catch كان يسقط الدالة كلها قبل بدائل Jikan/Kitsu.
+  try {
   for (let page = 1; page <= 4; page++) {
     const response = await fetch("https://graphql.anilist.co", {
       method: "POST",
@@ -1843,6 +1846,9 @@ async function fetchGenreTitles(env, genre) {
       if (t.romaji) titles.add(normalizeSeriesName(t.romaji));
       if (t.english) titles.add(normalizeSeriesName(t.english));
     }
+  }
+  } catch {
+    // يُكمل إلى البدائل أدناه.
   }
   if (!titles.size) {
     // AniList محجوب من مخرج الـ Worker (تحقق حي 2026-12-13) —
