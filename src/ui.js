@@ -1401,8 +1401,7 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
             "&episode=" + encodeURIComponent(episode.videoId);
         return base + (base.includes("?") ? "&" : "?") + "range=" + page;
       }),
-    }) +
-    relationsSectionsHtml();
+    });
 
   const script =
     "<script>\n" +
@@ -1496,9 +1495,7 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
     "var nextPlayerBtn=document.getElementById('nextPlayerBtn'); if(nextPlayerBtn){nextPlayerBtn.addEventListener('click',function(){tryNextPlayer('');});}\n" +
     "onEl('manualBtn','click',async function(){var btn=this;var alert=document.getElementById('manualAlert');var text=document.getElementById('srtText').value.trim();if(!text||text.length<10){alert.className='alert show error';alert.textContent='ارفع ملف SRT أو الصق الترجمة أولاً.';return;}btn.disabled=true;btn.textContent='جارٍ الترجمة...';try{var response=await fetch('/api/translate-manual',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({videoId:CURRENT_VIDEO_ID,playlistId:PLAYLIST_ID,srtText:text})});var data=await response.json();if(!response.ok)throw new Error(data.error||'فشلت الترجمة.');subtitles=Array.isArray(data.subtitles)?data.subtitles:[];var dlb2=document.getElementById('downloadSrtBtn');if(dlb2)dlb2.disabled=!subtitles.length;alert.className='alert show success';alert.textContent='تمت ترجمة الملف وحفظه ('+subtitles.length+' سطراً).';showStatus('الترجمة العربية جاهزة ومتزامنة مع الفيديو.','success');}catch(error){alert.className='alert show error';alert.textContent=error.message||'فشلت الترجمة.';}finally{btn.disabled=false;btn.textContent='ترجم الآن';}});\n" +
     "onEl('downloadSrtBtn','click',function(){if(!subtitles.length)return;var lines=[];function stamp(s){var ms=Math.max(0,Math.round(s*1000));var h=Math.floor(ms/3600000);var m=Math.floor((ms%3600000)/60000);var sec=Math.floor((ms%60000)/1000);var milli=ms%1000;return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(sec).padStart(2,'0')+','+String(milli).padStart(3,'0');}subtitles.forEach(function(cue,i){lines.push(String(i+1),stamp(cue.start+offset)+' --> '+stamp(cue.end+offset),cue.text,'');});var blob=new Blob(['\\uFEFF'+lines.join('\\n')],{type:'text/plain;charset=utf-8'});var url=URL.createObjectURL(blob);var a=document.createElement('a');a.href=url;a.download='AniDoa-'+CURRENT_VIDEO_ID+'.srt';a.click();URL.revokeObjectURL(url);});\n" +
-    relationsLoaderScript() +
     "markWatchedEpisode();\n" +
-    "loadRelations();\n" +
     "try{updateSubtitleSourceUI();}catch(e){}\n" +
     "try{if(PROVIDER_ID==='animxin')loadCachedSubtitles();}catch(e){}\n" +
     "if(typeof startPlayer===\"function\"){startPlayer();}else{showStatus(\"تعذر تهيئة المشغل.\",\"error\");}\n" +
