@@ -2513,6 +2513,17 @@ export default {
         const providers = ["anime4up", "witanime", "animxin", "shahiid"];
         const results = await Promise.all(providers.map((id) => kvGetJson(env, "catalog:latest:" + id)));
         const syncState = await getSyncState(env);
+        // سجلات مخزّنة قبل ترقيم الحلقات (2026-12-13) تفتقد
+        // episodeNumber ولا تُعاد كتابتها ما دام المحتوى ثابتاً —
+        // يُشتق الرقم وقت القراءة حتى تظهر شارة "الحلقة N" دائماً.
+        for (const record of results) {
+          if (!record || !Array.isArray(record.episodes)) continue;
+          record.episodes = record.episodes.map((episode) =>
+            typeof episode.episodeNumber === "number"
+              ? episode
+              : { ...episode, episodeNumber: parseEpisodeNumber(episode.title, episode.url) }
+          );
+        }
         // نفس الحلقة من مصدرين بطاقة واحدة في الرئيسية.
         return jsonResponse({ providers: dedupeLatestAcrossProviders(results.filter(Boolean)), sync: syncState });
       }
