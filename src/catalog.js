@@ -2387,8 +2387,11 @@ export function filterIrrelevantLiveResults(results, query) {
   const foldedQuery = queryTokens.map(fold);
   return items.filter((item) => {
     const title = String((item && item.title) || "");
-    if (/[\u0600-\u06FF]/.test(title)) return true;
-    const titleTokens = normalizeSeriesName(title).split(" ").filter(Boolean).map(fold);
+    // عنوان عربي خالص يبقى؛ أما لاتيني بلفافة عربية ("… مترجم")
+    // فيُحكم على رموزه اللاتينية وحدها.
+    const latinPart = title.replace(/[\u0600-\u06FF]+/g, " ");
+    if (!/[a-z]/i.test(latinPart)) return true;
+    const titleTokens = normalizeSeriesName(latinPart).split(" ").filter(Boolean).map(fold);
     return foldedQuery.some((qt) =>
       titleTokens.some(
         (tt) => tt === qt || (qt.length >= 3 && tt.length >= 3 && (tt.startsWith(qt) || qt.startsWith(tt)))

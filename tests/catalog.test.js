@@ -2201,16 +2201,17 @@ describe("Batch 3.2: Shahiid Anime provider (2026-12-08)", () => {
   it("filterIrrelevantLiveResults drops zero-overlap Latin junk only (2026-12-13)", () => {
     const items = [
       { title: "Naruto: Shippuuden مترجم", kind: "series" },
-      { title: "Futsutsuka na Akujo dewa Gozaimasu ga", kind: "series" },
+      { title: "Futsutsuka na Akujo dewa Gozaimasu ga: Suuguu Chouso Torikae Den مترجم", kind: "series" },
       { title: "Naruto Shippuden OVA", kind: "series" },
+      { title: "ناروتو شيبودن", kind: "series" },
     ];
     assert.deepEqual(
       filterIrrelevantLiveResults(items, "naruto shippuden").map((i) => i.title),
-      ["Naruto: Shippuuden مترجم", "Naruto Shippuden OVA"]
+      ["Naruto: Shippuuden مترجم", "Naruto Shippuden OVA", "ناروتو شيبودن"]
     );
     // استعلام أحادي (اختصار) لا يُرشَّح، والعربي لا يُرشَّح.
-    assert.equal(filterIrrelevantLiveResults(items, "dbz").length, 3);
-    assert.equal(filterIrrelevantLiveResults(items, "ناروتو شيبودن").length, 3);
+    assert.equal(filterIrrelevantLiveResults(items, "dbz").length, 4);
+    assert.equal(filterIrrelevantLiveResults(items, "ناروتو شيبودن").length, 4);
   });
 });
 
