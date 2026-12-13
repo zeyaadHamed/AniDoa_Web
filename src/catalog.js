@@ -3420,7 +3420,6 @@ function playerFromEmbedUrl(src, finalUrl, playerIdFallback) {
     ["megamax.me", "MegaMax"],
     ["uqload.vc", "Uqload"],
     ["uqload.io", "Uqload"],
-    ["mp4upload.com", "Mp4upload"],
     ["vkvideo.ru", "VK"],
     ["voe.sx", "Voe"],
     ["doodstream.com", "Doodstream"],
