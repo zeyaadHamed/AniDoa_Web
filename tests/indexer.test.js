@@ -11,6 +11,8 @@ import {
   stepCatalogIndex,
   loadCatalogIndex,
   loadDonghuaTitleSet,
+  healIndexTitles,
+  INDEX_KEY,
   INDEX_META_KEY,
 } from "../src/indexer.js";
 
@@ -237,6 +239,72 @@ test("stepCatalogIndex walks AnimXin once when the walk is done but the series i
   const again = await stepCatalogIndex(env, "animxin", mockFetch({}));
   assert.equal(again.done, true);
   assert.equal(again.added, 0);
+});
+
+test("healIndexTitles corrects garbled slug titles and thumbnails from live search (2026-12-13)", async () => {
+  const env = {
+    ANIDOA_KV: makeKv({
+      [INDEX_KEY("anime4up")]: JSON.stringify({
+        version: 1,
+        entries: {
+          "drdfagon bqsall fdz": {
+            providerId: "anime4up",
+            title: "Drdfagon Bqsall Fdz",
+            url: "https://animee4up.com/anime/drdfagon-bqsall-fdz/",
+            thumbnail: "",
+            kind: "series",
+            fromIndex: true,
+          },
+        },
+      }),
+    }),
+  };
+  const healed = await healIndexTitles(env, "anime4up", [
+    {
+      providerId: "anime4up",
+      title: "Dragon Ball Z",
+      url: "https://animee4up.com/anime/drdfagon-bqsall-fdz/",
+      thumbnail: "https://animee4up.com/wp-content/uploads/dbz.jpg",
+      kind: "series",
+    },
+  ]);
+  assert.equal(healed, 1);
+  const entries = await loadCatalogIndex(env, "anime4up");
+  assert.equal(entries["dragon ball z"].title, "Dragon Ball Z");
+  assert.equal(entries["dragon ball z"].thumbnail, "https://animee4up.com/wp-content/uploads/dbz.jpg");
+  assert.equal(entries["drdfagon bqsall fdz"], undefined, "the garbled key is replaced, not duplicated");
+});
+
+test("healIndexTitles never replaces a clean Latin title with an Arabic-wrapped one", async () => {
+  const env = {
+    ANIDOA_KV: makeKv({
+      [INDEX_KEY("witanime")]: JSON.stringify({
+        version: 1,
+        entries: {
+          "dragon ball z": {
+            providerId: "witanime",
+            title: "Dragon Ball Z",
+            url: "https://witanime.onl/anime/dragon-ball-z/",
+            thumbnail: "https://witanime.onl/dbz.jpg",
+            kind: "series",
+            fromIndex: true,
+          },
+        },
+      }),
+    }),
+  };
+  const healed = await healIndexTitles(env, "witanime", [
+    {
+      providerId: "witanime",
+      title: "انمي Dragon Ball Z مترجم اون لاين",
+      url: "https://witanime.onl/anime/dragon-ball-z/",
+      thumbnail: "",
+      kind: "series",
+    },
+  ]);
+  assert.equal(healed, 0);
+  const entries = await loadCatalogIndex(env, "witanime");
+  assert.equal(entries["dragon ball z"].title, "Dragon Ball Z");
 });
 
 test("stepCatalogIndex does not advance the cursor on fetch failure", async () => {

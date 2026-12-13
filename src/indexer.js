@@ -507,6 +507,68 @@ export async function loadCatalogIndex(env, providerId) {
   return data.entries || {};
 }
 
+const ARABIC_SCRIPT = /[\u0600-\u06FF]/;
+
+/**
+ * تصحيح ذاتي لعناوين الفهرس من نتائج البحث الحي (2026-12-13):
+ * عناوين Anime4Up في الفهرس مشتقة من سلَغات مشوَّشة عمداً
+ * (drdfagon-bqsall-fdz ← "Drdfagon Bqsall Fdz") فلا تطابق العنوان
+ * التام أبداً، ووقت خنق المصدر يختفي المسلسل من البحث رغم وجوده
+ * في الفهرس. كل بحث حي ناجح يصحح عنوان الإدخال ذي الرابط نفسه
+ * وبوستره إن غاب — كتابة واحدة عند التغيّر فقط، عبر حارس الميزانية.
+ * لا يُستبدل عنوان لاتيني نظيف بعنوان عربي ملفوف (WIT/Shahiid)
+ * حتى لا تنكسر مطابقة العنوان التام.
+ */
+export async function healIndexTitles(env, providerId, liveItems) {
+  const items = (Array.isArray(liveItems) ? liveItems : []).filter(
+    (item) => item && item.kind === "series" && item.url && item.title
+  );
+  if (!items.length) return 0;
+  const data = await loadIndexData(env, providerId);
+  const entries = data.entries || {};
+  const urlKeyOf = (url) => String(url || "").toLowerCase().replace(/\/+$/, "");
+  const keyByUrl = new Map();
+  for (const [key, entry] of Object.entries(entries)) {
+    if (entry && entry.url) keyByUrl.set(urlKeyOf(entry.url), key);
+  }
+  let healed = 0;
+  let changed = false;
+  for (const item of items) {
+    if (healed >= 30) break;
+    const key = keyByUrl.get(urlKeyOf(item.url));
+    if (!key) continue;
+    const entry = entries[key];
+    if (!entry) continue;
+    let touched = false;
+    if (!entry.thumbnail && item.thumbnail) {
+      entry.thumbnail = item.thumbnail;
+      touched = true;
+    }
+    const liveTitle = String(item.title).trim();
+    if (normalizeSeriesName(entry.title) !== normalizeSeriesName(liveTitle)) {
+      const liveArabic = ARABIC_SCRIPT.test(liveTitle);
+      const entryArabic = ARABIC_SCRIPT.test(String(entry.title || ""));
+      if (!(liveArabic && !entryArabic)) {
+        const newKey = normalizeSeriesName(liveTitle);
+        const clash = newKey && newKey !== key ? entries[newKey] : null;
+        if (newKey && (!clash || urlKeyOf(clash.url) === urlKeyOf(item.url))) {
+          delete entries[key];
+          entry.title = liveTitle;
+          entries[newKey] = entry;
+          keyByUrl.set(urlKeyOf(item.url), newKey);
+          touched = true;
+        }
+      }
+    }
+    if (touched) {
+      healed++;
+      changed = true;
+    }
+  }
+  if (changed) await saveIndexData(env, providerId, data);
+  return healed;
+}
+
 export async function loadDonghuaTitleSet(env) {
   const data = await kvGetJsonLocal(env, DONGHUA_TITLES_KEY);
   const titles = data && Array.isArray(data.titles) ? data.titles : [];

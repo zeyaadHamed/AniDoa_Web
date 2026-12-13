@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, normalizeProviderSeriesUrl, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isSynopsisBoilerplate, isPreviewLink, isArchiveOrNavLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks, shahiidSeasonLinkScore, shahiidSeasonSlugCandidates, stripSlugGibberishSuffix, humanizeSlug, fixBareEpisodeTitles, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries, isGenericPlaceholderImage, extractSeriesBodyPoster, ensureExactTitleFromIndex } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, normalizeProviderSeriesUrl, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isSynopsisBoilerplate, isPreviewLink, isArchiveOrNavLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks, shahiidSeasonLinkScore, shahiidSeasonSlugCandidates, stripSlugGibberishSuffix, humanizeSlug, fixBareEpisodeTitles, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries, isGenericPlaceholderImage, extractSeriesBodyPoster, ensureExactTitleFromIndex, cleanLatestEpisodeTitle, filterIrrelevantLiveResults } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -2176,6 +2176,41 @@ describe("Batch 3.2: Shahiid Anime provider (2026-12-08)", () => {
     assert.equal(isArchiveOrNavLink("أي عنوان", "https://shahiid-anime.net/episodes/"), true, "archive root path alone is enough");
     assert.equal(isArchiveOrNavLink("Touch — الحلقة 69", "https://witanime.onl/episode/touch-69/"), false);
     assert.equal(isArchiveOrNavLink("أنمي Dreamland الحلقة 9 مترجمة", "https://shahiid-anime.net/episodes/dreamland-ep-9/"), false);
+  });
+
+  it("cleanLatestEpisodeTitle un-garbles AnimXin duplicated latest titles (2026-12-13)", () => {
+    assert.equal(
+      cleanLatestEpisodeTitle("Ep 204 Sub A Record Of Mortal’s Journey To Immortality New A Record Of Mortal’s Journey To Immortality 204"),
+      "A Record Of Mortal’s Journey To Immortality Episode 204"
+    );
+    assert.equal(cleanLatestEpisodeTitle("Ep 12 Sub Some Series"), "Some Series Episode 12");
+    assert.equal(cleanLatestEpisodeTitle("Renegade Immortal Episode 170"), "Renegade Immortal Episode 170");
+    assert.equal(cleanLatestEpisodeTitle("أنمي Dreamland الحلقة 9 مترجمة"), "أنمي Dreamland الحلقة 9 مترجمة");
+  });
+
+  it("fetchProviderLatest numbers episodes for every provider and drops cards without an episode (2026-12-13)", async () => {
+    const html =
+      '<a href="https://animxin.asia/renegade-immortal-episode-170-indonesia-english-sub/">Renegade Immortal Episode 170</a>' +
+      '<a href="https://animxin.asia/immortality-season-5-episode-26-indonesia-english-sub-2/">Immortality Season 5</a>' +
+      '<a href="https://animxin.asia/slay-the-gods-episode-special/">Slay the Gods</a>';
+    const latest = await fetchProviderLatest("animxin", async () => new Response(html, { status: 200 }));
+    assert.equal(latest.episodes.length, 2, "the card with no episode number anywhere leaves the latest feed");
+    assert.deepEqual(latest.episodes.map((e) => e.episodeNumber), [170, 26], "numbers derive from title or URL");
+  });
+
+  it("filterIrrelevantLiveResults drops zero-overlap Latin junk only (2026-12-13)", () => {
+    const items = [
+      { title: "Naruto: Shippuuden مترجم", kind: "series" },
+      { title: "Futsutsuka na Akujo dewa Gozaimasu ga", kind: "series" },
+      { title: "Naruto Shippuden OVA", kind: "series" },
+    ];
+    assert.deepEqual(
+      filterIrrelevantLiveResults(items, "naruto shippuden").map((i) => i.title),
+      ["Naruto: Shippuuden مترجم", "Naruto Shippuden OVA"]
+    );
+    // استعلام أحادي (اختصار) لا يُرشَّح، والعربي لا يُرشَّح.
+    assert.equal(filterIrrelevantLiveResults(items, "dbz").length, 3);
+    assert.equal(filterIrrelevantLiveResults(items, "ناروتو شيبودن").length, 3);
   });
 });
 

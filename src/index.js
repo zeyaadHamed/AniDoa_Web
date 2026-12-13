@@ -40,11 +40,12 @@
 
 import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT, createSubtitleDebug, filterGarbageCues, fetchDmArabicCues, computeCaptionOffset, SUB_CACHE_VERSION, normalizeCueTimings } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
-import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, normalizeProviderSeriesUrl, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists, latestEpisodeSeriesTitle, cleanCatalogTitle, stripSlugGibberishSuffix, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries, ensureExactTitleFromIndex } from "./catalog.js";
+import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, normalizeProviderSeriesUrl, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists, latestEpisodeSeriesTitle, cleanCatalogTitle, stripSlugGibberishSuffix, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries, ensureExactTitleFromIndex, filterIrrelevantLiveResults } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
 import {
   stepCatalogIndex,
   loadCatalogIndex,
+  healIndexTitles,
   loadDonghuaTitleSet,
   searchCatalogIndex,
   isDonghuaTitle,
@@ -1598,7 +1599,18 @@ async function searchWithIndex(env, providerId, query) {
       error: error && error.message ? error.message : "تعذر البحث",
     };
   }
+  // ترشيح صلة خفيف لنتائج البحث الحي — انظر filterIrrelevantLiveResults.
+  if (live.results && live.results.length) {
+    live = { ...live, results: filterIrrelevantLiveResults(live.results, query) };
+  }
   if (providerId === "anime4up" || providerId === "witanime" || providerId === "shahiid" || providerId === "animxin") {
+    // تصحيح عناوين الفهرس المشوَّشة من هذا البحث الحي الناجح قبل
+    // قراءة الفهرس — فشله لا يُفشل البحث أبداً.
+    try {
+      await healIndexTitles(env, providerId, live.results || []);
+    } catch {
+      /* الفهرس تحسين فقط */
+    }
     try {
       const entries = await loadCatalogIndexWithRetry(env, providerId);
       // Batch E (2026-12-08): حد 10 كان يقطع نتائج الفهرس عندما

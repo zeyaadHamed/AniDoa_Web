@@ -595,6 +595,23 @@ export function isArchiveOrNavLink(title, url) {
 }
 
 /**
+ * تنظيف عنوان حلقة في "أحدث الحلقات" (فحص 2026-12-13): AnimXin
+ * يكتب أحياناً "Ep 204 Sub <الاسم> New <الاسم> 204" فيظهر الاسم
+ * مكرراً مشوَّشاً على البطاقة. يُعاد إلى "<الاسم> Episode 204".
+ * أي عنوان آخر يمر كما هو.
+ */
+export function cleanLatestEpisodeTitle(title) {
+  const text = String(title || "").trim();
+  const dup = text.match(/^Ep\.?\s+(\d{1,4})\s+Sub\s+(.+?)\s+New\s+\2\s+\1$/i);
+  if (dup) return dup[2].trim() + " Episode " + dup[1];
+  const prefixed = text.match(/^Ep\.?\s+(\d{1,4})\s+Sub\s+(.+)$/i);
+  if (prefixed && !/episode\s*\d/i.test(prefixed[2])) {
+    return prefixed[2].trim() + " Episode " + prefixed[1];
+  }
+  return text;
+}
+
+/**
  * عدد صفحات ترقيم حلقات صفحة مسلسل: أعلى N في روابط
  * "<مسار المسلسل>page/N/" داخل الصفحة نفسها (ترقيم ووردبريس، كما
  * في Anime4Up). تُرجع 1 عند غياب أي رابط ترقيم — فلا تُجلب صفحات
@@ -1668,6 +1685,22 @@ export async function fetchProviderLatest(providerId, fetchImpl = fetch) {
       fixBareEpisodeTitles(episodes, providerId);
       episodes = episodes
         .filter((item) => !BARE_EPISODE_TITLE.test(String(item.title || "").trim()))
+        // تنظيف عناوين AnimXin المشوَّشة ("Ep 204 Sub X New X 204"
+        // ← "X Episode 204") واشتقاق رقم الحلقة لكل المصادر حتى
+        // تظهر شارة "الحلقة N" على كل البطاقات، وإسقاط بطاقات
+        // المسلسلات بلا رقم حلقة من قائمة "أحدث الحلقات"
+        // (فحص 2026-12-13: 7 بطاقات مسلسلات في ذيل قائمة الدونغهوا).
+        .map((item) => {
+          const title = cleanLatestEpisodeTitle(item.title);
+          const episodeNumber =
+            typeof item.episodeNumber === "number" ? item.episodeNumber : parseEpisodeNumber(title, item.url);
+          return { ...item, title, episodeNumber };
+        })
+        .filter(
+          (item) =>
+            typeof item.episodeNumber === "number" ||
+            /(?:الحلقة|حلقة|episode|ep\.?\s*\d)/i.test(String(item.title || ""))
+        )
         .slice(0, 30)
         .map((item, index) => ({ ...item, position: index }));
       if (providerId === "anime4up") {
@@ -2337,6 +2370,33 @@ function foldedTitleKey(value) {
  * مصدر يقدّمه بدل أن يحجبه مصدر واحد. لا يمسّ غير المسلسلات ولا
  * يكرّر رابطاً موجوداً أصلاً.
  */
+/**
+ * ترشيح صلة خفيف لنتائج البحث الحي (2026-12-13): بحث Shahiid الحي
+ * يرجع نتائج لا علاقة لها بالاستعلام ("Futsutsuka na Akujo…" لبحث
+ * "naruto shippuden"). استعلام لاتيني من كلمتين فأكثر + عنوان لاتيني
+ * بلا أي رمز مشترك (بعد طيّ الحروف المضاعفة) = خردة تُسقط.
+ * العناوين العربية والاستعلامات العربية/الأحادية لا تُمس
+ * (اختصارات مثل "dbz" تبقى).
+ */
+export function filterIrrelevantLiveResults(results, query) {
+  const items = Array.isArray(results) ? results : [];
+  const queryTokens = normalizeSeriesName(query).split(" ").filter(Boolean);
+  const latinQuery = queryTokens.length >= 2 && queryTokens.every((t) => /^[a-z0-9]+$/.test(t));
+  if (!latinQuery) return items;
+  const fold = (t) => t.replace(/(.)\1+/g, "$1");
+  const foldedQuery = queryTokens.map(fold);
+  return items.filter((item) => {
+    const title = String((item && item.title) || "");
+    if (/[\u0600-\u06FF]/.test(title)) return true;
+    const titleTokens = normalizeSeriesName(title).split(" ").filter(Boolean).map(fold);
+    return foldedQuery.some((qt) =>
+      titleTokens.some(
+        (tt) => tt === qt || (qt.length >= 3 && tt.length >= 3 && (tt.startsWith(qt) || qt.startsWith(tt)))
+      )
+    );
+  });
+}
+
 export function ensureExactTitleSeries(allItems, merged, query) {
   const exactTitle = foldedTitleKey(query);
   const out = Array.isArray(merged) ? merged : [];
