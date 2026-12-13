@@ -81,6 +81,10 @@ const POSTER_URL_CLIENT_SCRIPT =
  * الصورة من blob ويرسل منارة 200 (دليل تعافٍ)، وفشله يرسل منارة
  * بالحالة الفعلية بعدّاد منفصل (10 كحد أقصى) حتى لا يزاحم منارات
  * الفشل الأولى.
+ *
+ * Batch H (2026-12-13) — كل البوسترات كانت تعيد المحاولة في اللحظة
+ * نفسها (قطيع متزامن يخنق الأصل من جديد عند كل موعد): التأخيرات
+ * الآن بعشوائية 0.5×–1.5× والإنعاش +0–120ث حتى تتوزع المحاولات.
  */
 const POSTER_ERROR_SCRIPT =
   "<script id=\"anidoa-poster-fallback\">\n" +
@@ -93,7 +97,7 @@ const POSTER_ERROR_SCRIPT =
   "if(!img||!img.dataset.posterSrc)return;\n" +
   "var rv=parseInt(img.dataset.posterRevive||\"0\",10)||0;\n" +
   "if(rv>=2)return;img.dataset.posterRevive=String(rv+1);\n" +
-  "setTimeout(function(){try{if(!img.isConnected||img.src.indexOf('data:image/svg')!==0)return;fetch(img.dataset.posterSrc,{cache:'reload'}).then(function(r){if(r&&r.ok){return r.blob().then(function(b){img.onerror=null;img.src=URL.createObjectURL(b);anidoaPosterDiag(img.dataset.posterSrc,200,true);});}anidoaPosterDiag(img.dataset.posterSrc,r?r.status:0,true);if(rv<1)anidoaPosterRevive(img);}).catch(function(){anidoaPosterDiag(img.dataset.posterSrc,0,true);if(rv<1)anidoaPosterRevive(img);});}catch(e){}},300000);\n" +
+  "setTimeout(function(){try{if(!img.isConnected||img.src.indexOf('data:image/svg')!==0)return;fetch(img.dataset.posterSrc,{cache:'reload'}).then(function(r){if(r&&r.ok){return r.blob().then(function(b){img.onerror=null;img.src=URL.createObjectURL(b);anidoaPosterDiag(img.dataset.posterSrc,200,true);});}anidoaPosterDiag(img.dataset.posterSrc,r?r.status:0,true);if(rv<1)anidoaPosterRevive(img);}).catch(function(){anidoaPosterDiag(img.dataset.posterSrc,0,true);if(rv<1)anidoaPosterRevive(img);});}catch(e){}},300000+Math.floor(Math.random()*120000));\n" +
   "}catch(e){}}\n" +
   "function anidoaPosterDiag(u,status,revive){try{\n" +
   "if(revive){if(!window.__anidoaPosterDiagReviveCount)window.__anidoaPosterDiagReviveCount=0;if(window.__anidoaPosterDiagReviveCount>=10)return;window.__anidoaPosterDiagReviveCount++;}\n" +
@@ -108,7 +112,7 @@ const POSTER_ERROR_SCRIPT =
   "if(img.dataset.retryPending==='1')return;\n" +
   "var n=parseInt(img.dataset.retries||\"0\",10)||0;\n" +
   "if(!img.dataset.posterSrc){img.dataset.posterSrc=img.src.replace(/[?&]anidoa-retry=\\d+/g,\"\");}\n" +
-  "if(n<5){img.dataset.retries=String(n+1);img.dataset.retryPending='1';var s=img.dataset.posterSrc;setTimeout(function(){img.dataset.retryPending='0';if(img.isConnected){img.src=s+(s.indexOf(\"?\")>=0?\"&\":\"?\")+\"anidoa-retry=\"+(n+1);}},[1000,3000,8000,30000,90000][n]);return;}\n" +
+  "if(n<5){img.dataset.retries=String(n+1);img.dataset.retryPending='1';var s=img.dataset.posterSrc;setTimeout(function(){img.dataset.retryPending='0';if(img.isConnected){img.src=s+(s.indexOf(\"?\")>=0?\"&\":\"?\")+\"anidoa-retry=\"+(n+1);}},[1000,3000,8000,30000,90000][n]*(0.5+Math.random()));return;}\n" +
   "if(img.dataset.posterDiag==='1'){anidoaPosterPlaceholder(img);return;}\n" +
   "img.dataset.posterDiag='1';\n" +
   "fetch(img.dataset.posterSrc,{cache:'reload'}).then(function(r){if(r&&r.ok){return r.blob().then(function(b){img.onerror=null;img.src=URL.createObjectURL(b);});}anidoaPosterDiag(img.dataset.posterSrc,r?r.status:0);anidoaPosterPlaceholder(img);}).catch(function(){anidoaPosterDiag(img.dataset.posterSrc,0);anidoaPosterPlaceholder(img);});\n" +
@@ -576,7 +580,7 @@ function seriesHeroHtml(series, episode, episodes, currentIndex) {
     '<section class="series-hero">' +
     thumb +
     "<div>" +
-    "<h1>" + escapeHtml(decodeEntities(series.title || "مسلسل")) + "</h1>" +
+    "<h1><bdi>" + escapeHtml(decodeEntities(series.title || "مسلسل")) + "</bdi></h1>" +
     '<div class="series-meta"><span class="badge green">📺 ' + episodes.length + " حلقة</span>" +
     '<span class="badge">' + escapeHtml(sourceLabel) + "</span>" +
     (series.truncated ? '<span class="badge">أول 2000 حلقة</span>' : "") +
@@ -968,12 +972,19 @@ export function renderSeriesPage(series, episodes, options) {
   const rangeHref = rangeBase
     ? (page) => rangeBase + (rangeBase.includes("?") ? "&" : "?") + "range=" + page
     : null;
+  // روابط مشاهدة مسلسل غير مضاف تحمل المصدر ورابطه حتى يسترجع
+  // الخادم الاستيراد عند فتحها (فحص 2026-12-13) — بلا اعتماد على
+  // JavaScript ولا صفحة 404 ميتة للرابط المباشر.
+  const watchRecoveryQuery =
+    !inLibrary && series.providerId && series.sourceUrl
+      ? "&provider=" + encodeURIComponent(series.providerId) + "&url=" + encodeURIComponent(series.sourceUrl)
+      : "";
   const body =
     '<a class="btn small ghost" href="/" style="margin-top:16px;display:inline-block">← الرئيسية</a>' +
     '<section class="series-hero">' +
     thumb +
     "<div>" +
-    "<h1>" + escapeHtml(series.title || "مسلسل") + "</h1>" +
+    "<h1><bdi>" + escapeHtml(series.title || "مسلسل") + "</bdi></h1>" +
     '<div class="series-meta"><span class="badge green">📺 ' + eps.length + " حلقة</span>" +
     '<span class="badge">' + escapeHtml(sourceLabel) + "</span>" +
     seasonBadge +
@@ -984,19 +995,19 @@ export function renderSeriesPage(series, episodes, options) {
     (inLibrary
       ? '<a class="btn" href="/watch?playlist=' + encodeURIComponent(playlistId) + '">▶ شاهد أحدث حلقة</a>' +
         '<button class="btn danger" id="removeFromLibraryBtn" type="button">حذف من المكتبة</button>'
-      : '<button class="btn" id="addToLibraryBtn" type="button">إضافة إلى المكتبة</button>') +
+      : '<a class="btn" href="/watch?playlist=' + encodeURIComponent(playlistId) + watchRecoveryQuery + '">▶ شاهد أحدث حلقة</a>' +
+        '<button class="btn ghost" id="addToLibraryBtn" type="button">إضافة إلى المكتبة</button>') +
     "</div>" +
     '<div id="seriesAlert" class="alert"></div>' +
     "</div></section>" +
     seasonsHtml +
-    episodeGridHtml(series, eps, -1, "", { selectedRange: opts.range || 1, rangeHref }) +
+    episodeGridHtml(series, eps, -1, watchRecoveryQuery, { selectedRange: opts.range || 1, rangeHref }) +
     relationsSectionsHtml();
   const script =
     "<script>\n" +
     "var PLAYLIST_ID = " + safeJsonForHtml(playlistId) + ";\n" +
     "var SERIES_TITLE = " + safeJsonForHtml(series.title || "") + ";\n" +
     "var RELATIONS_URL = " + safeJsonForHtml(relationsUrl) + ";\n" +
-    "var IN_LIBRARY = " + (inLibrary ? "true" : "false") + ";\n" +
     "var PROVIDER_ID = " + safeJsonForHtml(series.providerId || "") + ";\n" +
     "var SOURCE_URL = " + safeJsonForHtml(series.sourceUrl || "") + ";\n" +
     relationsLoaderScript() +
@@ -1009,7 +1020,6 @@ export function renderSeriesPage(series, episodes, options) {
     "if (addBtn) { addBtn.addEventListener('click', function () { addBtn.disabled = true; addBtn.textContent = 'جارٍ الإضافة...'; importSeries().then(function (res) { if (!res.ok) throw new Error(res.data.error || 'تعذّر الاستيراد.'); showSeriesAlert('تمت إضافة ' + (res.data.series && res.data.series.title ? res.data.series.title : '') + ' إلى المكتبة.', 'success'); setTimeout(function () { window.location.reload(); }, 900); }).catch(function (err) { showSeriesAlert(err.message || 'فشل الاستيراد.', 'error'); addBtn.disabled = false; addBtn.textContent = 'إضافة إلى المكتبة'; }); }); }\n" +
     "var removeBtn = document.getElementById('removeFromLibraryBtn');\n" +
     "if (removeBtn) { removeBtn.addEventListener('click', function () { if (removeBtn.getAttribute('data-confirming') !== '1') { removeBtn.setAttribute('data-confirming', '1'); removeBtn.textContent = 'تأكيد الحذف؟'; setTimeout(function () { if (removeBtn.isConnected) { removeBtn.removeAttribute('data-confirming'); removeBtn.textContent = 'حذف من المكتبة'; } }, 30000); setTimeout(function(){var clear=function(ev){if(!removeBtn.contains(ev.target)){removeBtn.removeAttribute('data-confirming');removeBtn.textContent='حذف من المكتبة';document.removeEventListener('click',clear,true);}};document.addEventListener('click',clear,true);},0); return; } removeBtn.disabled = true; removeBtn.textContent = 'جارٍ الحذف...'; fetch('/api/series?playlistId=' + encodeURIComponent(PLAYLIST_ID), { method: 'DELETE' }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); }).then(function (res) { if (!res.ok) throw new Error(res.data.error || 'تعذّر الحذف.'); window.location.href = '/'; }).catch(function (err) { showSeriesAlert(err.message || 'فشل الحذف.', 'error'); removeBtn.disabled = false; removeBtn.removeAttribute('data-confirming'); removeBtn.textContent = 'حذف من المكتبة'; }); }); }\n" +
-    "if (!IN_LIBRARY) { document.querySelectorAll('.ep-num-btn').forEach(function (btn) { btn.addEventListener('click', function (e) { e.preventDefault(); var href = btn.getAttribute('href'); showSeriesAlert('جارٍ إضافة المسلسل إلى المكتبة أولاً...', 'info'); importSeries().then(function (res) { if (!res.ok) throw new Error(res.data.error || 'تعذّر الاستيراد.'); window.location.href = href; }).catch(function (err) { showSeriesAlert(err.message || 'فشل الاستيراد.', 'error'); }); }); }); }\n" +
     "</script>";
   return layout(series.title || "مسلسل", body, script, "");
 }

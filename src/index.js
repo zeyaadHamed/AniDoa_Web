@@ -852,16 +852,19 @@ async function migrateSeriesPlaylistId(env, series, legacyPlaylistId, canonicalP
   return migrated;
 }
 
-async function handleImportProviderSeries(request, env) {
-  const parsed = await readJsonBody(request, MAX_JSON_REQUEST_BYTES);
-  if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
-  const body = parsed.value || {};
-  const providerId = typeof body.providerId === "string" ? body.providerId : "";
-  const sourceUrl = typeof body.url === "string" ? body.url : "";
-  // D2: العنوان كما ظهر في نتيجة البحث — يُمرَّر للجلب فيتحقق من
-  // أن المسلسل المسترجع هو المطلوب فعلاً (Shahiid تربط "Naruto:
-  // Shippuuden" برابط ناروتو الأصلي نفسه).
-  const expectedTitle = typeof body.expectedTitle === "string" ? body.expectedTitle : "";
+function importError(message, status) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
+/**
+ * قلب الاستيراد: يجلب المسلسل من المصدر ويحفظه في المكتبة، ويُرجع
+ * { entry, series }. يستعمله زر الإضافة (POST /api/catalog/import)
+ * واسترجاع المشاهدة في handleWatch — مسار واحد لا مساران يتباعدان.
+ * الأخطاء تُرمى مع status (422 إدخال/رفض، 502 فشل مصدر).
+ */
+async function importProviderSeries(env, providerId, sourceUrl, expectedTitle) {
   let found;
   try {
     found = await fetchProviderSeries(providerId, sourceUrl, fetch, true, { expectedTitle });
@@ -869,21 +872,21 @@ async function handleImportProviderSeries(request, env) {
     // D2: رفض الأرشيف خطأ إدخال (422) لا عطل خادم (502) — الرسالة
     // نفسها تُعرض للمستخدم.
     if (error && error.message && String(error.message).includes("أرشيف مواسم")) {
-      return errorResponse(error.message, 422);
+      throw importError(error.message, 422);
     }
     console.error("[AniDoa] Provider import failed:", error && error.message);
-    return errorResponse(error && error.message ? error.message : "فشل استيراد المسلسل.", 502);
+    throw importError(error && error.message ? error.message : "فشل استيراد المسلسل.", 502);
   }
   try {
-    if (!found.episodes.length) return errorResponse("لم أجد حلقات قابلة للاستيراد في صفحة المسلسل.", 422);
+    if (!found.episodes.length) throw importError("لم أجد حلقات قابلة للاستيراد في صفحة المسلسل.", 422);
     // D2: أرشيف مواسم ليس مسلسلاً، وعنوان مسترجع لا يطابق العنوان
     // المطلوب ليس المسلسل المطلوب — يُرفض الاستيراد بدل إضافة عمل
     // خاطئ إلى المكتبة (ناروتو الأصلي بدل شيبودن، أرشيف 73 حلقة).
     if (providerId === "shahiid" && isShahiidArchiveTitle(found.title)) {
-      return errorResponse("هذه صفحة أرشيف مواسم لا مسلسل — افتح صفحة الموسم نفسها وأضفها.", 422);
+      throw importError("هذه صفحة أرشيف مواسم لا مسلسل — افتح صفحة الموسم نفسها وأضفها.", 422);
     }
     if (providerId === "shahiid" && expectedTitle && !shahiidTitlesMatch(expectedTitle, found.title)) {
-      return errorResponse("العنوان المسترجع «" + found.title + "» لا يطابق «" + expectedTitle + "» — لم يُستورد حتى لا يُضاف مسلسل خاطئ. جرّب فتح صفحة المسلسل نفسها.", 422);
+      throw importError("العنوان المسترجع «" + found.title + "» لا يطابق «" + expectedTitle + "» — لم يُستورد حتى لا يُضاف مسلسل خاطئ. جرّب فتح صفحة المسلسل نفسها.", 422);
     }
     const playlistId = await canonicalSeriesId(providerId, found.sourceUrl);
     // ترحيل إدخال إرث: نفس المسلسل مخزّن تحت معرّف مرآة قديم — يُحذف
@@ -973,10 +976,29 @@ async function handleImportProviderSeries(request, env) {
       else freshIndex.unshift(entry);
       await saveSeriesIndex(env, freshIndex, WRITE_KIND_ESSENTIAL);
     }
+    return { entry, series };
+  } catch (error) {
+    if (error && error.status) throw error;
+    console.error("[AniDoa] Provider import failed:", error && error.message);
+    throw importError(error && error.message ? error.message : "فشل استيراد المسلسل.", 502);
+  }
+}
+
+async function handleImportProviderSeries(request, env) {
+  const parsed = await readJsonBody(request, MAX_JSON_REQUEST_BYTES);
+  if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
+  const body = parsed.value || {};
+  const providerId = typeof body.providerId === "string" ? body.providerId : "";
+  const sourceUrl = typeof body.url === "string" ? body.url : "";
+  // D2: العنوان كما ظهر في نتيجة البحث — يُمرَّر للجلب فيتحقق من
+  // أن المسلسل المسترجع هو المطلوب فعلاً (Shahiid تربط "Naruto:
+  // Shippuuden" برابط ناروتو الأصلي نفسه).
+  const expectedTitle = typeof body.expectedTitle === "string" ? body.expectedTitle : "";
+  try {
+    const { entry } = await importProviderSeries(env, providerId, sourceUrl, expectedTitle);
     return jsonResponse({ ok: true, message: "تمت إضافة المسلسل إلى مكتبة AniDoa.", series: entry });
   } catch (error) {
-    console.error("[AniDoa] Provider import failed:", error && error.message);
-    return errorResponse(error && error.message ? error.message : "فشل استيراد المسلسل.", 502);
+    return errorResponse(error && error.message ? error.message : "فشل استيراد المسلسل.", (error && error.status) || 502);
   }
 }
 
@@ -1476,7 +1498,7 @@ async function getPopularData(env, providerId, forceRefresh) {
  * إدخالات بلا بوستر تُعرض ببطاقة بديلة حتى تُثري لاحقاً.
  */
 async function mergeIndexIntoBrowse(env, providerId, data) {
-  if (providerId !== "anime4up" && providerId !== "witanime" && providerId !== "shahiid") return data;
+  if (providerId !== "anime4up" && providerId !== "witanime" && providerId !== "shahiid" && providerId !== "animxin") return data;
   try {
     const entries = await loadCatalogIndex(env, providerId);
     const keys = Object.keys(entries || {});
@@ -1541,11 +1563,27 @@ async function getBrowseData(env, providerId, forceRefresh) {
 }
 
 /**
+ * قراءة فهرس مع إعادة محاولة واحدة: قراءة KV عابرة فاشلة كانت تُسقط
+ * تعبئة الفهرس وشبكة الأمان معاً فيختفي المسلسل المطلوب من البحث
+ * رغم وجوده (فحص متصفح 2026-12-13: "dragon ball z" بلا مسلسل
+ * Anime4Up بينما الـ API يرجعه). قراءة KV رخيصة (100 ألف/يوم).
+ */
+async function loadCatalogIndexWithRetry(env, providerId) {
+  try {
+    return await loadCatalogIndex(env, providerId);
+  } catch {
+    await new Promise((res) => setTimeout(res, 200));
+    return loadCatalogIndex(env, providerId);
+  }
+}
+
+/**
  * بحث مصدر مع استشارة فهرسه العميق: البحث الحي أولاً، ثم نتائج الفهرس
  * التي فاتها (عناوين قديمة يفشل بحث المصدر نفسه في إيجادها، مثل
  * "yu yu hakusho" على Anime4Up و"dragon-ball-z" على WIT). نتائج الفهرس
  * تفتح صفحة المسلسل الحقيقية — العدد والبوستر يُجلبان حياً من الصفحة.
- * AnimXin بلا فهرس مسلسلات (خريطة الدونغهوا للمقارنة فقط) فيُبحث حياً.
+ * AnimXin له فهرس مسلسلات من خريطته منذ 2026-12-13 فيُبحث بالفهرس
+ * أيضاً، لا حياً فقط.
  */
 async function searchWithIndex(env, providerId, query) {
   let live;
@@ -1560,9 +1598,9 @@ async function searchWithIndex(env, providerId, query) {
       error: error && error.message ? error.message : "تعذر البحث",
     };
   }
-  if (providerId === "anime4up" || providerId === "witanime" || providerId === "shahiid") {
+  if (providerId === "anime4up" || providerId === "witanime" || providerId === "shahiid" || providerId === "animxin") {
     try {
-      const entries = await loadCatalogIndex(env, providerId);
+      const entries = await loadCatalogIndexWithRetry(env, providerId);
       // Batch E (2026-12-08): حد 10 كان يقطع نتائج الفهرس عندما
       // يرجع البحث الحي قائمة جزئية — "dragon ball z" له 15 مطابقة
       // في فهرس Anime4Up (المسلسل + 14 فيلماً) فكان المسلسل نفسه
@@ -2170,8 +2208,35 @@ async function handleWatch(env, url) {
       404
     );
   }
-  // المكتبة فقط: المسلسلات تُضاف من البحث في المصادر.
-  const series = await kvGetJson(env, "playlist:" + playlistId);
+  let series = await kvGetJson(env, "playlist:" + playlistId);
+  if (!series) {
+    // استرجاع المشاهدة (فحص 2026-12-13): روابط حلقات صفحة مسلسل
+    // غير مضاف تحمل provider+url — يُستورد المسلسل خادمياً ثم
+    // تُعرض الحلقة، بدل صفحة 404 ميتة عند فتح الرابط مباشرة أو
+    // بلا JavaScript (كان الاعتماد على اعتراض نقرة في المتصفح).
+    // لا يُسترجع إلا رابط ولّده الموقع نفسه: المعرف المطلوب يجب
+    // أن يساوي المعرف القانوني للمصدر والرابط معاً.
+    const recoverProvider = url.searchParams.get("provider") || "";
+    const recoverUrl = url.searchParams.get("url") || "";
+    if (recoverProvider && recoverUrl) {
+      const expectedId = await canonicalSeriesId(recoverProvider, recoverUrl).catch(() => "");
+      if (expectedId && expectedId === playlistId) {
+        try {
+          const imported = await importProviderSeries(env, recoverProvider, recoverUrl, "");
+          series = imported.series;
+          playlistId = imported.entry.playlistId;
+        } catch (error) {
+          return htmlResponse(
+            renderErrorPage(
+              "تعذر إضافة المسلسل للمشاهدة",
+              (error && error.message) || "تعذر جلب المسلسل من المصدر."
+            ),
+            (error && error.status) || 502
+          );
+        }
+      }
+    }
+  }
   if (!series) {
     return htmlResponse(
       renderErrorPage(
@@ -2567,7 +2632,7 @@ export default {
             // أخطأت) يُفحص الفهرس مباشرةً ويُلحق المسلسل.
             const withIndex = await ensureExactTitleFromIndex(
               (providerId) => loadCatalogIndex(env, providerId),
-              ["anime4up", "witanime", "shahiid"],
+              ["anime4up", "witanime", "shahiid", "animxin"],
               query,
               restored
             );
@@ -2585,7 +2650,7 @@ export default {
           const singleRestored = ensureExactTitleSeries(singleItems, dedupeCatalogItems(singleItems), query);
           const singleWithIndex = await ensureExactTitleFromIndex(
             (providerId) => loadCatalogIndex(env, providerId),
-            ["anime4up", "witanime", "shahiid"].includes(provider) ? [provider] : [],
+            ["anime4up", "witanime", "shahiid", "animxin"].includes(provider) ? [provider] : [],
             query,
             singleRestored
           );

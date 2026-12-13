@@ -578,6 +578,23 @@ export function isPreviewLink(title, url) {
 }
 
 /**
+ * روابط أرشيف/تنقّل تتسلل إلى "أحدث الحلقات" من الصفحات الرئيسية
+ * (فحص 2026-12-13: بطاقة WIT الأولى "قائمة الحلقات" ← /episode/
+ * وبطاقة Shahiid الأولى "تصفح المزيد ..." ← /episodes/): ليست
+ * حلقات ولا أعمالاً — تُسقط من القائمة قبل العرض. الحكم بالمسار
+ * الأرشيفي العاري أو بعنوان تنقّل صريح وحده.
+ */
+const NAV_LINK_TITLE =
+  /^(?:قائمة الحلقات|تصفح المزيد|جميع الحلقات|أحدث الحلقات|عرض المزيد|المزيد|browse more|view all|load more)[\s.…]*$/i;
+
+export function isArchiveOrNavLink(title, url) {
+  if (NAV_LINK_TITLE.test(String(title || "").trim())) return true;
+  let path = "";
+  try { path = new URL(String(url || "")).pathname; } catch { return false; }
+  return /^\/(?:episode|episodes|anime|series|seasons)\/?$/i.test(path);
+}
+
+/**
  * عدد صفحات ترقيم حلقات صفحة مسلسل: أعلى N في روابط
  * "<مسار المسلسل>page/N/" داخل الصفحة نفسها (ترقيم ووردبريس، كما
  * في Anime4Up). تُرجع 1 عند غياب أي رابط ترقيم — فلا تُجلب صفحات
@@ -1644,6 +1661,13 @@ export async function fetchProviderLatest(providerId, fetchImpl = fetch) {
       let episodes = parseCatalogLinks(html, finalUrl, providerId, "", 1000)
         .filter((item) => item.kind === "episode")
         .filter((item) => !isPreviewLink(item.title, item.url))
+        .filter((item) => !isArchiveOrNavLink(item.title, item.url));
+      // بطاقات WIT تحمل "الحلقة N" عارية بلا اسم مسلسل (فحص
+      // 2026-12-13) — يُشتق الاسم من سلَغ الرابط كما في البحث،
+      // وما بقي عارياً بعد الاشتقاق بطاقة بلا معنى تُسقط.
+      fixBareEpisodeTitles(episodes, providerId);
+      episodes = episodes
+        .filter((item) => !BARE_EPISODE_TITLE.test(String(item.title || "").trim()))
         .slice(0, 30)
         .map((item, index) => ({ ...item, position: index }));
       if (providerId === "anime4up") {
@@ -2286,6 +2310,21 @@ function strictTitleKey(value) {
 }
 
 /**
+ * مفتاح عنوان مطويّ الحروف المكررة لشبكتي أمان العنوان التام:
+ * رومنة المصادر تختلف عن كتابة المستخدم ("Naruto Shippuuden" عند
+ * Anime4Up مقابل بحث "naruto shippuden") والمقارنة الحرفية كانت
+ * تُسقط المسلسل من الشبكتين فيختفي من نتائج "كل المصادر" رغم
+ * وجوده حياً وفهرسياً (فحص 2026-12-13: 3 نتائج Shahiid فقط).
+ * تُطوى الحروف اللاتينية المكررة فقط — الأرقام لا تُطوى حتى لا
+ * يتطابق "Season 11" مع "Season 1"، والغلاف العربي ("جميع حلقات
+ * انمي ... مترجمة") لا يُجرَّد هنا: تجريده يجعل العنوان المغلّف
+ * "تاماً" فيُستعاد بعد الدمج ويظهر العمل صفّين (Batch 1).
+ */
+function foldedTitleKey(value) {
+  return strictTitleKey(value).replace(/([a-z])\1+/g, "$1");
+}
+
+/**
  * بقاء المسلسل ذي العنوان التام بعد الدمج (Batch F، 2026-12-09):
  * دمج الأسماء في dedupeCatalogItems يبقي صفاً واحداً لكل عمل عبر
  * المصادر — فإن كان لإدخال WIT الحي بوسترٌ بينما إدخال Anime4Up
@@ -2299,19 +2338,38 @@ function strictTitleKey(value) {
  * يكرّر رابطاً موجوداً أصلاً.
  */
 export function ensureExactTitleSeries(allItems, merged, query) {
-  const exactTitle = strictTitleKey(query);
+  const exactTitle = foldedTitleKey(query);
   const out = Array.isArray(merged) ? merged : [];
   if (!exactTitle) return out;
   const seenUrls = new Set(
     out.map((item) => String((item && item.url) || "").toLowerCase().replace(/\/+$/, ""))
   );
+  // صف واحد بالعنوان التام لكل مصدر يكفي: المصدر نفسه قد يحمل
+  // صفحتين للعمل نفسه (AnimXin: /shrouding-the-heavens/ و
+  // /anime/shrounding-the-heavens/ بعنوان واحد) فاستعادة الاثنتين
+  // تُظهر العمل مكرراً (فحص 2026-12-13). الاستعادة لتمثيل مصدر
+  // غائب، لا لتكرار مصدر حاضر.
+  const representedProviders = new Set();
+  for (const item of out) {
+    if (
+      item &&
+      typeof item === "object" &&
+      item.kind === "series" &&
+      item.providerId &&
+      foldedTitleKey(item.title) === exactTitle
+    ) {
+      representedProviders.add(item.providerId);
+    }
+  }
   const extra = [];
   for (const item of Array.isArray(allItems) ? allItems : []) {
     if (!item || typeof item !== "object" || item.kind !== "series" || !item.url) continue;
-    if (strictTitleKey(item.title) !== exactTitle) continue;
+    if (foldedTitleKey(item.title) !== exactTitle) continue;
+    if (item.providerId && representedProviders.has(item.providerId)) continue;
     const urlKey = String(item.url).toLowerCase().replace(/\/+$/, "");
     if (!urlKey || seenUrls.has(urlKey)) continue;
     seenUrls.add(urlKey);
+    if (item.providerId) representedProviders.add(item.providerId);
     extra.push(item);
   }
   return extra.length ? [...out, ...extra] : out;
@@ -2376,7 +2434,7 @@ export function extractSeriesBodyPoster(html) {
  * loadIndexFn(providerId) => entries object (key -> {title, url}).
  */
 export async function ensureExactTitleFromIndex(loadIndexFn, providerIds, query, results) {
-  const exactTitle = strictTitleKey(query);
+  const exactTitle = foldedTitleKey(query);
   const out = Array.isArray(results) ? results : [];
   if (!exactTitle) return out;
   const queryNorm = normalizeSeriesName(query);
@@ -2394,7 +2452,7 @@ export async function ensureExactTitleFromIndex(loadIndexFn, providerIds, query,
       typeof item === "object" &&
       item.kind === "series" &&
       item.providerId &&
-      strictTitleKey(item.title) === exactTitle
+      foldedTitleKey(item.title) === exactTitle
     ) {
       represented.add(item.providerId);
     }
@@ -2405,13 +2463,13 @@ export async function ensureExactTitleFromIndex(loadIndexFn, providerIds, query,
   if (!toCheck.length) return out;
   const loaded = await Promise.all(
     toCheck.map(async (providerId) => {
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (let attempt = 0; attempt < 3; attempt++) {
         try {
           return { providerId, entries: await loadIndexFn(providerId) };
         } catch {
-          if (attempt === 0) {
+          if (attempt < 2) {
             try {
-              await new Promise((res) => setTimeout(res, 200));
+              await new Promise((res) => setTimeout(res, 200 * (attempt + 1)));
             } catch {
               /* لا شيء */
             }
@@ -2428,7 +2486,7 @@ export async function ensureExactTitleFromIndex(loadIndexFn, providerIds, query,
       if (!entry || typeof entry !== "object" || !entry.url) continue;
       const title = stripSlugGibberishSuffix(entry.title || "");
       const keyMatches = queryNorm && normalizeSeriesName(key) === queryNorm;
-      if (strictTitleKey(title) !== exactTitle && !keyMatches) continue;
+      if (foldedTitleKey(title) !== exactTitle && !keyMatches) continue;
       const urlKey = String(entry.url).toLowerCase().replace(/\/+$/, "");
       if (!urlKey || seenUrls.has(urlKey)) continue;
       seenUrls.add(urlKey);

@@ -12,8 +12,9 @@
  * - WIT: لا أرشيف مسلسلات مرقّم ولا خريطة مسلسلات — أرشيفه الوحيد الكامل
  *   خرائط الحلقات episode-sitemap{1..130}.xml؛ يُشتق المسلسل من رابط
  *   الحلقة /episode/<slug>-الحلقة-<n>-مترجمة/ ← /anime/<slug>/.
- * - AnimXin: خريطة anime-sitemap.xml ‏(307 دونغهوا) — لا فهرس مسلسلات
- *   بل مجموعة عناوين الدونغهوا لتصنيف مكتبة الأنمي (P10d).
+ * - AnimXin: خريطة anime-sitemap.xml ‏(307 دونغهوا) — مجموعة عناوين
+ *   الدونغهوا لتصنيف مكتبة الأنمي (P10d) وفهرس مسلسلات كامل لمكتبة
+ *   الدونغهوا والبحث (2026-12-13؛ قبلها كانت المكتبة 44 عملاً فقط).
  *
  * البحث يستشير الفهرس مع البحث الحي، فتظهر عناوين قديمة (1993 مثلاً)
  * حتى عندما يفشل بحث المصدر نفسه في إيجادها (بحث WIT يفشل في
@@ -285,6 +286,15 @@ export async function stepCatalogIndex(env, providerId, fetchImpl = fetch) {
     const age = Date.now() - Date.parse(meta.completedAt);
     if (Number.isFinite(age) && age > INDEX_REWALK_MS) {
       meta = { next: 0, done: false, total: meta.total || 0 };
+    } else if (source.donghuaSet) {
+      // فهرس مسلسلات AnimXin أُضيف 2026-12-13 بعد اكتمال مشي مجموعة
+      // الدونغهوا — إن كان فارغاً يُمشى مرة واحدة الآن بدل انتظار
+      // إعادة المشي الأسبوعية، فتكتمل مكتبة الدونغهوا فوراً.
+      const existing = await loadIndexData(env, providerId);
+      if (Object.keys(existing.entries).length) {
+        return { providerId, added: 0, total: meta.total || 0, done: true, next: meta.next || 0 };
+      }
+      meta = { next: 0, done: false, total: meta.total || 0 };
     } else {
       return { providerId, added: 0, total: meta.total || 0, done: true, next: meta.next || 0 };
     }
@@ -303,6 +313,12 @@ export async function stepCatalogIndex(env, providerId, fetchImpl = fetch) {
     if (source.donghuaSet) {
       const set = await loadDonghuaTitleSet(env);
       let grew = false;
+      // فهرس مسلسلات كامل أيضاً (2026-12-13): مكتبة الدونغهوا كانت
+      // تعرض 44 عملاً من التصفح وحده بينما الخريطة تحمل 307 — تُحفظ
+      // الإدخالات بروابطها في فهرس الكتالوج كسائر المصادر، وتُدمج
+      // في مكتبة الدونغهوا والبحث.
+      const indexData = await loadIndexData(env, providerId);
+      const freshEntries = [];
       for (let i = meta.next || 0; i < end; i++) {
         let xml = "";
         try {
@@ -315,6 +331,7 @@ export async function stepCatalogIndex(env, providerId, fetchImpl = fetch) {
         }
         for (const url of parseSitemapLocs(xml)) {
           const entry = seriesEntryFromUrl(providerId, url);
+          if (entry) freshEntries.push(entry);
           const key = entry ? entryKey(entry) : "";
           if (key && !set.has(key)) {
             set.add(key);
@@ -324,6 +341,8 @@ export async function stepCatalogIndex(env, providerId, fetchImpl = fetch) {
         }
         advanced = i + 1;
       }
+      const mergedIndex = mergeEntries(indexData.entries, freshEntries);
+      if (mergedIndex.changed) await saveIndexData(env, providerId, indexData);
       if (grew) {
         await kvPutJsonLocal(env, DONGHUA_TITLES_KEY, {
           titles: [...set].sort(),

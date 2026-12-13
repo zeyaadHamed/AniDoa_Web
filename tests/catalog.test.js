@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, normalizeProviderSeriesUrl, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isSynopsisBoilerplate, isPreviewLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks, shahiidSeasonLinkScore, shahiidSeasonSlugCandidates, stripSlugGibberishSuffix, humanizeSlug, fixBareEpisodeTitles, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries, isGenericPlaceholderImage, extractSeriesBodyPoster, ensureExactTitleFromIndex } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, normalizeProviderSeriesUrl, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isSynopsisBoilerplate, isPreviewLink, isArchiveOrNavLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks, shahiidSeasonLinkScore, shahiidSeasonSlugCandidates, stripSlugGibberishSuffix, humanizeSlug, fixBareEpisodeTitles, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries, isGenericPlaceholderImage, extractSeriesBodyPoster, ensureExactTitleFromIndex } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -1397,6 +1397,53 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
     assert.deepEqual(ensureExactTitleSeries(all, merged, "one piece"), merged, "a different query restores nothing");
   });
 
+  it("ensureExactTitleSeries restores a series whose romanization doubles a letter the query does not (audit 2026-12-13)", () => {
+    // فحص 2026-12-13: بحث "naruto shippuden" في كل المصادر أرجع 3
+    // نتائج Shahiid فقط — مسلسل Anime4Up "Naruto Shippuuden" سقط في
+    // دمج العناوين ولم تستعده شبكة الأمان لأن المقارنة كانت حرفية.
+    const all = [
+      { providerId: "anime4up", title: "Naruto Shippuuden", url: "https://animee4up.com/anime/naruto-shippuuden/", thumbnail: "", kind: "series", fromIndex: true },
+      { providerId: "shahiid", title: "Naruto: Shippuuden مترجم", url: "https://shahiid-anime.net/seasons/naruto-shippuuden/", thumbnail: "https://shahiid-anime.net/p.jpg", kind: "series" },
+    ];
+    const merged = dedupeCatalogItems(all);
+    assert.equal(merged.length, 1, "the title merge collapses both spellings into one row first");
+    assert.equal(merged[0].providerId, "shahiid", "the thumbnailed Shahiid row wins the merge");
+    const restored = ensureExactTitleSeries(all, merged, "naruto shippuden");
+    assert.equal(restored.length, 2, "the folded-spelling Anime4Up series must be restored");
+    assert.ok(restored.some((r) => r.providerId === "anime4up"), "the Anime4Up series must be present");
+    // الأرقام لا تُطوى: "Season 11" ليس "Season 1".
+    const seasons = [
+      { providerId: "anime4up", title: "Season 11", url: "https://animee4up.com/anime/season-11/", thumbnail: "", kind: "series" },
+    ];
+    assert.deepEqual(ensureExactTitleSeries(seasons, [], "season 1"), [], "digit doubling must not count as exact");
+  });
+
+  it("ensureExactTitleSeries keeps one exact-title row per provider, not provider duplicates (audit 2026-12-13)", () => {
+    // فحص 2026-12-13: AnimXin يحمل صفحتين لـ Shrouding the Heavens
+    // بعنوان واحد (/shrouding-the-heavens/ و/anime/shrounding-the-
+    // heavens/) فظهر العمل صفّين متطابقين في البحث.
+    const all = [
+      { providerId: "animxin", title: "Shrouding the Heavens", url: "https://animxin.asia/shrouding-the-heavens/", thumbnail: "https://animxin.asia/p.jpg", kind: "series" },
+      { providerId: "animxin", title: "Shrouding the Heavens", url: "https://animxin.asia/anime/shrounding-the-heavens/", thumbnail: "", kind: "series" },
+    ];
+    const merged = dedupeCatalogItems(all);
+    assert.equal(merged.length, 1, "the merge collapses the duplicate pages first");
+    const restored = ensureExactTitleSeries(all, merged, "shrouding the heavens");
+    assert.equal(restored.length, 1, "the same-provider duplicate must not be restored");
+  });
+
+  it("ensureExactTitleFromIndex restores a folded-spelling series from the index (audit 2026-12-13)", async () => {
+    const entries = {
+      "naruto shippuuden": { title: "Naruto Shippuuden", url: "https://animee4up.com/anime/naruto-shippuuden/", thumbnail: "" },
+    };
+    const results = [
+      { providerId: "shahiid", title: "Naruto: Shippuuden مترجم", url: "https://shahiid-anime.net/seasons/naruto-shippuuden/", kind: "series", thumbnail: "https://shahiid-anime.net/p.jpg" },
+    ];
+    const out = await ensureExactTitleFromIndex(async () => entries, ["anime4up"], "naruto shippuden", results);
+    assert.equal(out.length, 2, "the Anime4Up index entry must be appended despite the doubled letter");
+    assert.ok(out.some((r) => r.providerId === "anime4up" && r.fromIndex === true));
+  });
+
   it("fetchProviderSeries prefers the real body poster over a site-logo og:image (Batch G, 2026-12-09)", async () => {
     // صفحة One Piece في Anime4Up: og:image = شعار الموقع (images.png
     // 225×225) والبوستر الحقيقي في <div class="anime-thumbnail">.
@@ -2100,6 +2147,35 @@ describe("Batch 3.2: Shahiid Anime provider (2026-12-08)", () => {
     assert.equal(latest.episodes[0].kind, "episode");
     assert.equal(latest.episodes[0].url, "https://shahiid-anime.net/episodes/black-clover-2nd-season-ep-10/");
     assert.equal(latest.providerId, "shahiid");
+  });
+
+  it("fetchProviderLatest drops archive/nav cards and names bare WIT episode cards from their slug (audit 2026-12-13)", async () => {
+    // فحص 2026-12-13: أول بطاقة WIT في "أحدث الحلقات" كانت "قائمة
+    // الحلقات" ← /episode/، والباقي "الحلقة N" عارية بلا اسم مسلسل.
+    const html =
+      '<a href="https://witanime.onl/episode/">قائمة الحلقات</a>' +
+      '<a href="https://witanime.onl/episode/touch-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-69-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/">الحلقة 69</a>' +
+      '<a href="https://witanime.onl/episode/liar-game-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-16-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/">الحلقة 16</a>';
+    const latest = await fetchProviderLatest("witanime", async () => new Response(html, { status: 200 }));
+    assert.equal(latest.episodes.length, 2, "the archive card must be dropped");
+    assert.deepEqual(latest.episodes.map((e) => e.title), ["Touch — الحلقة 69", "Liar Game — الحلقة 16"]);
+  });
+
+  it("fetchProviderLatest drops the Shahiid browse-more archive card (audit 2026-12-13)", async () => {
+    const html =
+      '<a href="https://shahiid-anime.net/episodes/">تصفح المزيد ...</a>' +
+      '<a href="/episodes/dreamland-ep-9/">أنمي Dreamland الحلقة 9 مترجمة</a>';
+    const latest = await fetchProviderLatest("shahiid", async () => new Response(html, { status: 200 }));
+    assert.equal(latest.episodes.length, 1, "only the real episode card survives");
+    assert.equal(latest.episodes[0].url, "https://shahiid-anime.net/episodes/dreamland-ep-9/");
+  });
+
+  it("isArchiveOrNavLink flags archive roots and nav titles only", () => {
+    assert.equal(isArchiveOrNavLink("قائمة الحلقات", "https://witanime.onl/episode/"), true);
+    assert.equal(isArchiveOrNavLink("تصفح المزيد ...", "https://shahiid-anime.net/episodes/"), true);
+    assert.equal(isArchiveOrNavLink("أي عنوان", "https://shahiid-anime.net/episodes/"), true, "archive root path alone is enough");
+    assert.equal(isArchiveOrNavLink("Touch — الحلقة 69", "https://witanime.onl/episode/touch-69/"), false);
+    assert.equal(isArchiveOrNavLink("أنمي Dreamland الحلقة 9 مترجمة", "https://shahiid-anime.net/episodes/dreamland-ep-9/"), false);
   });
 });
 

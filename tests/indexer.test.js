@@ -209,6 +209,34 @@ test("stepCatalogIndex builds the donghua title set from the AnimXin sitemap", a
   const set = await loadDonghuaTitleSet(env);
   assert.equal(set.has("the daily life of the immortal king"), true);
   assert.equal(set.has("renegade immortal"), true);
+  // فهرس مسلسلات كامل أيضاً (2026-12-13): مكتبة الدونغهوا كانت 44
+  // عملاً من التصفح وحده — الإدخالات بروابطها تُحفظ للدمج في المكتبة.
+  const entries = await loadCatalogIndex(env, "animxin");
+  assert.equal(entries["renegade immortal"].url, "https://animxin.asia/renegade-immortal/");
+  assert.equal(entries["the daily life of the immortal king"].providerId, "animxin");
+});
+
+test("stepCatalogIndex walks AnimXin once when the walk is done but the series index is empty (audit 2026-12-13)", async () => {
+  const env = {
+    ANIDOA_KV: makeKv({
+      [INDEX_META_KEY("animxin")]: JSON.stringify({
+        next: 1,
+        done: true,
+        total: 307,
+        completedAt: new Date().toISOString(),
+      }),
+    }),
+  };
+  const xml = "<urlset><url><loc>https://animxin.asia/renegade-immortal/</loc></url></urlset>";
+  const fetchImpl = mockFetch({ "https://animxin.asia/anime-sitemap.xml": xml });
+  const step = await stepCatalogIndex(env, "animxin", fetchImpl);
+  assert.equal(step.done, true);
+  const entries = await loadCatalogIndex(env, "animxin");
+  assert.equal(entries["renegade immortal"].url, "https://animxin.asia/renegade-immortal/");
+  // وبعد امتلاء الفهرس لا يُمشى ثانية قبل إعادة المشي الأسبوعية.
+  const again = await stepCatalogIndex(env, "animxin", mockFetch({}));
+  assert.equal(again.done, true);
+  assert.equal(again.added, 0);
 });
 
 test("stepCatalogIndex does not advance the cursor on fetch failure", async () => {

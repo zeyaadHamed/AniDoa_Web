@@ -3522,3 +3522,74 @@ test("GET /api/catalog/search restores the exact-title Anime4Up series when the 
     globalThis.fetch = originalFetch;
   }
 });
+
+test("watch link of a non-library series imports server-side and plays instead of a dead 404 (audit 2026-12-13)", async () => {
+  // فحص 2026-12-13: فتح رابط مشاهدة مسلسل غير مضاف مباشرة (Qi
+  // Refining 402، One Piece) كان صفحة 404 ميتة — الاعتماد كله على
+  // اعتراض نقرة JavaScript في صفحة المسلسل. الآن الرابط يحمل
+  // provider+url والخادم يستورد ثم يعرض الحلقة.
+  const kv = makeKv({ "series:index": JSON.stringify([]) });
+  const env = { ANIDOA_KV: kv };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("dailymotion.com/services/oembed")) return new Response("{}", { status: 200 });
+    if (url.includes("/anime/test-donghua/")) {
+      return new Response(
+        '<title>Test Donghua</title><a href="/test-donghua-episode-1/">Test Donghua Episode 1</a>',
+        { status: 200 }
+      );
+    }
+    return new Response(
+      '<iframe src="https://geo.dailymotion.com/player/xhojl.html?video=k3bfVnc1ZofnF7Nb81E"></iframe>',
+      { status: 200 }
+    );
+  };
+  try {
+    const seriesPage = await worker.fetch(
+      new Request(
+        "https://anidoa.test/series?provider=animxin&url=" +
+          encodeURIComponent("https://animexin.dev/anime/test-donghua/")
+      ),
+      env
+    );
+    assert.equal(seriesPage.status, 200);
+    const seriesHtml = await seriesPage.text();
+    const hrefMatch = seriesHtml.match(/href="(\/watch\?playlist=[^"]*episode=[^"]*)"/);
+    assert.ok(hrefMatch, "episode watch link must exist on the non-library series page");
+    const href = hrefMatch[1].replace(/&amp;/g, "&");
+    assert.ok(href.includes("provider=animxin"), "watch link must carry the provider for recovery: " + href);
+    assert.ok(href.includes("url="), "watch link must carry the source url for recovery: " + href);
+
+    const watch = await worker.fetch(new Request("https://anidoa.test" + href), env);
+    const watchHtml = await watch.text();
+    assert.equal(watch.status, 200, "recovery watch must render instead of a dead 404");
+    assert.ok(watchHtml.includes("k3bfVnc1ZofnF7Nb81E"), "the player embed must render after recovery");
+    const index = JSON.parse(await kv.get("series:index"));
+    assert.equal(index.length, 1, "the series joins the library through recovery");
+    assert.equal(index[0].title, "Test Donghua");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("watch recovery refuses a playlist id that is not the canonical id of provider+url (audit 2026-12-13)", async () => {
+  const kv = makeKv({ "series:index": JSON.stringify([]) });
+  const env = { ANIDOA_KV: kv };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("nope", { status: 404 });
+  try {
+    const response = await worker.fetch(
+      new Request(
+        "https://anidoa.test/watch?playlist=" + PLAYLIST_ID +
+          "&provider=animxin&url=" + encodeURIComponent("https://animexin.dev/anime/test-donghua/")
+      ),
+      env
+    );
+    assert.equal(response.status, 404);
+    assert.match(await response.text(), /غير موجود في مكتبة AniDoa/);
+    assert.deepEqual(JSON.parse(await kv.get("series:index")), [], "no import may happen for a mismatched id");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
