@@ -316,6 +316,84 @@ async function fetchFromJikan(title, fetchImpl) {
   return parseJikanFull(item, item.relations || [], recommendations);
 }
 
+
+/**
+ * Kitsu: يعمل من مخرج الـ Worker بينما AniList/Jikan محجوبان.
+ * علاقات حقيقية مصنّفة (prequel/sequel) مع بوسترات.
+ */
+async function fetchFromKitsu(title, fetchImpl) {
+  const searchUrl =
+    "https://kitsu.io/api/edge/anime?filter[text]=" + encodeURIComponent(title) + "&page[limit]=5";
+  const searchResponse = await fetchImpl(searchUrl, {
+    headers: { Accept: "application/vnd.api+json" },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (!searchResponse.ok) throw new Error("Kitsu HTTP " + searchResponse.status);
+  const searchData = await searchResponse.json();
+  const candidates = Array.isArray(searchData.data) ? searchData.data : [];
+  let chosen = null;
+  for (const candidate of candidates) {
+    const attrs = (candidate && candidate.attributes) || {};
+    const names = [attrs.canonicalTitle, attrs.titles && attrs.titles.en_jp, attrs.titles && attrs.titles.en].filter(Boolean);
+    if (names.some((name) => titleSimilarity(title, name) >= MIN_TITLE_SIMILARITY)) {
+      chosen = candidate;
+      break;
+    }
+  }
+  if (!chosen || !chosen.id) return { matched: false, source: "kitsu", reason: "no-result" };
+  const relResponse = await fetchImpl(
+    "https://kitsu.io/api/edge/anime/" + chosen.id + "/media-relationships?include=destination&page[limit]=20",
+    { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }
+  );
+  const nextSeason = [];
+  const previousSeason = [];
+  const movies = [];
+  const related = [];
+  if (relResponse.ok) {
+    const relData = await relResponse.json();
+    const included = new Map((Array.isArray(relData.included) ? relData.included : []).map((item) => [String(item.id), item]));
+    for (const rel of Array.isArray(relData.data) ? relData.data : []) {
+      const destRef = rel && rel.relationships && rel.relationships.destination && rel.relationships.destination.data;
+      if (!destRef || destRef.type !== "anime") continue;
+      const dest = included.get(String(destRef.id));
+      const attrs = (dest && dest.attributes) || {};
+      const entry = relatedEntry(
+        destRef.id,
+        attrs.canonicalTitle || null,
+        attrs.subtype ? String(attrs.subtype).toUpperCase() : null,
+        attrs.status || null,
+        typeof attrs.episodeCount === "number" ? attrs.episodeCount : null,
+        attrs.posterImage && (attrs.posterImage.small || attrs.posterImage.medium)
+      );
+      if (!entry.title) continue;
+      const role = rel.attributes && rel.attributes.role;
+      if (role === "sequel") nextSeason.push(entry);
+      else if (role === "prequel") previousSeason.push(entry);
+      else if (entry.format === "MOVIE") movies.push(entry);
+      else related.push({ ...entry, relationType: typeof role === "string" ? role : null });
+    }
+  }
+  const attrs = chosen.attributes || {};
+  const rating = Number.parseFloat(attrs.averageRating);
+  return {
+    matched: true,
+    source: "kitsu",
+    matchedTitle: attrs.canonicalTitle || title,
+    synopsis: cleanText(attrs.synopsis),
+    format: attrs.subtype ? String(attrs.subtype).toUpperCase() : null,
+    status: attrs.status || null,
+    episodes: typeof attrs.episodeCount === "number" ? attrs.episodeCount : null,
+    genres: [],
+    score: Number.isFinite(rating) ? Math.round(rating) / 10 : null,
+    coverImage: cleanUrl(attrs.posterImage && (attrs.posterImage.small || attrs.posterImage.medium)),
+    nextSeason: nextSeason.slice(0, 4),
+    previousSeason: previousSeason.slice(0, 4),
+    movies: movies.slice(0, 8),
+    related: related.slice(0, 8),
+    recommendations: [],
+  };
+}
+
 /**
  * احتياطي أخير: ملخص العمل ومسلسلات أخرى من صفحة المسلسل نفسها في المصدر.
  * يعمل حتى عندما يُحجب AniList وJikan من Cloudflare Workers، لأن المصادر
@@ -357,7 +435,11 @@ async function fetchFromProvider(title, providerId, sourceUrl, fetchImpl) {
  * providerHint اختياري: { providerId, sourceUrl } لصفحة المسلسل في المصدر.
  */
 export async function fetchSeriesRelations(title, fetchImpl = fetch, providerHint) {
-  const query = typeof title === "string" ? title.trim().slice(0, 200) : "";
+  const query = (typeof title === "string" ? title.trim().slice(0, 200) : "")
+    .replace(/\s*[\u2013\u2014-]\s*(Shahiid Anime|Anime4Up|WIT Anime|AnimXin|AnimeXin)\s*$/i, "")
+    .replace(/^(?:\u0623\u0646\u0645\u064a|\u0627\u0646\u0645\u064a)\s+/i, "")
+    .replace(/\s+\u0645\u062a\u0631\u062c\u0645(?:\u0629)?\s*$/i, "")
+    .trim();
   if (query.length < 2) return { matched: false, reason: "title-too-short" };
   let mismatch = null;
   try {
@@ -378,6 +460,12 @@ export async function fetchSeriesRelations(title, fetchImpl = fetch, providerHin
     } catch (error) {
       console.error("[AniDoa] Jikan relations failed:", error && error.message);
     }
+  }
+  try {
+    const kitsu = await fetchFromKitsu(query, fetchImpl);
+    if (kitsu.matched) return kitsu;
+  } catch (error) {
+    console.error("[AniDoa] Kitsu relations failed:", error && error.message);
   }
   if (providerHint && providerHint.providerId && providerHint.sourceUrl) {
     try {
