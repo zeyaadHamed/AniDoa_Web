@@ -2120,7 +2120,7 @@ async function handleLibrary(kind, env, page, user, filters) {
   });
   // كتابة واحدة لكل صفحة/فلتر كل 30 دقيقة — أرخص بكثير من إعادة
   // البناء، وتُحسب ضمن ميزانية الكتابات غير الأساسية.
-  kvPutNonEssential(env, cacheKey, libraryHtml, { expirationTtl: 30 * 60 }).catch(() => {});
+  await kvPutNonEssential(env, cacheKey, libraryHtml, { expirationTtl: 30 * 60 }).catch(() => {});
   return htmlResponse(libraryHtml);
 }
 
@@ -2331,15 +2331,19 @@ async function mergeLatestCountsIntoLibrary(env, providerIds, items) {
 
 async function mergeLatestEpisodesIntoSeries(env, providerId, seriesTitle, episodes) {
   const normalized = [];
+  const seenVideoIds = new Set();
   for (const ep of Array.isArray(episodes) ? episodes : []) {
     if (!ep || typeof ep !== "object") continue;
     const url = ep.sourceUrl || ep.url || "";
     if (!url) continue;
-    normalized.push({
-      ...ep,
-      videoId: ep.videoId || (await canonicalVideoId(providerId, url)),
-      sourceUrl: url,
-    });
+    let videoId = ep.videoId || (await canonicalVideoId(providerId, url));
+    // سجل مخزّن قد يحمل نفس videoId لعدة حلقات (Touch 65-70):
+    // يُعاد حسابه من رابط الحلقة حتى يفتح كل زر حلقته فعلاً.
+    if (seenVideoIds.has(videoId)) {
+      videoId = await canonicalVideoId(providerId, url);
+    }
+    seenVideoIds.add(videoId);
+    normalized.push({ ...ep, videoId, sourceUrl: url });
   }
   const base = sanitizeStoredEpisodes(normalized);
   if (!providerId || !seriesTitle) return { episodes: base, added: 0 };
