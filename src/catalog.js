@@ -1342,6 +1342,30 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
     firstPageEpisodes = pageEpisodes;
     break;
   }
+  if ((!html || !finalUrl) && firstUsablePage && providerId !== "shahiid") {
+    // كل المرايا ردّت بلا حلقات (خنق/تحدٍّ عابر من الأصل — مرايا
+    // Anime4Up كلها تعيد التوجيه للأصل نفسه): محاولة أخيرة بعد
+    // مهلة قصيرة قبل الاستسلام، فالخنق دفعات قصيرة غالباً وصفحة
+    // المسلسل كانت تضرب خطأً على هاتف المالك بينما تنجح بعد دقائق
+    // (2026-12-13).
+    try { await new Promise((res) => setTimeout(res, 1500)); } catch { /* لا شيء */ }
+    try {
+      const retryCandidate = new URL(requested.pathname + requested.search + requested.hash, orderedMirrors[0]);
+      const retryResponse = await fetchImpl(retryCandidate.toString(), catalogFetchOptions());
+      if (retryResponse && retryResponse.ok) {
+        const retryUrl = retryResponse.url || retryCandidate.toString();
+        if (isAllowedProviderHost(provider, new URL(retryUrl).hostname)) {
+          const retryHtml = await retryResponse.text();
+          const retryEpisodes = extractSeriesEpisodes(retryHtml, retryUrl, providerId);
+          if (retryEpisodes.length) {
+            html = retryHtml;
+            finalUrl = retryUrl;
+            firstPageEpisodes = retryEpisodes;
+          }
+        }
+      }
+    } catch { /* الملاذ الأخير أدناه */ }
+  }
   if ((!html || !finalUrl) && firstUsablePage) {
     // كل المرايا بلا حلقات: تُرجع أول صفحة صالحة كما كانت تفعل النسخة
     // السابقة (مسلسل بلا حلقات) بدل رمي خطأ يخفي العنوان والروابط
@@ -1993,6 +2017,21 @@ export function seriesSlugFromEpisodeUrl(providerId, episodeUrl) {
   if (match) return match[1];
   const animeMatch = decoded.match(/^\/anime\/([^/]+?)-episode-\d+/i);
   return animeMatch ? animeMatch[1] : "";
+}
+
+/**
+ * رابط صفحة المسلسل مشتقاً من رابط حلقة (2026-12-13): بطاقات
+ * "أحدث الحلقات" من WIT/Shahiid/AnimXin بلا seriesUrl، فيحتاجه
+ * تسخين كاش صفحة المسلسل وبوستر البطاقة الاحتياطي.
+ */
+export function deriveSeriesUrlFromEpisode(providerId, episodeUrl) {
+  const slug = seriesSlugFromEpisodeUrl(providerId, episodeUrl);
+  if (!slug) return "";
+  let origin = "";
+  try { origin = new URL(episodeUrl).origin; } catch { return ""; }
+  const encoded = encodeURIComponent(slug);
+  if (providerId === "shahiid") return origin + "/series/" + encoded + "/";
+  return origin + "/anime/" + encoded + "/";
 }
 
 /**

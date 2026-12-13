@@ -40,7 +40,7 @@
 
 import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT, createSubtitleDebug, filterGarbageCues, fetchDmArabicCues, computeCaptionOffset, SUB_CACHE_VERSION, normalizeCueTimings } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
-import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, normalizeProviderSeriesUrl, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists, latestEpisodeSeriesTitle, cleanCatalogTitle, stripSlugGibberishSuffix, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries, ensureExactTitleFromIndex, filterIrrelevantLiveResults } from "./catalog.js";
+import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, normalizeProviderSeriesUrl, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists, latestEpisodeSeriesTitle, cleanCatalogTitle, stripSlugGibberishSuffix, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries, ensureExactTitleFromIndex, filterIrrelevantLiveResults, deriveSeriesUrlFromEpisode } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
 import {
   stepCatalogIndex,
@@ -213,6 +213,34 @@ export async function handlePoster(env, url) {
       if (cached) return withSecurityHeaders(cached);
     } catch { /* تجاهل فشل الكاش */ }
   }
+  // كاش KV عالمي للبوسترات (2026-12-13): كاش الحافة لكل PoP على
+  // حدة، وخنق الأصل يضرب PoP بلد المستخدم بينما ينجح من غيره
+  // (بوسترات Anime4Up فاشلة على هاتف المالك وناجحة عبر curl).
+  // أول جلب ناجح من أي مكان يُخزَّن في KV فيخدم كل الـ PoPs بعدها
+  // بلا لمس الأصل. كتابة غير أساسية عبر حارس الميزانية، وحد حجم
+  // يحمي تخزين KV المجاني.
+  const posterKvKey = "poster:img:v1:" + (await stableSourceId("", target));
+  if (env && env.ANIDOA_KV) {
+    try {
+      const stored = await env.ANIDOA_KV.getWithMetadata(posterKvKey, { type: "arrayBuffer" });
+      if (stored && stored.value && stored.value.byteLength > 0) {
+        const contentType =
+          (stored.metadata && stored.metadata.contentType) || sniffImageContentType(new Uint8Array(stored.value)) || "image/jpeg";
+        const fromKv = new Response(stored.value, {
+          status: 200,
+          headers: {
+            "Content-Type": contentType,
+            "Cache-Control": "public, max-age=86400",
+            "X-Content-Type-Options": "nosniff",
+          },
+        });
+        if (cache) {
+          try { await cache.put(cacheKey, fromKv.clone()); } catch { /* تجاهل */ }
+        }
+        return withSecurityHeaders(fromKv);
+      }
+    } catch { /* كاش KV تحسين فقط */ }
+  }
   // محاولات للمصدر عند تعثّر عابر (مهلة/429): مضيف الصور بطيء
   // ويخنق أحياناً في ساعات الذروة، فطلب واحد فاشل كان يترك البوستر
   // بديلاً رغم أن إعادة المحاولة تنجح (تدقيق 2026-12-08).
@@ -316,6 +344,15 @@ export async function handlePoster(env, url) {
   });
   if (cache) {
     try { await cache.put(cacheKey, proxied.clone()); } catch { /* تجاهل فشل الكاش */ }
+  }
+  // تخزين KV العالمي (انظر أعلاه): بوسترات حتى 1.5MB فقط، و30 يوماً.
+  if (env && env.ANIDOA_KV && buffer.byteLength <= 1536 * 1024) {
+    try {
+      await guardedKvPut(env, posterKvKey, buffer, WRITE_KIND_NON_ESSENTIAL, {
+        expirationTtl: 30 * 24 * 60 * 60,
+        metadata: { contentType },
+      });
+    } catch { /* كاش KV تحسين فقط */ }
   }
   return withSecurityHeaders(proxied);
 }
@@ -1120,6 +1157,32 @@ async function runCatalogSync(env) {
       episodes: (r.episodes || []).length,
       error: r.error || null,
     }));
+    // تسخين كاش صفحات مسلسلات أحدث الحلقات (2026-12-13): أول ضغطة
+    // على بطاقة السويبر كانت تجلب صفحة المسلسل حياً من أصل مخنوق
+    // فتضرب "تعذر فتح صفحة المسلسل" على هاتف المالك. تُسخَّن أعلى
+    // 3 مسلسلات من كل مصدر (12 كحد أقصى) في الكاش فتفتح فوراً؛
+    // الكتابة عند التغيّر فقط وعبر حارس الميزانية، والفشل يُتجاهل.
+    try {
+      const warmTargets = [];
+      for (const record of results) {
+        const seen = new Set();
+        for (const episode of record.episodes || []) {
+          if (seen.size >= 3) break;
+          const seriesUrl = episode.seriesUrl || deriveSeriesUrlFromEpisode(record.providerId, episode.url);
+          if (!seriesUrl || seen.has(seriesUrl)) continue;
+          seen.add(seriesUrl);
+          warmTargets.push({ providerId: record.providerId, seriesUrl });
+        }
+      }
+      let warmed = 0;
+      for (const target of warmTargets.slice(0, 12)) {
+        try {
+          await fetchProviderSeriesCached(env, target.providerId, target.seriesUrl);
+          warmed++;
+        } catch { /* التسخين تحسين فقط */ }
+      }
+      summary.warmedSeriesPages = warmed;
+    } catch { /* التسخين تحسين فقط */ }
   } catch (e) {
     summary.catalog = [{ error: (e && e.message) || "فشل تحديث الكتالوج" }];
   }
@@ -2472,6 +2535,33 @@ export default {
         return handlePoster(env, url);
       }
 
+      // بوستر بطاقة بلا صورة (2026-12-13): بطاقات WIT في "أحدث
+      // الحلقات" ونتائج فهرس بلا بوستر كانت تظهر 🎬 دائماً — يُجلب
+      // بوستر صفحة المسلسل (مكاشَج) ويُقدَّم عبر وكيل البوسترات نفسه.
+      if (path === "/poster-series" && method === "GET") {
+        const providerId = url.searchParams.get("provider") || "";
+        const seriesUrl = url.searchParams.get("url") || "";
+        const provider = getProvider(providerId);
+        let parsedSeries = null;
+        try { parsedSeries = new URL(seriesUrl); } catch { parsedSeries = null; }
+        if (
+          !provider || !parsedSeries || parsedSeries.protocol !== "https:" ||
+          !provider.mirrors.some((mirror) => new URL(mirror).hostname === parsedSeries.hostname)
+        ) {
+          return withSecurityHeaders(new Response("Not found", { status: 404 }));
+        }
+        try {
+          const found = await fetchProviderSeriesCached(env, providerId, seriesUrl);
+          if (found && found.thumbnail) {
+            const posterUrl = new URL(url.toString());
+            posterUrl.pathname = "/poster";
+            posterUrl.search = "?u=" + encodeURIComponent(found.thumbnail);
+            return handlePoster(env, posterUrl);
+          }
+        } catch { /* بديل 🎬 في الصفحة */ }
+        return withSecurityHeaders(new Response("Not found", { status: 404 }), { "Cache-Control": "no-store" });
+      }
+
       // Batch E (2026-12-08): تشخيص بوسترات من المتصفح — عند استنفاد
       // محاولات البوستر يرسل العميل (3 كحد أقصى للصفحة) مضيف الصورة
       // وحالة HTTP التي رد بها الوكيل، فلا يبقى فشل 0/20 بلا دليل
@@ -2521,11 +2611,17 @@ export default {
         // يُشتق الرقم وقت القراءة حتى تظهر شارة "الحلقة N" دائماً.
         for (const record of results) {
           if (!record || !Array.isArray(record.episodes)) continue;
-          record.episodes = record.episodes.map((episode) =>
-            typeof episode.episodeNumber === "number"
-              ? episode
-              : { ...episode, episodeNumber: parseEpisodeNumber(episode.title, episode.url) }
-          );
+          record.episodes = record.episodes.map((episode) => {
+            let out = episode;
+            if (typeof out.episodeNumber !== "number") {
+              out = { ...out, episodeNumber: parseEpisodeNumber(out.title, out.url) };
+            }
+            if (!out.seriesUrl) {
+              const derived = deriveSeriesUrlFromEpisode(record.providerId, out.url);
+              if (derived) out = { ...out, seriesUrl: derived };
+            }
+            return out;
+          });
         }
         // نفس الحلقة من مصدرين بطاقة واحدة في الرئيسية.
         return jsonResponse({ providers: dedupeLatestAcrossProviders(results.filter(Boolean)), sync: syncState });

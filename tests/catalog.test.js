@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, normalizeProviderSeriesUrl, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isSynopsisBoilerplate, isPreviewLink, isArchiveOrNavLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks, shahiidSeasonLinkScore, shahiidSeasonSlugCandidates, stripSlugGibberishSuffix, humanizeSlug, fixBareEpisodeTitles, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries, isGenericPlaceholderImage, extractSeriesBodyPoster, ensureExactTitleFromIndex, cleanLatestEpisodeTitle, filterIrrelevantLiveResults } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, normalizeProviderSeriesUrl, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isSynopsisBoilerplate, isPreviewLink, isArchiveOrNavLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks, shahiidSeasonLinkScore, shahiidSeasonSlugCandidates, stripSlugGibberishSuffix, humanizeSlug, fixBareEpisodeTitles, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries, isGenericPlaceholderImage, extractSeriesBodyPoster, ensureExactTitleFromIndex, cleanLatestEpisodeTitle, filterIrrelevantLiveResults, deriveSeriesUrlFromEpisode } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -194,6 +194,42 @@ describe("provider catalog parsing", () => {
     );
     assert.equal(series.episodeCount, 0);
     assert.equal(series.title, "Empty Series");
+  });
+
+  it("fetchProviderSeries retries once more when every mirror answers episode-free (throttle burst)", async () => {
+    let calls = 0;
+    const goodPage =
+      '<title>Black Clover 2nd Season</title>' +
+      '<a href="/episode/black-clover-2nd-season-episode-1/">الحلقة 1</a>' +
+      '<a href="/episode/black-clover-2nd-season-episode-2/">الحلقة 2</a>';
+    const series = await fetchProviderSeries(
+      "anime4up",
+      "https://animee4up.com/anime/black-clover-2nd-season/",
+      async () => {
+        calls++;
+        // كل المرايا ترد صفحة خنق بلا حلقات، ثم تنجح المحاولة الأخيرة.
+        if (calls <= 4) return new Response("<title>Just a moment</title>", { status: 200 });
+        return new Response(goodPage, { status: 200 });
+      }
+    );
+    assert.equal(series.episodeCount, 2);
+    assert.ok(calls >= 5);
+  });
+
+  it("deriveSeriesUrlFromEpisode builds the series page URL per provider", () => {
+    assert.equal(
+      deriveSeriesUrlFromEpisode("witanime", "https://witanime.onl/episode/touch-episode-69/"),
+      "https://witanime.onl/anime/touch/"
+    );
+    assert.equal(
+      deriveSeriesUrlFromEpisode("shahiid", "https://shahiid-anime.net/episodes/dragon-ball-z-ep-12/"),
+      "https://shahiid-anime.net/series/dragon-ball-z/"
+    );
+    assert.equal(
+      deriveSeriesUrlFromEpisode("animxin", "https://animxin.asia/renegade-immortal-episode-170-indonesia-english-sub/"),
+      "https://animxin.asia/anime/renegade-immortal/"
+    );
+    assert.equal(deriveSeriesUrlFromEpisode("anime4up", "https://animee4up.com/anime/black-clover-2nd-season/"), "");
   });
 
   it("fetchProviderSeries normalizes a capital /Anime/ path and skips an empty 200 landing page", async () => {

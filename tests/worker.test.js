@@ -2742,6 +2742,44 @@ test("GET /poster proxies an allowlisted poster image as same-origin bytes (Batc
   }
 });
 
+test("GET /poster caches bytes in KV and serves the second request without the origin (2026-12-13)", async () => {
+  const store = new Map();
+  const kv = {
+    async get(key) { return store.has(key) ? store.get(key).value : null; },
+    async put(key, value, options) { store.set(key, { value, metadata: (options && options.metadata) || null }); },
+    async delete(key) { store.delete(key); },
+    async getWithMetadata(key, options) {
+      if (!store.has(key)) return { value: null, metadata: null };
+      const entry = store.get(key);
+      const value = entry.value instanceof Uint8Array ? entry.value.buffer : entry.value;
+      return { value, metadata: entry.metadata };
+    },
+  };
+  const env = { ANIDOA_KV: kv };
+  const originalFetch = globalThis.fetch;
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
+  let originCalls = 0;
+  globalThis.fetch = async () => {
+    originCalls++;
+    return new Response(jpeg, { status: 200, headers: { "Content-Type": "image/jpeg" } });
+  };
+  try {
+    const url = "https://anidoa.test/poster?u=https%3A%2F%2Fanimee4up.com%2Fwp-content%2Fuploads%2F2026%2F12%2Fblack-clover.jpg";
+    const first = await worker.fetch(new Request(url), env);
+    assert.equal(first.status, 200);
+    assert.equal(originCalls, 1);
+    // الأصل مخنوق الآن — الطلب الثاني يُخدم من KV بلا لمسه.
+    globalThis.fetch = async () => { originCalls++; throw new TypeError("throttled"); };
+    const second = await worker.fetch(new Request(url), env);
+    assert.equal(second.status, 200);
+    assert.equal(second.headers.get("content-type"), "image/jpeg");
+    assert.deepEqual(new Uint8Array(await second.arrayBuffer()), jpeg);
+    assert.equal(originCalls, 1, "second request must not touch the origin");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("GET /poster sniffs the image type when the origin sends no Content-Type (Batch 5, 2026-12-08)", async () => {
   const env = { ANIDOA_KV: makeKv() };
   const originalFetch = globalThis.fetch;
