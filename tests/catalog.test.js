@@ -1508,6 +1508,16 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
     assert.equal(isGenericPlaceholderImage("https://animee4up.com/wp-content/uploads/2026/04/ghkfglrftyeyu45.jpg"), false, "a real poster filename is not a placeholder");
     assert.equal(isGenericPlaceholderImage("https://example.com/poster.png"), false, "an ordinary poster.png is not a placeholder");
     assert.equal(extractSeriesBodyPoster(html), "", "no anime-thumbnail block means no body poster");
+    // قالب WIT: البوستر background-image فقط (2026-12-13).
+    const witHtml =
+      "<div style=\"background-image:url('data:image/svg+xml,<svg></svg>')\"></div>" +
+      '<div style="background-image:url(\'https://witanime.onl/wp-content/uploads/2026/07/WITLOGO.png\')"></div>' +
+      '<div class="poster" style="background-image:url(\'https://witanime.onl/wp-content/uploads/2026/08/touch-92-215x300.webp\')"></div>';
+    assert.equal(
+      extractSeriesBodyPoster(witHtml),
+      "https://witanime.onl/wp-content/uploads/2026/08/touch-92-215x300.webp",
+      "WIT background-image poster is found, logo and data URIs skipped"
+    );
   });
 
   it("ensureExactTitleFromIndex restores the exact-title series of an unrepresented provider straight from its index (Batch G, 2026-12-09)", async () => {

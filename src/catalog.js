@@ -2513,13 +2513,27 @@ export function extractSeriesBodyPoster(html) {
   const match = String(html).match(
     /<div[^>]*class=["'][^"']*anime-thumbnail[^"']*["'][^>]*>\s*<img[^>]+src=["']([^"']+)/i
   );
-  if (!match || !match[1]) return "";
-  try {
-    const resolved = new URL(match[1].trim());
-    return resolved.protocol === "https:" ? resolved.href : "";
-  } catch {
-    return "";
+  if (match && match[1]) {
+    try {
+      const resolved = new URL(match[1].trim());
+      if (resolved.protocol === "https:") return resolved.href;
+    } catch { /* يُجرَّب الاحتياطي أدناه */ }
   }
+  // قالب WIT (witanime.onl): لا og:image ولا <img> للبوستر — الصورة
+  // background-image في الستايل (touch-92-215x300.webp)، فكانت
+  // بطاقات WIT بلا بوستر دائماً (بلاغ المالك 2026-12-13). أول
+  // background-image https بصيغة صورة وليس شعاراً.
+  for (const bg of String(html).matchAll(/background-image\s*:\s*url\(['"]?(https:\/\/[^'")]+)['"]?\)/gi)) {
+    const candidate = bg[1].trim();
+    if (!/\.(?:avif|gif|jpe?g|png|webp)(?:[?#]|$)/i.test(candidate)) continue;
+    if (/logo|icon|favicon|placeholder/i.test(candidate)) continue;
+    if (isGenericPlaceholderImage(candidate)) continue;
+    try {
+      const resolved = new URL(candidate);
+      if (resolved.protocol === "https:") return resolved.href;
+    } catch { /* التالي */ }
+  }
+  return "";
 }
 
 /**
