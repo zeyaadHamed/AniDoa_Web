@@ -1641,7 +1641,10 @@ async function searchWithIndex(env, providerId, query) {
       if (extra.length) {
         // إدخالات قديمة في الفهرس قد تفتقد providerId — يُختم بمصدر
         // البحث الحالي حتى لا تظهر نتائج بلا مصدر في الواجهة.
-        live = { ...live, results: [...(live.results || []), ...extra.map((item) => ({ ...item, providerId: item.providerId || providerId }))] };
+        // وترشيح الصلة نفسه يمر على إضافات الفهرس حتى لا تتسلل
+        // خردة الفهرس من باب آخر.
+        const relevantExtra = filterIrrelevantLiveResults(extra, query);
+        live = { ...live, results: [...(live.results || []), ...relevantExtra.map((item) => ({ ...item, providerId: item.providerId || providerId }))] };
       }
     } catch {
       // الفهرس تحسين فقط — فشله لا يُفشل البحث الحي.

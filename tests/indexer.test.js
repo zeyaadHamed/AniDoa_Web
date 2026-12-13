@@ -125,6 +125,22 @@ test("searchCatalogIndex tolerates doubled letters and rejects single-letter tok
   assert.deepEqual(shippuuden.filter((e) => e.title === "T P Bon"), []);
 });
 
+test("searchCatalogIndex rejects short-token junk matches (2026-12-13)", () => {
+  const entries = {
+    "futsutsuka na akujo dewa gozaimasu ga suuguu chouso torikae den": {
+      providerId: "shahiid",
+      title: "Futsutsuka na Akujo dewa Gozaimasu ga: Suuguu Chouso Torikae Den مترجم",
+      url: "https://shahiid-anime.net/series/futsutsuka-na-akujo/",
+      thumbnail: "",
+      kind: "series",
+    },
+    "naruto shippuuden": { providerId: "shahiid", title: "Naruto: Shippuuden مترجم", url: "https://shahiid-anime.net/series/naruto-shippuuden/", thumbnail: "", kind: "series" },
+  };
+  // "na" بادئة "naruto" و"den" داخل "shipuden" — لا يجوز أن يطابقا.
+  const found = searchCatalogIndex(entries, "naruto shippuden", 10);
+  assert.deepEqual(found.map((e) => e.title), ["Naruto: Shippuuden مترجم"]);
+});
+
 test("searchCatalogIndex returns the same URL once even under two titles", () => {
   const entries = {
     "naruto shippuuden": { providerId: "anime4up", title: "Naruto Shippuuden", url: "https://animee4up.com/anime/naruto-shippuuden-sgtfr/", thumbnail: "", kind: "series" },

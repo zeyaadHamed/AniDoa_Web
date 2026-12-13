@@ -586,11 +586,12 @@ function collapseDoubledLetters(token) {
 
 /**
  * هل يطابق رمز عنوان رمز استعلام؟ القواعد (بعد طيّ المكرر):
- * - تطابق تام دائماً (يشمل رموز حرف واحد مثل "z" في "dragon ball z").
- * - بادئة في أي اتجاه بطول ≥ 2 ("yu" تطابق "yuu").
- * - احتواء بطول ≥ 3 للطرف الأقصر — احتواء حرف واحد ("t" في "naruto")
- *   كان يطابق أي عنوان تقريباً فيُرجع خردة ("T P Bon" لـ "naruto
- *   shippuden") ويُخفي المسلسل الحقيقي.
+ * - تطابق تام دائماً (يشمل رموز حرف واحد مثل "z" في "dragon ball z"
+ *   و"yu"/"yuu" بعد الطيّ).
+ * - بادئة في أي اتجاه بطول ≥ 3 للطرف الأقصر.
+ * - احتواء بطول ≥ 4 للطرف الأقصر — رموز قصيرة مثل "t" و"na" و"den"
+ *   كانت تطابق أي عنوان تقريباً فتُرجع خردة ("T P Bon" و"Futsutsuka
+ *   na Akujo…" لبحث "naruto shippuden") وتُخفي المسلسل الحقيقي.
  */
 function indexTokenMatches(titleToken, queryToken) {
   const tt = collapseDoubledLetters(titleToken);
@@ -598,8 +599,12 @@ function indexTokenMatches(titleToken, queryToken) {
   if (!tt || !qt) return false;
   if (tt === qt) return true;
   const shorter = Math.min(tt.length, qt.length);
-  if (shorter >= 2 && (tt.startsWith(qt) || qt.startsWith(tt))) return true;
-  if (shorter >= 3 && (tt.includes(qt) || qt.includes(tt))) return true;
+  // بادئة بطول ≥ 3: رمز عنوان قصير مثل "na" كان يطابق "naruto"
+  // فيُرجع خردة من الفهرس ("Futsutsuka na Akujo…" لبحث ناروتو،
+  // 2026-12-13). "yu"/"yuu" تتطابق بعد الطيّ فلا تحتاج البادئة.
+  if (shorter >= 3 && (tt.startsWith(qt) || qt.startsWith(tt))) return true;
+  // احتواء بطول ≥ 4: "den" داخل "shipuden" ليست مطابقة.
+  if (shorter >= 4 && (tt.includes(qt) || qt.includes(tt))) return true;
   return false;
 }
 
