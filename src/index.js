@@ -1844,6 +1844,33 @@ async function fetchGenreTitles(env, genre) {
       if (t.english) titles.add(normalizeSeriesName(t.english));
     }
   }
+  if (!titles.size) {
+    // AniList محجوب من مخرج الـ Worker (تحقق حي 2026-12-13) —
+    // Jikan (MyAnimeList) بديل مجاني بلا مفتاح.
+    const genreIds = { Action: 1, Adventure: 2, Comedy: 4, Drama: 8, Fantasy: 10, Horror: 14, Mecha: 18, Music: 19, Mystery: 7, Psychological: 40, Romance: 22, "Sci-Fi": 24, "Slice of Life": 36, Sports: 30, Supernatural: 37, Thriller: 41 };
+    const genreId = genreIds[genre];
+    if (genreId) {
+      for (let page = 1; page <= 4; page++) {
+        try {
+          const response = await fetch(
+            "https://api.jikan.moe/v4/anime?genres=" + genreId + "&order_by=popularity&sort=asc&limit=25&page=" + page,
+            { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15000) }
+          );
+          if (!response.ok) break;
+          const data = await response.json();
+          const items = data && Array.isArray(data.data) ? data.data : [];
+          if (!items.length) break;
+          for (const item of items) {
+            if (item.title) titles.add(normalizeSeriesName(item.title));
+            if (item.title_english) titles.add(normalizeSeriesName(item.title_english));
+            for (const synonym of item.title_synonyms || []) titles.add(normalizeSeriesName(synonym));
+          }
+        } catch {
+          break;
+        }
+      }
+    }
+  }
   if (titles.size) {
     await kvPutNonEssential(env, key, { titles: [...titles] }, { expirationTtl: 24 * 60 * 60 }).catch(() => {});
   }
@@ -1891,7 +1918,33 @@ async function fetchSeriesMeta(env, title) {
   } catch {
     meta = null;
   }
-  await kvPutNonEssential(env, key, { meta }, { expirationTtl: 30 * 24 * 60 * 60 }).catch(() => {});
+  if (!meta) {
+    try {
+      const response = await fetch(
+        "https://api.jikan.moe/v4/anime?q=" + encodeURIComponent(clean) + "&limit=1",
+        { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15000) }
+      );
+      if (response.ok) {
+        const data = await response.json();
+        const item = data && Array.isArray(data.data) ? data.data[0] : null;
+        if (item) {
+          meta = {
+            title: item.title_english || item.title || clean,
+            genres: (item.genres || []).map((g) => g.name).filter(Boolean),
+            score: typeof item.score === "number" ? Math.round(item.score * 10) : null,
+            year: typeof item.year === "number" ? item.year : null,
+            status: item.status || "",
+            description: String(item.synopsis || "").slice(0, 1200),
+            trailerId: item.trailer && item.trailer.youtube_id ? String(item.trailer.youtube_id) : "",
+          };
+        }
+      }
+    } catch {
+      meta = null;
+    }
+  }
+  // لا يُكاشَج الفشل 30 يوماً: حجب مؤقت لا يقتل التريلر شهراً.
+  await kvPutNonEssential(env, key, { meta }, { expirationTtl: meta ? 30 * 24 * 60 * 60 : 60 * 60 }).catch(() => {});
   return meta;
 }
 
