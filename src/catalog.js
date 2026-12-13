@@ -3625,7 +3625,7 @@ export async function resolveShahiidServerPlayers(html, finalUrl, fetchImpl = fe
  * (Videa وDailymotion)؛ بقية الخوادم (voe, Dood, mp4upload…) لا
  * مشغّل لها في AniDoa فتُتجاهل بعد حلّها.
  */
-const ANIME4UP_SERVER_PREFERENCE = ["videa", "anime4up1", "anime4up2", "megamax", "megamax 2"];
+const ANIME4UP_SERVER_PREFERENCE = ["anime4up1", "anime4up2", "anime4up3", "videa", "megamax", "megamax 2"];
 const ANIME4UP_RESOLVE_ATTEMPTS = 10;
 const ANIME4UP_RESOLVE_MAX_PLAYERS = 6;
 // مهلة حلّ A4SL أطول من مهلة الجلب العامة: الـ POST قد يتبع إعادة
@@ -3992,7 +3992,23 @@ export function mergePlayerLists(primaryPlayers, alternativePlayers) {
     seen.add(videoKey);
     merged.push(player);
   }
-  return merged;
+  // ترتيب المالك (2026-12-13): سيرفرات Anime4Up الخاصة
+  // (anime4up1/2/3 — كل الجودات) أولاً، ثم Ok.ru (جودة قابلة
+  // للتحكم)، ثم الباقي، وShare4Max آخر حاجة دائماً.
+  const rank = (player) => {
+    const server = String(player.serverName || "").toLowerCase();
+    if (server === "anime4up1" || server === "anime4up2" || server === "anime4up3") return 0;
+    if (player.label === "Anime4Up") return 0;
+    if (player.playerType === "okru") return 1;
+    if (player.playerType === "videa") return 2;
+    if (player.playerType === "dailymotion" && player.hasArabicTrack) return 2;
+    if (player.playerType === "share4max") return 9;
+    return 3;
+  };
+  return merged
+    .map((player, index) => ({ player, index }))
+    .sort((a, b) => rank(a.player) - rank(b.player) || a.index - b.index)
+    .map((item) => item.player);
 }
 
 /**
@@ -4005,6 +4021,10 @@ export function seriesSearchQuery(title) {
   text = text
     .replace(/^(?:جميع حلقات(?: انمي)?|انمي)\s+/i, "")
     .replace(/\s+(?:مترجمة(?: اون\s?لاين)?|اون\s?لاين)\s*$/i, "")
+    .replace(/\s*[\-–—]\s*(?:Shahiid Anime|Anime4Up|WIT Anime)\s*$/i, "")
+    .replace(/^(?:أنمي|انمي)\s+/i, "")
+    .replace(/\s+مترجم(?:ة)?(?=\s|$)/g, " ")
+    .replace(/\s+/g, " ")
     .trim();
   return text;
 }

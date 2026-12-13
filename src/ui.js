@@ -1347,7 +1347,7 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
       const verified = item.verified ? " ✓" : "";
       const arabic = item.hasArabicTrack ? " • عربي ✓" : "";
       const source = item.sourceProviderName ? " • " + escapeHtml(item.sourceProviderName) : "";
-      return '<a class="chip' + (active ? " active" : "") + '" href="' + href + '">' + escapeHtml(item.label || item.playerType) + " " + (playerIndex + 1) + source + verified + arabic + "</a>";
+      return '<a class="chip' + (active ? " active" : "") + '" href="' + href + '">' + escapeHtml(item.serverName || item.label || item.playerType) + " " + (playerIndex + 1) + source + verified + arabic + "</a>";
     }).join("") +
     (players.length > 1
       ? '<button class="chip" id="nextPlayerBtn" type="button">جرّب المشغل التالي</button>'
