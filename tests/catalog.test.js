@@ -196,6 +196,20 @@ describe("provider catalog parsing", () => {
     assert.equal(series.title, "Empty Series");
   });
 
+  it("extractSeriesEpisodes drops the WIT /episode/ archive root masquerading as an episode (2026-12-13)", () => {
+    const html =
+      '<a href="https://witanime.onl/episode/bai-ri-cheng-wang-episode-1/">الحلقة 1</a>' +
+      '<a href="https://witanime.onl/episode/bai-ri-cheng-wang-episode-2/">الحلقة 2</a>' +
+      '<a href="https://witanime.onl/episode/">قائمة الحلقات</a>';
+    const episodes = extractSeriesEpisodes(html, "https://witanime.onl/anime/bai-ri-cheng-wang/", "witanime");
+    assert.deepEqual(episodes.map((e) => e.episodeNumber), [1, 2]);
+    const cleaned = sanitizeStoredEpisodes([
+      { videoId: "DM_" + "a".repeat(24), title: "الحلقة 1", sourceUrl: "https://witanime.onl/episode/x-episode-1/", episodeNumber: 1 },
+      { videoId: "DM_" + "b".repeat(24), title: "قائمة الحلقات", sourceUrl: "https://witanime.onl/episode/", episodeNumber: null },
+    ]);
+    assert.equal(cleaned.length, 1, "stored archive-root entry is dropped on sanitize");
+  });
+
   it("fetchProviderSeries retries once more when every mirror answers episode-free (throttle burst)", async () => {
     let calls = 0;
     const goodPage =

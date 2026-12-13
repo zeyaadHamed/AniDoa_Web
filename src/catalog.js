@@ -154,6 +154,9 @@ export function sanitizeStoredEpisodes(episodes) {
       // إلا حلقة موسومة غير متاحة (رابطها معطّل في المصدر) أو حلقة من
       // جدول الحلقات الرسمي (eplister) فتُحفظ برقمها.
       if (!episode.unavailable && !episode.eplister && !/episode/i.test(parsed.pathname) && !/\d/.test(parsed.pathname)) continue;
+      // جذر أرشيف الحلقات (/episode/ في WIT) ليس حلقة — كان يُستورد
+      // كحلقة أخيرة مكررة الرقم ويضرب "لا مشغل" عند فتحه (2026-12-13).
+      if (/^\/(?:episode|episodes|anime|series|seasons)\/?$/i.test(parsed.pathname)) continue;
     }
     seen.add(videoId);
     const episodeNumber =
@@ -713,6 +716,7 @@ export function parseEplisterEpisodes(html, pageUrl, providerId) {
 export function extractSeriesEpisodes(html, pageUrl, providerId) {
   const episodes = parseCatalogLinks(html, pageUrl, providerId, "", 2000)
     .filter((item) => item.kind === "episode")
+    .filter((item) => !isArchiveOrNavLink(item.title, item.url))
     .filter((item) => !isPreviewLink(item.title, item.url))
     // روابط فرز/ترقيم ("?ep_order=asc") ليست حلقات — تُستبعد قبل العد.
     .filter((item) => { try { return !new URL(item.url).search; } catch { return false; } })
