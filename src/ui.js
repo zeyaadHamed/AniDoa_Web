@@ -1235,9 +1235,9 @@ export function renderSeriesPage(series, episodes, options) {
     '<div class="genre-chips" id="seriesGenres"></div>' +
     '<div class="series-page-actions">' +
     (inLibrary
-      ? '<a class="btn" href="/watch?playlist=' + encodeURIComponent(playlistId) + '">▶ شاهد أحدث حلقة</a>' +
+      ? '<a class="btn" href="/watch?playlist=' + encodeURIComponent(playlistId) + (eps.length ? "&episode=" + encodeURIComponent(eps[eps.length - 1].videoId) : "") + '">▶ شاهد أحدث حلقة</a>' +
         '<button class="btn danger" id="removeFromLibraryBtn" type="button">حذف من المكتبة</button>'
-      : '<a class="btn" href="/watch?playlist=' + encodeURIComponent(playlistId) + watchRecoveryQuery + '">▶ شاهد أحدث حلقة</a>' +
+      : '<a class="btn" href="/watch?playlist=' + encodeURIComponent(playlistId) + (eps.length ? "&episode=" + encodeURIComponent(eps[eps.length - 1].videoId) : "") + watchRecoveryQuery + '">▶ شاهد أحدث حلقة</a>' +
         '<button class="btn ghost" id="addToLibraryBtn" type="button">إضافة إلى المكتبة</button>') +
     (opts.user
       ? '<button class="btn ghost' + (opts.isFavorite ? " active-list" : "") + '" id="favBtn" type="button">' + (opts.isFavorite ? "⭐ في المفضلة" : "☆ أضف للمفضلة") + "</button>" +
@@ -1471,9 +1471,7 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
     "  var preferred=null;\n" +
     "  try{preferred=localStorage.getItem(SUBSRC_KEY+PLAYLIST_ID);}catch(e){}\n" +
     "  var source=\"ai\";\n" +
-    "  if(preferred===\"dm\"&&playerHasArabic)source=\"dm\";\n" +
-    "  else if(preferred===\"ai\")source=\"ai\";\n" +
-    "  else if(playerHasArabic)source=\"dm\";\n" +
+    "  if(playerHasArabic)source=\"dm\";\n" +
     "  subtitleSourceResolved=true;\n" +
     "  try{localStorage.setItem(SUBSRC_KEY+PLAYLIST_ID,source);}catch(e){}\n" +
     "  applySubtitleSource(source);\n" +
