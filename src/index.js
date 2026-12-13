@@ -1609,12 +1609,42 @@ async function findProviderSiblingSeasons(providerId, found, env) {
   }
   return seasons;
 }
+
+/**
+ * روابط مباشرة لبطاقات المواسم/العلاقات: الضغط يفتح صفحة العمل
+ * نفسه لا بحثاً (طلب المالك 2026-12-14). يُطابَق العنوان تماماً
+ * مع فهرس المصادر؛ عند غياب تطابق يبقى رابط البحث احتياطياً.
+ */
+async function enrichRelationsLinks(env, data, providerId) {
+  if (!data || !data.matched) return data;
+  const groups = ["previousSeason", "nextSeason", "movies", "related", "recommendations"];
+  const entries = groups.flatMap((group) => (Array.isArray(data[group]) ? data[group] : []));
+  if (!entries.length) return data;
+  const providerIds = providerId === "animxin" ? ["animxin"] : ["anime4up", "shahiid", "witanime"];
+  const byTitle = new Map();
+  for (const id of providerIds) {
+    const index = await loadCatalogIndex(env, id).catch(() => ({}));
+    for (const entry of Object.values(index || {})) {
+      if (!entry || !entry.url || entry.kind !== "series" || !entry.title) continue;
+      const key = normalizeSeriesName(cleanCatalogTitle(entry.title));
+      if (key && !byTitle.has(key)) byTitle.set(key, { providerId: id, url: entry.url });
+    }
+  }
+  for (const entry of entries) {
+    const hit = byTitle.get(normalizeSeriesName(entry.title || ""));
+    if (hit) {
+      entry.href = "/series?provider=" + encodeURIComponent(hit.providerId) + "&url=" + encodeURIComponent(hit.url);
+    }
+  }
+  return data;
+}
+
 async function getSeriesRelations(env, playlistId) {
   const series = await kvGetJson(env, "playlist:" + playlistId);
   if (!series) return { matched: false, reason: "not-in-library" };
   // v2: أُضيف الاحتياطي من صفحة المصدر نفسه (ملخص + أعمال مرتبطة) —
   // مفاتيح v1 القديمة (بلا ملخص غالباً) تُتجاهل وتُعاد تعبئتها.
-  const cacheKey = "relations:v4:" + playlistId;
+  const cacheKey = "relations:v5:" + playlistId;
   const cached = await kvGetJson(env, cacheKey);
   if (cached && cached.fetchedAt) {
     const age = Date.now() - Date.parse(cached.fetchedAt);
@@ -1622,10 +1652,10 @@ async function getSeriesRelations(env, playlistId) {
       return cached.data;
     }
   }
-  const data = await fetchSeriesRelations(series.title || "", fetch, {
+  const data = await enrichRelationsLinks(env, await fetchSeriesRelations(series.title || "", fetch, {
     providerId: series.providerId || "",
     sourceUrl: series.sourceUrl || "",
-  });
+  }), series.providerId || "");
   // لا تُخزَّن نتيجة سلبية 7 أيام: فشل عابر للمصدر كان يسمّم الصفحة
   // لأسبوع كامل (كما حدث مع Renegade Immortal) — تُعاد المحاولة لاحقاً.
   if (data && data.matched) {
@@ -3263,10 +3293,10 @@ export default {
         // صفحات المسلسلات غير المضافة بعد تجلب علاقاتها بالعنوان مباشرة،
         // مع تلميح لصفحة المصدر كاحتياطي أخير للملخص والعلاقات.
         if (title.trim().length >= 2) {
-          const relations = await fetchSeriesRelations(title.trim().slice(0, 200), fetch, {
+          const relations = await enrichRelationsLinks(env, await fetchSeriesRelations(title.trim().slice(0, 200), fetch, {
             providerId: url.searchParams.get("provider") || "",
             sourceUrl: url.searchParams.get("url") || "",
-          });
+          }), url.searchParams.get("provider") || "");
           // قسم التوصيات لا يبقى فارغاً أبداً: يُملأ من المصدر نفسه
           // عند غياب توصيات/أعمال مرتبطة (Batch 2).
           return jsonResponse(relations);

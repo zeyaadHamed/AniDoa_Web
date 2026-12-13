@@ -816,7 +816,7 @@ function relationsLoaderScript() {
     "  var meta=[]; if(entry.format)meta.push(entry.format); if(entry.episodes)meta.push(entry.episodes+' حلقة');\n" +
     "  var title=entry.title||'';\n" +
     "  var lib=(typeof PROVIDER_ID!=='undefined'&&PROVIDER_ID==='animxin')?'/library/donghua':'/library/anime';" +
-    "  return '<a class=\"rel-card\" href=\"'+lib+'?q='+encodeURIComponent(title)+'\">'+img+'<div class=\"rel-card-body\"><div class=\"rel-card-title\">'+escapeText(title)+'</div><div class=\"rel-card-meta\">'+escapeText(meta.join(' · '))+'</div></div></a>';\n" +
+    "  return '<a class=\"rel-card\" href=\"'+(entry.href?escapeAttr(entry.href):lib+'?q='+encodeURIComponent(title))+'\">'+img+'<div class=\"rel-card-body\"><div class=\"rel-card-title\">'+escapeText(title)+'</div><div class=\"rel-card-meta\">'+escapeText(meta.join(' · '))+'</div></div></a>';\n" +
     "}\n" +
     "function renderRelSection(sectionId,gridId,entries){\n" +
     "  if(!entries||!entries.length)return;\n" +
