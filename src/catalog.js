@@ -2645,6 +2645,10 @@ export function latestEpisodeSeriesTitle(episode) {
   series = series
     .replace(/^(?:episode|ep|الحلقة|حلقة)\s*[-#:–—]?\s*\d{1,4}\s*[-–—:]?\s*/i, "")
     .trim();
+  // "Touch — الحلقة 69" تترك "Touch —" بعد قص رقم الحلقة، فلا
+  // تطابق عنوان المسلسل ولا تُدمج الحلقة الأحدث في قائمته
+  // (Touch 69 غير قابلة للوصول — فحص 2026-12-13).
+  series = series.replace(/[\s\-–—:|]+$/, "").trim();
   return series;
 }
 
