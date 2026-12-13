@@ -3337,6 +3337,7 @@ export function playerVideoKey(player) {
       player.share4maxVideoId ||
       player.odyseeVideoId ||
       player.yandexVideoId ||
+      player.embedUrl ||
       "")
   );
 }
