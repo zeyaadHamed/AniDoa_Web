@@ -1818,10 +1818,7 @@ const GENRE_LIST = ["Action", "Adventure", "Comedy", "Drama", "Fantasy", "Horror
  * مخرج الـ Worker تُرجع مجموعة فارغة فيعرض الفلتر لا نتائج
  * بصدق بدل تصنيفات مخترعة.
  */
-let lastGenreDebug = null;
 async function fetchGenreTitles(env, genre) {
-  const debug = { genre, steps: [] };
-  lastGenreDebug = debug;
   if (!GENRE_LIST.includes(genre)) return new Set();
   const key = "genre:titles:v1:" + genre.toLowerCase().replace(/[^a-z]+/g, "-");
   const cached = await kvGetJson(env, key);
@@ -1850,10 +1847,9 @@ async function fetchGenreTitles(env, genre) {
       if (t.english) titles.add(normalizeSeriesName(t.english));
     }
   }
-  } catch (e) {
-    debug.steps.push("anilist threw: " + (e && e.message));
+  } catch {
+    // يُكمل إلى البدائل أدناه.
   }
-  debug.steps.push("after anilist: " + titles.size);
   if (!titles.size) {
     // AniList محجوب من مخرج الـ Worker (تحقق حي 2026-12-13) —
     // Jikan (MyAnimeList) بديل مجاني بلا مفتاح.
@@ -1908,8 +1904,6 @@ async function fetchGenreTitles(env, genre) {
       }
     }
   }
-  debug.steps.push("final: " + titles.size);
-  debug.sample = [...titles].slice(0, 10);
   if (titles.size) {
     await kvPutNonEssential(env, key, { titles: [...titles] }, { expirationTtl: 24 * 60 * 60 }).catch(() => {});
   }
@@ -2927,11 +2921,6 @@ export default {
         data[listName] = result.list;
         await saveUserData(env, user.username, data);
         return jsonResponse({ ok: true, list: listName, present: result.present });
-      }
-
-      if (path === "/api/genre-debug" && method === "GET") {
-        const titles = await fetchGenreTitles(env, url.searchParams.get("genre") || "Action");
-        return jsonResponse({ count: titles.size, debug: lastGenreDebug });
       }
 
       if (path === "/api/series-meta" && method === "GET") {
