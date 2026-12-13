@@ -38,7 +38,7 @@
  *   ANIDOA_RATE_LIMITER (DurableObjectNamespace)
  */
 
-import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT, createSubtitleDebug, filterGarbageCues, fetchDmArabicCues, computeCaptionOffset, SUB_CACHE_VERSION, normalizeCueTimings } from "./subtitles.js";
+import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT, createSubtitleDebug, filterGarbageCues, fetchDmArabicCues, fetchDmSubtitleCues, computeCaptionOffset, SUB_CACHE_VERSION, normalizeCueTimings } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
 import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, normalizeProviderSeriesUrl, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists, latestEpisodeSeriesTitle, cleanCatalogTitle, stripSlugGibberishSuffix, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries, ensureExactTitleFromIndex, filterIrrelevantLiveResults, deriveSeriesUrlFromEpisode } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
@@ -572,6 +572,12 @@ async function handleGetSubtitles(request, env, url) {
   // عندما يحمل أحدها مساراً عربياً، لحساب إزاحة توقيت الترجمة مرة واحدة.
   const dmVideoIdParam = url.searchParams.get("dmVideoId") || "";
   const dmVideoId = /^[A-Za-z0-9_-]{5,40}$/.test(dmVideoIdParam) ? dmVideoIdParam : "";
+  const dmVideoIds = (url.searchParams.get("dmVideoIds") || "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter((id) => /^[A-Za-z0-9_-]{5,40}$/.test(id))
+    .slice(0, 6);
+  if (dmVideoId && !dmVideoIds.includes(dmVideoId)) dmVideoIds.unshift(dmVideoId);
   // حساب إزاحة التوقيت بين ترجمة يوتيوب وفيديو Dailymotion الفعلي:
   // يُحسب مرة واحدة لكل حلقة ويُحفظ مع الترجمة. أي فشل هنا غير قاتل —
   // تُرجع الترجمة بإزاحة 0 كما قبل.
@@ -638,11 +644,20 @@ async function handleGetSubtitles(request, env, url) {
     return errorResponse("لا توجد ترجمة AniDoa محفوظة بعد — اضغط «ترجمة AniDoa» لترجمتها الآن.", 404, { code: "NEED_TRANSLATE", manual: true });
   }
   let english = null;
+  // أولاً ملف ترجمة فيديو Dailymotion نفسه (نفس الحلقة المعروضة،
+  // توقيت مضبوط) — لا بحث خارجي ولا مطابقة قد تخطئ.
+  for (const dmId of dmVideoIds) {
+    try {
+      const dm = await fetchDmSubtitleCues(dmId);
+      if (dm && dm.cues.length) { english = dm; break; }
+    } catch { /* جرّب المشغل التالي */ }
+  }
   // تشخيص خطوة بخطوة لمسار الترجمة (بحث الفيديو + سحب الترجمة):
   // يُعرض في الاستجابة عند طلب ?debug=1 فقط، ولا يظهر في واجهة الزائر.
   const subtitleDebug = createSubtitleDebug();
   const wantDebug = url.searchParams.get("debug") === "1";
   try {
+    if (!english) {
     const match = await findYouTubeVideoForEpisode(
       series.title || "",
       episode.title || "",
@@ -664,6 +679,7 @@ async function handleGetSubtitles(request, env, url) {
       }
     }
     if (!english) throw lastError || new NoSubtitlesError("تعذّر سحب ترجمة الحلقة المطابقة.");
+    }
   } catch (e) {
     console.error("[AniDoa] AnimeXin subtitle match failed:", e && e.message);
     return errorResponse(

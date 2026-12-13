@@ -762,6 +762,46 @@ export async function fetchDmArabicCues(dailymotionVideoId) {
   return cues;
 }
 
+/**
+ * ملف ترجمة فيديو Dailymotion نفسه (حل المالك 2026-12-13: "ملفات
+ * الترجمة مش معانا"): بيانات الفيديو العامة تسرد مسارات الترجمة
+ * (صيني/إنجليزي/إندونيسي آلية) مع روابط SRT مباشرة — نفس الفيديو
+ * المعروض، فالتوقيت مضبوط أصلاً ولا مطابقة خارجية ولا عكّ.
+ * يُفضَّل الإنجليزي ثم الإندونيسي ثم الصيني (لغة الحوار الأصلية).
+ */
+export async function fetchDmSubtitleCues(dailymotionVideoId) {
+  if (!dailymotionVideoId || typeof dailymotionVideoId !== "string") return null;
+  const metaResponse = await fetchWithTimeout(
+    "https://www.dailymotion.com/player/metadata/video/" + encodeURIComponent(dailymotionVideoId),
+    {},
+    8000
+  );
+  if (!metaResponse.ok) return null;
+  const meta = await metaResponse.json().catch(() => null);
+  const tracks = meta && meta.subtitles && meta.subtitles.data ? meta.subtitles.data : null;
+  if (!tracks || typeof tracks !== "object") return null;
+  const preference = ["en", "id", "zh", "ms", "vi", "th"];
+  const keys = Object.keys(tracks).filter((key) => !key.startsWith("ar"));
+  keys.sort((a, b) => {
+    const rank = (key) => {
+      const base = key.split("-")[0];
+      const index = preference.indexOf(base);
+      return index === -1 ? preference.length : index;
+    };
+    return rank(a) - rank(b);
+  });
+  for (const key of keys) {
+    const urls = tracks[key] && Array.isArray(tracks[key].urls) ? tracks[key].urls : [];
+    const srtUrl = urls.find((url) => typeof url === "string" && url.startsWith("https://"));
+    if (!srtUrl) continue;
+    const srtResponse = await fetchWithTimeout(srtUrl, {}, 10000).catch(() => null);
+    if (!srtResponse || !srtResponse.ok) continue;
+    const cues = parseSRT(await srtResponse.text());
+    if (cues.length >= 10) return { cues, language: key, source: "dailymotion-" + key };
+  }
+  return null;
+}
+
 function cueWords(text) {
   return new Set(
     String(text || "")
