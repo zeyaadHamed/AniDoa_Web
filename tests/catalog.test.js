@@ -427,11 +427,11 @@ describe("provider catalog parsing", () => {
       { playerType: "dailymotion", playerId: "xhojl", dailymotionVideoId: "multi2222", embedUrl: "https://geo.dailymotion.com/player/xhojl.html?video=multi2222", label: "Dailymotion" },
     ];
     const validated = await validatePlayers(players, async (url) => {
-      if (String(url).includes("api.dailymotion.com/video/multi2222")) {
-        return new Response(JSON.stringify({ list: [{ language: "en" }, { language: "ar" }] }), { status: 200 });
+      if (String(url).includes("player/metadata/video/multi2222")) {
+        return new Response(JSON.stringify({ subtitles: { data: { en: {}, ar: {} } } }), { status: 200 });
       }
-      if (String(url).includes("api.dailymotion.com/video/engonly1")) {
-        return new Response(JSON.stringify({ list: [{ language: "en" }] }), { status: 200 });
+      if (String(url).includes("player/metadata/video/engonly1")) {
+        return new Response(JSON.stringify({ subtitles: { data: { en: {} } } }), { status: 200 });
       }
       return new Response("{}", { status: 200 });
     });

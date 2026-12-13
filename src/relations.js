@@ -23,7 +23,7 @@ import { fetchProviderSeries } from "./catalog.js";
 const ANILIST_URL = "https://graphql.anilist.co";
 const JIKAN_URL = "https://api.jikan.moe/v4";
 const REQUEST_TIMEOUT_MS = 8000;
-const MIN_TITLE_SIMILARITY = 0.6;
+const MIN_TITLE_SIMILARITY = 0.75;
 
 /**
  * تطبيع عنوان للمقارنة: صغير، بلا تشكيل/علامات، بلا رموز.
@@ -328,11 +328,10 @@ async function fetchFromProvider(title, providerId, sourceUrl, fetchImpl) {
     typeof series.synopsis === "string" && series.synopsis.trim().length > 3
       ? series.synopsis.trim()
       : null;
-  const related = (Array.isArray(series.related) ? series.related : [])
-    .filter((entry) => entry && entry.title && entry.title !== series.title)
-    .slice(0, 8)
-    .map((entry) => relatedEntry(null, entry.title, null, null, null, entry.thumbnail || null));
-  if (!synopsis && !related.length) return { matched: false, source: "provider", reason: "no-content" };
+  // لا "أعمال مرتبطة" من صفحة المصدر: ما يظهر فيها مسلسلات عشوائية
+  // لا علاقات حقيقية (شكوى المالك 2026-12-13) — الملخص فقط.
+  const related = [];
+  if (!synopsis) return { matched: false, source: "provider", reason: "no-content" };
   return {
     matched: true,
     source: "provider",

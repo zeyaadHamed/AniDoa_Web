@@ -207,8 +207,7 @@ describe("fetchSeriesRelations provider fallback", () => {
     assert.equal(result.matched, true);
     assert.equal(result.source, "provider");
     assert.equal(result.synopsis, "Wang Lin seeks the path of immortality and defies his mediocre talent.");
-    assert.equal(result.related.length, 1);
-    assert.equal(result.related[0].title, "Martial Master");
+    assert.equal(result.related.length, 0); // لا علاقات عشوائية من صفحة المصدر
   });
 
   it("returns unmatched when the provider page has no synopsis or related series", async () => {

@@ -776,6 +776,7 @@ function seriesHeroHtml(series, episode, episodes, currentIndex) {
 function relationsSectionsHtml() {
   return (
     '<div class="series-sections" id="seriesSections">' +
+    '<section class="rel-section" id="relPrevSection" style="display:none"><h2>الموسم السابق</h2><div class="rel-grid" id="relPrev"></div></section>' +
     '<section class="rel-section" id="relNextSection" style="display:none"><h2>الموسم القادم</h2><div class="rel-grid" id="relNext"></div></section>' +
     '<section class="rel-section" id="relMoviesSection" style="display:none"><h2>أفلام مرتبطة</h2><div class="rel-grid" id="relMovies"></div></section>' +
     '<section class="rel-section" id="relRecsSection" style="display:none"><h2>اقتراحات مشابهة</h2><div class="rel-grid" id="relRecs"></div></section>' +
@@ -814,7 +815,8 @@ function relationsLoaderScript() {
     "  var img=entry.coverImage?'<img src=\"'+escapeAttr(posterUrl(entry.coverImage))+'\" alt=\"\" loading=\"lazy\" referrerpolicy=\"no-referrer\" onerror=\"anidoaPosterError(this)\">':'<div style=\"aspect-ratio:16/10;background:linear-gradient(135deg,#151C2C,#0F172A);display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:900;color:#10B981\">'+escapeText(initial)+'</div>';\n" +
     "  var meta=[]; if(entry.format)meta.push(entry.format); if(entry.episodes)meta.push(entry.episodes+' حلقة');\n" +
     "  var title=entry.title||'';\n" +
-    "  return '<a class=\"rel-card\" href=\"/?q='+encodeURIComponent(title)+'\">'+img+'<div class=\"rel-card-body\"><div class=\"rel-card-title\">'+escapeText(title)+'</div><div class=\"rel-card-meta\">'+escapeText(meta.join(' · '))+'</div></div></a>';\n" +
+    "  var lib=(typeof PROVIDER_ID!=='undefined'&&PROVIDER_ID==='animxin')?'/library/donghua':'/library/anime';" +
+    "  return '<a class=\"rel-card\" href=\"'+lib+'?q='+encodeURIComponent(title)+'\">'+img+'<div class=\"rel-card-body\"><div class=\"rel-card-title\">'+escapeText(title)+'</div><div class=\"rel-card-meta\">'+escapeText(meta.join(' · '))+'</div></div></a>';\n" +
     "}\n" +
     "function renderRelSection(sectionId,gridId,entries){\n" +
     "  if(!entries||!entries.length)return;\n" +
@@ -851,13 +853,13 @@ function relationsLoaderScript() {
     "      if(data.score)parts.push('التقييم '+data.score+'/10');\n" +
     "      if(parts.length){meta.textContent=parts.join(' · '); meta.style.display='';}\n" +
     "    }\n" +
+    "    renderRelSection('relPrevSection','relPrev',data.previousSeason);\n" +
     "    renderRelSection('relNextSection','relNext',data.nextSeason);\n" +
     "    renderRelSection('relMoviesSection','relMovies',data.movies);\n" +
     "    if(data.recommendations&&data.recommendations.length){renderRelSection('relRecsSection','relRecs',data.recommendations);recsShown=true;}\n" +
     "    renderRelSection('relRelatedSection','relRelated',data.related);\n" +
     "    }\n" +
-    "    if(!recsShown)loadRelationsFallback();\n" +
-    "  }).catch(function(){loadRelationsFallback();});\n" +
+    "  }).catch(function(){});\n" +
     "}\n" +
     "function markWatchedEpisode(){\n" +
     "  try{\n" +
@@ -1146,6 +1148,7 @@ export function renderLibraryPage(kind, browseResults, opts) {
     "    btn.textContent = 'في المكتبة ✓';\n" +
     "  } catch (err) { btn.disabled = false; btn.textContent = 'إضافة للمكتبة'; }\n" +
     "});\n" +
+    "try{var initialQ=new URLSearchParams(location.search).get('q');if(initialQ){document.getElementById('libraryQuery').value=initialQ;document.getElementById('librarySearch').dispatchEvent(new Event('submit',{cancelable:true}));}}catch(e){}\n" +
     "</script>";
   return layout(title, body, script, isDonghua ? "donghua" : "anime", options.user || null);
 }

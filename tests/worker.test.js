@@ -2307,12 +2307,9 @@ test("Batch 2: /api/relations always returns recommendations — popular fallbac
     );
     const body = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(body.matched, true, "fallback must produce a matched result");
-    assert.equal(body.fallback, true);
-    assert.equal(body.source, "popular");
-    assert.equal(body.recommendations.length, 2, "self must be excluded from the popular list");
-    assert.equal(body.recommendations[0].title, "Martial Master");
-    assert.equal(body.recommendations[1].title, "Renegade Immortal");
+    assert.equal(body.matched, false, "no random fallback recommendations");
+    
+    assert.equal((body.recommendations || []).length, 0);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -2572,13 +2569,9 @@ test("Batch 2 fix: related works alone do not satisfy the recommendations sectio
     );
     const body = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(body.matched, true);
-    assert.equal(body.source, "popular");
-    assert.equal(body.fallback, true);
-    assert.equal(body.related.length, 1, "provider related works must be kept");
-    assert.equal(body.related[0].title, "Martial Master");
-    assert.equal(body.recommendations.length, 2, "recommendations must be filled even when related exists");
-    assert.ok(!body.recommendations.some((r) => r.title === "No Relations Show"), "self must be excluded");
+    assert.equal(body.matched, false, "no synopsis and no random related/recommendations");
+    assert.equal((body.related || []).length, 0);
+    assert.equal((body.recommendations || []).length, 0);
   } finally {
     globalThis.fetch = originalFetch;
   }

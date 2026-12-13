@@ -3037,13 +3037,13 @@ export async function fetchDmSubtitleLanguages(dailymotionVideoId, fetchImpl = f
   if (!dailymotionVideoId || typeof dailymotionVideoId !== "string") return [];
   try {
     const response = await fetchImpl(
-      "https://api.dailymotion.com/video/" + encodeURIComponent(dailymotionVideoId) + "/subtitles?fields=language&limit=30",
+      "https://www.dailymotion.com/player/metadata/video/" + encodeURIComponent(dailymotionVideoId),
       { method: "GET", redirect: "follow", signal: AbortSignal.timeout(4000) }
     );
     if (!response.ok) return [];
     const data = await response.json();
-    const list = (data && data.list) || [];
-    return list.map((entry) => entry && entry.language).filter((lang) => typeof lang === "string");
+    const tracks = data && data.subtitles && data.subtitles.data ? data.subtitles.data : {};
+    return Object.keys(tracks).map((key) => key.split("-")[0]);
   } catch {
     return [];
   }
@@ -3237,12 +3237,16 @@ export async function validatePlayersDetailed(players, fetchImpl = fetch) {
           })(),
         ]);
         if (oembed === null) return drop(player, "deleted");
-        if (dmAccess && dmAccess.dropReason) return drop(player, dmAccess.dropReason);
+        const isMultisub = languages.includes("ar");
+        if (dmAccess && dmAccess.dropReason && !(dmAccess.dropReason === "private" && isMultisub)) {
+          return drop(player, dmAccess.dropReason);
+        }
         return {
           ...player,
           verified: oembed.verified,
           subtitleLanguages: languages,
-          hasArabicTrack: languages.includes("ar"),
+          hasArabicTrack: isMultisub,
+          label: isMultisub ? "Dailymotion MultiSub" : player.label,
         };
       }
       if (isGenericIframePlayerType(player.playerType) && player.embedUrl) {
@@ -4000,7 +4004,7 @@ export function mergePlayerLists(primaryPlayers, alternativePlayers) {
     if (player.label === "Anime4Up") return 0;
     if (player.playerType === "okru") return 1;
     if (player.playerType === "videa") return 2;
-    if (player.playerType === "dailymotion" && player.hasArabicTrack) return 2;
+    if (player.playerType === "dailymotion" && player.hasArabicTrack) return -1;
     if (player.playerType === "share4max") return 9;
     return 3;
   };

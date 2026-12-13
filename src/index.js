@@ -40,7 +40,7 @@
 
 import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT, createSubtitleDebug, filterGarbageCues, fetchDmArabicCues, fetchDmSubtitleCues, computeCaptionOffset, SUB_CACHE_VERSION, normalizeCueTimings } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
-import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, normalizeProviderSeriesUrl, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists, latestEpisodeSeriesTitle, cleanCatalogTitle, stripSlugGibberishSuffix, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries, ensureExactTitleFromIndex, filterIrrelevantLiveResults, deriveSeriesUrlFromEpisode } from "./catalog.js";
+import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, normalizeProviderSeriesUrl, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists, latestEpisodeSeriesTitle, cleanCatalogTitle, seriesSearchQuery, stripSlugGibberishSuffix, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries, ensureExactTitleFromIndex, filterIrrelevantLiveResults, deriveSeriesUrlFromEpisode } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
 import {
   stepCatalogIndex,
@@ -1619,7 +1619,7 @@ async function getSeriesRelations(env, playlistId) {
   if (cached && cached.fetchedAt) {
     const age = Date.now() - Date.parse(cached.fetchedAt);
     if (Number.isFinite(age) && age < RELATIONS_TTL_MS && cached.data) {
-      return withRecommendationsFallback(env, cached.data, series.providerId || "", series.title || "");
+      return cached.data;
     }
   }
   const data = await fetchSeriesRelations(series.title || "", fetch, {
@@ -1635,7 +1635,7 @@ async function getSeriesRelations(env, playlistId) {
       console.error("[AniDoa] Relations cache save failed:", e && e.message);
     }
   }
-  return withRecommendationsFallback(env, data, series.providerId || "", series.title || "");
+  return data;
 }
 
 async function handleHome(env, user) {
@@ -1954,9 +1954,23 @@ async function fetchGenreTitles(env, genre) {
  * تُرجع null بصدق.
  */
 async function fetchSeriesMeta(env, title) {
-  const clean = String(title || "").trim().slice(0, 200);
+  // تجريد الغلاف العربي ولاحقة المصدر قبل البحث، ومطابقة عنوان
+  // صارمة: أول نتيجة بلا تحقق جلبت قصة عمل آخر تماماً (Remi 1996
+  // بدل Tensei Kizoku — شكوى المالك 2026-12-13).
+  const clean = seriesSearchQuery(String(title || "").trim().slice(0, 200));
+  const metaTitleMatches = (found) => {
+    const wanted = normalizeSeriesName(clean);
+    const got = normalizeSeriesName(found || "");
+    if (!wanted || !got) return false;
+    if (wanted === got || wanted.startsWith(got) || got.startsWith(wanted)) return true;
+    const wantedTokens = new Set(wanted.split(" ").filter(Boolean));
+    const gotTokens = new Set(got.split(" ").filter(Boolean));
+    let shared = 0;
+    for (const token of wantedTokens) if (gotTokens.has(token)) shared++;
+    return shared / Math.max(wantedTokens.size, gotTokens.size) >= 0.75;
+  };
   if (!clean) return null;
-  const key = "seriesmeta:v1:" + (await stableSourceId("", clean.toLowerCase()));
+  const key = "seriesmeta:v2:" + (await stableSourceId("", clean.toLowerCase()));
   const cached = await kvGetJson(env, key);
   if (cached && typeof cached === "object") return cached.meta || null;
   let meta = null;
@@ -1973,7 +1987,7 @@ async function fetchSeriesMeta(env, title) {
     if (response.ok) {
       const data = await response.json();
       const media = data && data.data && data.data.Media;
-      if (media) {
+      if (media && metaTitleMatches(media.title && (media.title.romaji || media.title.english))) {
         meta = {
           title: (media.title && (media.title.english || media.title.romaji)) || clean,
           genres: Array.isArray(media.genres) ? media.genres : [],
@@ -1997,7 +2011,7 @@ async function fetchSeriesMeta(env, title) {
       if (response.ok) {
         const data = await response.json();
         const item = data && Array.isArray(data.data) ? data.data[0] : null;
-        if (item) {
+        if (item && metaTitleMatches(item.title || item.title_english)) {
           meta = {
             title: item.title_english || item.title || clean,
             genres: (item.genres || []).map((g) => g.name).filter(Boolean),
@@ -2025,7 +2039,7 @@ async function fetchSeriesMeta(env, title) {
         const data = await response.json();
         const item = data && Array.isArray(data.data) ? data.data[0] : null;
         const attrs = (item && item.attributes) || null;
-        if (attrs) {
+        if (attrs && metaTitleMatches(attrs.canonicalTitle || (attrs.titles && (attrs.titles.en_jp || attrs.titles.en)))) {
           const rating = Number.parseFloat(attrs.averageRating);
           meta = {
             title: attrs.canonicalTitle || clean,
@@ -3252,12 +3266,7 @@ export default {
           });
           // قسم التوصيات لا يبقى فارغاً أبداً: يُملأ من المصدر نفسه
           // عند غياب توصيات/أعمال مرتبطة (Batch 2).
-          return jsonResponse(await withRecommendationsFallback(
-            env,
-            relations,
-            url.searchParams.get("provider") || "",
-            title.trim().slice(0, 200)
-          ));
+          return jsonResponse(relations);
         }
         if (!isValidPlaylistId(playlistId)) {
           return errorResponse("معرّف المسلسل غير صالح.", 400, { code: "INVALID_INPUT" });
