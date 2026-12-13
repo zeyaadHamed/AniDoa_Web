@@ -646,6 +646,21 @@ async function handleGetSubtitles(request, env, url) {
   let english = null;
   // أولاً ملف ترجمة فيديو Dailymotion نفسه (نفس الحلقة المعروضة،
   // توقيت مضبوط) — لا بحث خارجي ولا مطابقة قد تخطئ.
+  // لو الصفحة لم تمرّر معرفات Dailymotion (مشغلاتها العامة فقط)،
+  // نستخرجها من صفحة الحلقة نفسها عند المصدر.
+  if (!dmVideoIds.length && episode.sourceUrl) {
+    try {
+      const epResponse = await fetch(episode.sourceUrl, { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(10000) });
+      if (epResponse.ok) {
+        const epHtml = await epResponse.text();
+        for (const match of epHtml.matchAll(/dailymotion\.com\/(?:embed\/video|video)\/([A-Za-z0-9]{5,40})|geo\.dailymotion\.com\/player\/[A-Za-z0-9_-]+\.html\?video=([A-Za-z0-9]{5,40})/g)) {
+          const id = match[1] || match[2];
+          if (id && !dmVideoIds.includes(id)) dmVideoIds.push(id);
+          if (dmVideoIds.length >= 6) break;
+        }
+      }
+    } catch { /* بلا معرفات — يبقى بحث يوتيوب احتياطياً */ }
+  }
   for (const dmId of dmVideoIds) {
     try {
       const dm = await fetchDmSubtitleCues(dmId);
