@@ -1661,6 +1661,16 @@ async function enrichRelationsLinks(env, data, providerId) {
         if (candidate.providerId !== "witanime" && slug.includes(titleSlug)) { hit = candidate; break; }
       }
     }
+    // فهرس Shahiid قد لا يحمل الموسم أصلاً؛ بحث حي عندهم قبل قبول WIT.
+    if (hit && hit.providerId === "witanime" && providerId !== "animxin") {
+      try {
+        const live = await searchProviderCatalog("shahiid", entry.title || "");
+        const wanted = normalizeSeriesName(entry.title || "");
+        const liveHit = (live.results || []).find((item) => item && item.kind === "series" && item.url &&
+          normalizeSeriesName(seriesSearchQuery(item.title || "")) === wanted);
+        if (liveHit) hit = { providerId: "shahiid", url: liveHit.url };
+      } catch {}
+    }
     if (hit) {
       entry.href = "/series?provider=" + encodeURIComponent(hit.providerId) + "&url=" + encodeURIComponent(hit.url);
     }
@@ -1673,7 +1683,7 @@ async function getSeriesRelations(env, playlistId) {
   if (!series) return { matched: false, reason: "not-in-library" };
   // v8: مطابقة بطاقات المواسم بالسلَغ وتقديم أي مصدر على WIT المحظور —
   // نتائج v7 المخزّنة (بطاقات تودّي WIT) تُتجاهل وتُعاد تعبئتها.
-  const cacheKey = "relations:v10:" + playlistId;
+  const cacheKey = "relations:v11:" + playlistId;
   const cached = await kvGetJson(env, cacheKey);
   if (cached && cached.fetchedAt) {
     const age = Date.now() - Date.parse(cached.fetchedAt);
