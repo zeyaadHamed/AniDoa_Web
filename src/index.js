@@ -2575,13 +2575,22 @@ async function handleSeries(env, url, user) {
         if (canonicalUrl) {
           found = await fetchProviderSeriesCached(env, providerId, canonicalUrl);
         } else if (episodeUrl) {
-          // سلَغ المسلسل المشتق من الحلقة قد يكون 404 (Shahiid:
-          // موسم ثالث على صفحة مسلسل مدمجة بسلَغ مختلف — سكرين
-          // المالك 2026-12-13): صفحة الحلقة نفسها تعرف رابط
-          // مسلسلها الحقيقي.
-          const resolvedUrl = await resolveSeriesUrlFromEpisodePage(providerId, episodeUrl);
-          if (!resolvedUrl) throw sourceError;
-          found = await fetchProviderSeriesCached(env, providerId, resolvedUrl);
+          // مرشحات مشتقة من سلَغ الحلقة أولاً: موسم Shahiid يعيش
+          // في /seasons/<slug>/ بينما الرابط المشتق القديم
+          // /series/<slug>-3rd-season/ ميت، وصفحة الحلقة تربط
+          // صفحة الموسم الأول المدمجة (Tensei S3 كان يفتح S1).
+          for (const candidate of deriveSeriesUrlCandidates(providerId, episodeUrl)) {
+            if (normalizeProviderSeriesUrl(candidate) === normalizeProviderSeriesUrl(sourceUrl)) continue;
+            try {
+              const attempt = await fetchProviderSeriesCached(env, providerId, candidate);
+              if (attempt && Array.isArray(attempt.episodes) && attempt.episodes.length) { found = attempt; break; }
+            } catch { /* المرشح التالي */ }
+          }
+          if (!found) {
+            const resolvedUrl = await resolveSeriesUrlFromEpisodePage(providerId, episodeUrl);
+            if (!resolvedUrl) throw sourceError;
+            found = await fetchProviderSeriesCached(env, providerId, resolvedUrl);
+          }
         } else {
           throw sourceError;
         }
