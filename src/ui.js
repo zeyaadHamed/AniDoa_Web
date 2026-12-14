@@ -5,7 +5,7 @@
  * الألوان: خلفية #0B0F19، كروت #151C2C، أساسي زمردي #10B981، ثانوي كهرماني #F59E0B.
  */
 
-import { decodeEntities } from "./catalog.js";
+import { decodeEntities, cleanCatalogTitle } from "./catalog.js";
 import { POSTER_PROXY_HOSTS } from "./security.js";
 
 /**
@@ -766,7 +766,7 @@ function seriesHeroHtml(series, episode, episodes, currentIndex) {
     '<section class="series-hero">' +
     thumb +
     "<div>" +
-    "<h1><bdi>" + escapeHtml(decodeEntities(series.title || "مسلسل")) + "</bdi></h1>" +
+    "<h1><bdi>" + escapeHtml(cleanCatalogTitle(decodeEntities(series.title || "مسلسل"))) + "</bdi></h1>" +
     '<div class="series-meta"><span class="badge green">📺 ' + episodes.length + " حلقة</span>" +
     '<span class="badge">' + escapeHtml(sourceLabel) + "</span>" +
     (series.truncated ? '<span class="badge">أول 2000 حلقة</span>' : "") +
@@ -1229,7 +1229,7 @@ export function renderSeriesPage(series, episodes, options) {
     '<section class="series-hero">' +
     thumb +
     "<div>" +
-    "<h1><bdi>" + escapeHtml(series.title || "مسلسل") + "</bdi></h1>" +
+    "<h1><bdi>" + escapeHtml(cleanCatalogTitle(series.title || "مسلسل")) + "</bdi></h1>" +
     '<div class="series-meta"><span class="badge green">📺 ' + eps.length + " حلقة</span>" +
     '<span class="badge">' + escapeHtml(sourceLabel) + "</span>" +
     seasonBadge +

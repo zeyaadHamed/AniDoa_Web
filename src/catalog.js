@@ -2545,6 +2545,7 @@ export function ensureExactTitleSeries(allItems, merged, query) {
       representedProviders.add(item.providerId);
     }
   }
+  if (representedProviders.size && !representedProviders.has('witanime')) return out;
   const extra = [];
   for (const item of Array.isArray(allItems) ? allItems : []) {
     if (!item || typeof item !== "object" || item.kind !== "series" || !item.url) continue;
@@ -3170,6 +3171,8 @@ const GENERIC_EMBED_BLOCK_MARKERS = [
   "blocked due to author",
   "has not been found or is blocked",
   "author of this video",
+  "This content is blocked",
+  "content is blocked. Contact the site owner",
 ];
 const GENERIC_EMBED_CHALLENGE_MARKERS = [
   "challenges.cloudflare.com",
@@ -3223,6 +3226,11 @@ async function probeGenericEmbed(embedUrl, fetchImpl, player = null) {
   // تضمين محظور يعيد 200 بجسم يحمل علامة الحظر — فحص الحالة وحده
   // كان يمرّره "متحقَّقاً" فيُعرض أول مشغل بلا فيديو (Cyberpunk ep 1
   // على Ok.ru: "Video has been blocked due to author's rights").
+  const xfo = String(response.headers && response.headers.get ? response.headers.get("x-frame-options") || "" : "").toLowerCase();
+  const csp = String(response.headers && response.headers.get ? response.headers.get("content-security-policy") || "" : "").toLowerCase();
+  if (xfo.includes("deny") || xfo.includes("sameorigin") || /frame-ancestors\s+(?:'none'|'self')/.test(csp)) {
+    return { keep: false, reason: "blocked" };
+  }
   const body = await readBoundedBody(response);
   if (GENERIC_EMBED_BLOCK_MARKERS.some((m) => body.includes(m))) return { keep: false, reason: "blocked" };
   if (GENERIC_EMBED_CHALLENGE_MARKERS.some((m) => body.includes(m))) {
