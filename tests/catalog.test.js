@@ -1741,7 +1741,7 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
     const a4 = alternatives.sources.find((s) => s.providerId === "anime4up");
     assert.equal(a4.status, "ok");
     const wit = alternatives.sources.find((s) => s.providerId === "witanime");
-    assert.equal(wit.status, "no-series");
+    assert.equal(wit.status, "no-episode");
   });
 
   it("fetchEpisodeAlternatives returns a reason instead of searching without an episode number", async () => {

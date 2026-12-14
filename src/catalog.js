@@ -4090,11 +4090,22 @@ export async function fetchEpisodeAlternatives({
             return name.startsWith(wanted) || wanted.startsWith(name);
           });
         let seriesHit = hit;
-        if (!seriesHit && provider.id === "anime4up") {
-          // بحث Anime4Up الحي يُخنق أحياناً من مخرج الـWorker فيرجع
-          // فارغاً رغم وجود العمل؛ السلَغ مشتق من العنوان مباشرة.
+        if (!seriesHit) {
+          // البحث الحي يُخنق أحياناً من مخرج الـWorker فيرجع فارغاً
+          // رغم وجود العمل عند المصدر؛ السلَغ مشتق من العنوان مباشرة
+          // لكل المصادر، لا Anime4Up وحده.
           const slug = normalizeSeriesName(query).replace(/\s+/g, "-");
-          if (slug) seriesHit = { url: "https://animee4up.com/anime/" + slug + "/", title: query, kind: "series" };
+          if (slug) {
+            const derived = {
+              anime4up: "https://animee4up.com/anime/" + slug + "/",
+              witanime: "https://witanime.onl/anime/" + slug + "/",
+              shahiid: /season/i.test(slug)
+                ? "https://shahiid-anime.net/seasons/" + slug + "/"
+                : "https://shahiid-anime.net/series/" + slug + "/",
+              animxin: "https://animxin.asia/anime/" + slug + "/",
+            }[provider.id];
+            if (derived) seriesHit = { url: derived, title: query, kind: "series" };
+          }
         }
         if (!seriesHit) return { ...status, status: "no-series" };
         let found;
