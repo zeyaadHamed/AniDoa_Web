@@ -29,7 +29,10 @@ export function isAllowedProviderHost(provider, host) {
     } catch {
       return false;
     }
-    return host === mirrorHost || host === "www." + mirrorHost || mirrorHost === "www." + host;
+    if (host === mirrorHost || host === "www." + mirrorHost || mirrorHost === "www." + host) return true;
+    // Anime4Up يحوّل الآن إلى نطاق .shop متغير (4n.sy462wn.shop)
+    // فكانت أحدث الحلقات تتجمد على قائمة قديمة.
+    return provider.id === "anime4up" && host.endsWith(".shop");
   });
 }
 
