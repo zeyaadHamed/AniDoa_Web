@@ -3340,7 +3340,17 @@ async function handleWatch(env, url, user, ctx) {
           ? { ok: true, player: { players: cachedPrimary, providerName: providerName } }
           : primary;
         const rendered = renderMergedWatch(episode, cachedAsPrimary, alternatives);
-        if (rendered) return rendered;
+        if (rendered) {
+          // تشخيص سقوط الأساسي في تعليق HTML: بلا هذا كان سبب فشل
+          // Psyren 8 غير مرئي أصلاً من الفحص الحي.
+          const diag = String((retryPrimary.error && retryPrimary.error.message) || (primary.error && primary.error.message) || "")
+            .replace(/--/g, "-").slice(0, 600);
+          if (diag && !(cachedAsPrimary && cachedAsPrimary.ok)) {
+            const body = await rendered.text();
+            return htmlResponse(body.replace("</body>", "<!-- primary-error: " + diag + " --></body>"));
+          }
+          return rendered;
+        }
         const retryRendered = renderMergedWatch(episode, retryPrimary, alternatives);
         if (retryRendered) return retryRendered;
         return htmlResponse(renderErrorPage(
