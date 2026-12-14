@@ -684,7 +684,7 @@ export function renderHome(seriesList, opts) {
     "function catalogEscape(value) {\n  return String(value || \"\").replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\").replace(/\"/g, \"&quot;\").replace(/'/g, \"&#39;\");\n}\n" +
     POSTER_URL_CLIENT_SCRIPT +
     "function swiperCardHtml(card,idx){\n" +
-    "  var thumb=card.thumbnail?'<img class=\"poster\" src=\"'+catalogEscape(posterUrl(card.thumbnail))+'\" alt=\"\" loading=\"'+(idx<6?'eager':'lazy')+'\" referrerpolicy=\"no-referrer\" onerror=\"anidoaPosterError(this)\">':'<div class=\"poster-fallback\">🎬</div>';\n" +
+    "  var thumb=card.thumbnail?'<img class=\"poster\" src=\"'+catalogEscape(posterUrl(card.thumbnail))+'\" alt=\"\" loading=\"'+(idx<12?'eager':'lazy')+'\" referrerpolicy=\"no-referrer\" onerror=\"anidoaPosterError(this)\">':'<div class=\"poster-fallback\">🎬</div>';\n" +
     "  var badges='';\n" +
     "  if(card.rank)badges+='<span class=\"rank-badge\">#'+card.rank+'</span>';\n" +
     "  if(card.episodeLabel)badges+='<span class=\"episode-badge\">'+catalogEscape(card.episodeLabel)+'</span>';\n" +

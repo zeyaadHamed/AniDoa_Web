@@ -1211,6 +1211,20 @@ async function refreshProviderCatalog(env) {
     await kvPutNonEssential(env, key, result);
     changed.push(result);
   }
+  // تسخين بوسترات أحدث الحلقات في كاش KV قبل وصولها للموبايل:
+  // أول جلب من Anime4Up بطيء/محظور أحياناً فتظهر سوداء عند زياد
+  // (2026-12-14) رغم أن البروكسي يرد بعد التسخين.
+  try {
+    const thumbs = [];
+    for (const result of results) {
+      for (const ep of (result.episodes || []).slice(0, 15)) {
+        if (ep && ep.thumbnail) thumbs.push(ep.thumbnail);
+      }
+    }
+    await Promise.all(thumbs.slice(0, 40).map((thumb) =>
+      handlePoster(env, new URL("https://anidoa.internal/poster?u=" + encodeURIComponent(thumb))).catch(() => null)
+    ));
+  } catch { /* التسخين تحسين فقط */ }
   return results;
 }
 
