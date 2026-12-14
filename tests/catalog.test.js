@@ -496,6 +496,9 @@ describe("parser cleanup: template/CSS garbage and fragment links", () => {
     assert.equal(parseEpisodeNumber("191 Shrouding the Heavens Episode 191 Subtitle Sub November 24, 2026", ""), 191);
     assert.equal(parseEpisodeNumber("First Episode Episode 1", ""), 1);
     assert.equal(parseEpisodeNumber("الحلقة 12", ""), 12);
+    // Conan عند Anime4Up: «الحلقة الخاصة 1202» — الرقم لازم يطلع
+    // وإلا بدائل المصادر الأخرى ما بتتجابش أصلاً.
+    assert.equal(parseEpisodeNumber("الحلقة الخاصة 1202", ""), 1202);
     assert.equal(parseEpisodeNumber("Renegade Immortal", "https://animxin.asia/renegade-immortal-episode-169/"), 169);
     assert.equal(parseEpisodeNumber("Renegade Immortal", "https://animxin.asia/anime/renegade-immortal/"), null);
   });
@@ -3149,7 +3152,7 @@ describe("Batch D Push 2: Shahiid import mis-resolution (2026-12-08)", () => {
 });
 
 describe("mergePlayerLists owner ordering + banned servers (2026-12-14)", () => {
-  it("anime4up1/2/3 first, Shahiid above WIT, WIT last, Share4Max/Mp4upload dropped", () => {
+  it("working players first, blocked anime4up1/2/3 not default, Share4Max/Mp4upload dropped", () => {
     const merged = mergePlayerLists(
       [
         { playerType: "okru", okruVideoId: "111111", label: "Ok.ru", sourceProviderId: "witanime", sourceProviderName: "WIT" },
@@ -3162,7 +3165,7 @@ describe("mergePlayerLists owner ordering + banned servers (2026-12-14)", () => 
         { playerType: "share4max", share4maxVideoId: "abc123", label: "Share4Max", sourceProviderId: "shahiid", sourceProviderName: "Shahiid Anime" },
       ]
     );
-    assert.deepEqual(merged.map((p) => p.serverName || p.sourceProviderId), ["anime4up1", "anime4up2", "shahiid", "witanime"]);
+    assert.deepEqual(merged.map((p) => p.serverName || p.sourceProviderId), ["shahiid", "anime4up1", "anime4up2", "witanime"]);
     assert.ok(!merged.some((p) => /share4max|mp4upload/i.test(p.label || "")), "banned servers never appear");
   });
 });

@@ -4111,10 +4111,13 @@ export function mergePlayerLists(primaryPlayers, alternativePlayers, episodeNumb
   // للتحكم)، ثم الباقي، وShare4Max آخر حاجة دائماً.
   const rank = (player) => {
     const server = String(player.serverName || "").toLowerCase();
-    if (server === "anime4up1") return 0;
-    if (server === "anime4up2") return 0.1;
-    if (server === "anime4up3") return 0.2;
-    if (player.label === "Anime4Up") return 0;
+    // سيرفرات Anime4Up الخاصة محجوبة بالتضمين على هاتف المالك
+    // (2026-12-15: Psyren 8 "This content is blocked") فلا تكون
+    // افتراضية أبداً؛ تبقى اختياراً بعد المشغلات الشغالة.
+    if (server === "anime4up1") return 6;
+    if (server === "anime4up2") return 6.1;
+    if (server === "anime4up3") return 6.2;
+    if (player.label === "Anime4Up") return 6;
     // Daily MultiSub العربي أولاً للدونغهوا (AnimXin) فقط؛ للأنمي
     // سيرفرات Anime4Up الخاصة أولاً بأمر المالك.
     if (player.playerType === "dailymotion" && player.hasArabicTrack && player.sourceProviderId === "animxin") return -1;
