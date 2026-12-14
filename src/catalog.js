@@ -4089,10 +4089,17 @@ export async function fetchEpisodeAlternatives({
             const name = normalizeSeriesName(item.title);
             return name.startsWith(wanted) || wanted.startsWith(name);
           });
-        if (!hit) return { ...status, status: "no-series" };
+        let seriesHit = hit;
+        if (!seriesHit && provider.id === "anime4up") {
+          // بحث Anime4Up الحي يُخنق أحياناً من مخرج الـWorker فيرجع
+          // فارغاً رغم وجود العمل؛ السلَغ مشتق من العنوان مباشرة.
+          const slug = normalizeSeriesName(query).replace(/\s+/g, "-");
+          if (slug) seriesHit = { url: "https://animee4up.com/anime/" + slug + "/", title: query, kind: "series" };
+        }
+        if (!seriesHit) return { ...status, status: "no-series" };
         let found;
         try {
-          found = await fetchProviderSeries(provider.id, hit.url, fetchImpl, false);
+          found = await fetchProviderSeries(provider.id, seriesHit.url, fetchImpl, false);
         } catch (error) {
           return { ...status, status: "error", detail: error && error.message ? error.message : "series fetch failed" };
         }
@@ -4117,7 +4124,7 @@ export async function fetchEpisodeAlternatives({
           ...status,
           status: players.length ? "ok" : "no-players",
           players: players.length,
-          sourceSeriesUrl: hit.url,
+          sourceSeriesUrl: seriesHit.url,
           playerList: players,
         };
       })();
