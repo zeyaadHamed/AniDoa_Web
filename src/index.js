@@ -3336,6 +3336,15 @@ async function handleWatch(env, url, user, ctx) {
         : [];
       const ranked = mergePlayerLists(primaryPlayers, [], episodeNumberOf(candidate));
       if (!ranked.length || !isBadDefaultPlayer(ranked[0])) {
+        // بدائل مكاشة من زيارة قريبة: تُدمج فوراً حتى يكون
+        // الافتراضي WIT السليم/Shahiid من أول رندر، لا مشغل
+        // "باقي السيرفرات" الأساسي (2026-12-15).
+        const cachedAlt = await kvGetJson(env, "watchalt:v2:" + series.playlistId + ":" + candidate.videoId).catch(() => null);
+        if (cachedAlt && Array.isArray(cachedAlt.players) && cachedAlt.players.length &&
+            typeof cachedAlt.at === "number" && Date.now() - cachedAlt.at <= PRIMARY_PLAYERS_CACHE_TTL_SECONDS * 1000) {
+          const rendered = renderMergedWatch(candidate, primary, { players: cachedAlt.players, sources: cachedAlt.sources || [] });
+          if (rendered) return rendered;
+        }
         return renderMergedWatch(candidate, primary, { players: [], sources: [] }, alternativesUrlFor(candidate));
       }
       const alternatives = await fetchEpisodeAlternatives({
