@@ -2053,7 +2053,7 @@ async function fetchSeriesMeta(env, title) {
     return shared / Math.max(wantedTokens.size, gotTokens.size) >= 0.75;
   };
   if (!clean) return null;
-  const key = "seriesmeta:v6:" + (await stableSourceId("", clean.toLowerCase()));
+  const key = "seriesmeta:v7:" + (await stableSourceId("", clean.toLowerCase()));
   const cached = await kvGetJson(env, key);
   if (cached && typeof cached === "object") return cached.meta || null;
   let meta = null;
