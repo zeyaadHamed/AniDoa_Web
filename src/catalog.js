@@ -1288,7 +1288,7 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
   if (!provider) throw new Error("مصدر المسلسل غير معروف.");
   let requested;
   try { requested = new URL(seriesUrl); } catch { throw new Error("رابط صفحة المسلسل غير صالح."); }
-  if (requested.protocol !== "https:" || !provider.mirrors.some((mirror) => new URL(mirror).hostname === requested.hostname)) {
+  if (requested.protocol !== "https:" || !isAllowedProviderHost(provider, requested.hostname)) {
     throw new Error("الرابط لا ينتمي إلى نطاق معروف لهذا المصدر.");
   }
 
@@ -2818,7 +2818,7 @@ export async function fetchSeriesMeta(providerId, seriesUrl, fetchImpl = fetch) 
   if (!provider) return { thumbnail: "", episodeCount: 0 };
   let requested;
   try { requested = new URL(seriesUrl); } catch { return { thumbnail: "", episodeCount: 0 }; }
-  if (requested.protocol !== "https:" || !provider.mirrors.some((mirror) => new URL(mirror).hostname === requested.hostname)) {
+  if (requested.protocol !== "https:" || !isAllowedProviderHost(provider, requested.hostname)) {
     return { thumbnail: "", episodeCount: 0 };
   }
   const orderedMirrors = [
@@ -3846,7 +3846,7 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
   if (!provider) throw new Error("مصدر الحلقة غير معروف.");
   let requested;
   try { requested = new URL(episodeUrl); } catch { throw new Error("رابط الحلقة غير صالح."); }
-  if (requested.protocol !== "https:" || !provider.mirrors.some((mirror) => new URL(mirror).hostname === requested.hostname)) {
+  if (requested.protocol !== "https:" || !isAllowedProviderHost(provider, requested.hostname)) {
     throw new Error("رابط الحلقة لا ينتمي إلى نطاق معروف لهذا المصدر.");
   }
 
