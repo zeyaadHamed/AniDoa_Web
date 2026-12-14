@@ -519,7 +519,7 @@ export function renderAccountPage(user, data, createdAt) {
   const initial = escapeHtml(String(user.username || "?").slice(0, 1).toUpperCase());
   const card = (item, href, meta, removeList) => {
     const thumb = item.thumbnail
-      ? '<img class="thumb" src="' + escapeHtml(posterProxyUrl(item.thumbnail)) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="anidoaPosterError(this)">'
+      ? '<img class=\"thumb\" src="' + escapeHtml(posterProxyUrl(item.thumbnail)) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="anidoaPosterError(this)">'
       : '<div class="thumb" style="aspect-ratio:2/3;background:#1B2438;display:flex;align-items:center;justify-content:center;font-size:32px">🎬</div>';
     return (
       '<article class="card"><a href="' + href + '">' + thumb + "</a>" +
@@ -605,7 +605,7 @@ export function renderHome(seriesList, opts) {
   // مشاهدة لاحقاً — بوستر وزر متابعة/فتح لكل عمل.
   const refCard = (item, href, meta) => {
     const thumb = item.thumbnail
-      ? '<img class="thumb" src="' + escapeHtml(posterProxyUrl(item.thumbnail)) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="anidoaPosterError(this)">'
+      ? '<img class=\"thumb\" src="' + escapeHtml(posterProxyUrl(item.thumbnail)) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="anidoaPosterError(this)">'
       : '<div class="thumb" style="aspect-ratio:16/9;background:#1B2438;display:flex;align-items:center;justify-content:center;font-size:32px">🎬</div>';
     return (
       '<article class="card"><a href="' + href + '">' + thumb + "</a>" +
@@ -816,7 +816,7 @@ function relationsLoaderScript() {
     "function escapeAttr(s){return escapeText(s).replace(/'/g,'&#39;');}\n" +
     "function relCard(entry){\n" +
     "  var initial=String(entry.title||'?').trim().charAt(0)||'?';\n" +
-    "  var img=entry.coverImage?'<img src=\"'+escapeAttr(posterUrl(entry.coverImage))+'\" alt=\"\" loading=\"lazy\" referrerpolicy=\"no-referrer\" onerror=\"anidoaPosterError(this)\">':'<div style=\"aspect-ratio:16/10;background:linear-gradient(135deg,#151C2C,#0F172A);display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:900;color:#10B981\">'+escapeText(initial)+'</div>';\n" +
+    "  var img=entry.coverImage?'<img class=\"thumb\" src=\"'+escapeAttr(posterUrl(entry.coverImage))+'\" alt=\"\" loading=\"lazy\" referrerpolicy=\"no-referrer\" onerror=\"anidoaPosterError(this)\">':'<div style=\"aspect-ratio:16/10;background:linear-gradient(135deg,#151C2C,#0F172A);display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:900;color:#10B981\">'+escapeText(initial)+'</div>';\n" +
     "  var meta=[]; if(entry.format)meta.push(entry.format); if(entry.episodes)meta.push(entry.episodes+' حلقة');\n" +
     "  var title=entry.title||'';\n" +
     "  var lib=(typeof PROVIDER_ID!=='undefined'&&PROVIDER_ID==='animxin')?'/library/donghua':'/library/anime';" +
