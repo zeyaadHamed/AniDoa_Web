@@ -26,7 +26,7 @@ describe("logoSVG", () => {
     const svg = logoSVG(40);
     assert.ok(svg.includes("<svg"));
     assert.ok(svg.includes("qiGrad"));
-    assert.ok(svg.includes("#8B5CF6"), "redesign 2026-12-08: violet is the new brand gradient start");
+    assert.ok(svg.includes("#FF7A1A"), "AnimeFox theme 2026-12-14: orange is the brand gradient start");
     assert.ok(svg.includes("#F59E0B"));
   });
 });
@@ -870,13 +870,13 @@ describe("radical redesign (2026-12-08): aurora identity, hero CTAs, Shahiid lab
     { inLibrary: true }
   );
 
-  it("uses the violet aurora design tokens, not the old navy/green ones", () => {
-    assert.ok(homeHtml.includes("--primary:#8B5CF6"), "primary must be violet");
-    assert.ok(homeHtml.includes("--bg:#0A0817"), "background must be deep violet-black");
-    assert.ok(!homeHtml.includes("--primary:#10B981"), "old emerald primary must be gone");
-    assert.ok(!homeHtml.includes("--bg:#0B0F19"), "old navy background must be gone");
-    assert.ok(homeHtml.includes("--secondary:#F59E0B"), "gold secondary stays");
-    assert.ok(homeHtml.includes("--success:#10B981"), "emerald stays as the success/verified color");
+  it("uses the AnimeFox-style navy/orange design tokens (2026-12-14)", () => {
+    assert.ok(homeHtml.includes("--primary:#FF7A1A"), "primary must be orange");
+    assert.ok(homeHtml.includes("--bg:#0A111C"), "background must be near-black navy");
+    assert.ok(!homeHtml.includes("--primary:#8B5CF6"), "old violet primary must be gone");
+    for (const legacy of ["#A78BFA", "#6D28D9", "139,92,246", "#1C1539", "#14102E", "167,139,250", "109,40,217"]) {
+      assert.ok(!homeHtml.includes(legacy), "legacy violet palette must not survive outside the tokens: " + legacy);
+    }
   });
 
   it("keeps the hero text and adds CTA buttons to the library and the catalog", () => {
