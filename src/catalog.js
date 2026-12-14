@@ -2040,7 +2040,11 @@ export function deriveSeriesUrlFromEpisode(providerId, episodeUrl) {
   let origin = "";
   try { origin = new URL(episodeUrl).origin; } catch { return ""; }
   const encoded = encodeURIComponent(slug);
-  if (providerId === "shahiid") return origin + "/series/" + encoded + "/";
+  if (providerId === "shahiid") {
+    // موسم Shahiid يعيش في /seasons/<slug>/؛ /series/<slug>-3rd-season/
+    // غير موجود فيسقط الحلّ لصفحة الموسم الأول المدمجة (Tensei S3).
+    return /season/i.test(slug) ? origin + "/seasons/" + encoded + "/" : origin + "/series/" + encoded + "/";
+  }
   return origin + "/anime/" + encoded + "/";
 }
 
