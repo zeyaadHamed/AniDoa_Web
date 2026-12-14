@@ -1918,10 +1918,10 @@ test("series page caches the provider fetch for 10 minutes (2026-12-08)", async 
     assert.ok((await first.text()).includes("Cache Test"));
     const second = await worker.fetch(new Request(url), env);
     assert.equal(second.status, 200);
-    // Main page fetch + alternate path-form fetch + one season search on the
-    // first request only; the second request must be served from the KV cache
-    // (series page + season search both cached).
-    assert.equal(calls, 3, "second identical series-page load must not refetch the provider");
+    // Main page fetch + alternate path-form fetch + next-episode probe
+    // (2026-12-14) + one season search on the first request only; the
+    // second request must be served from the KV cache.
+    assert.equal(calls, 4, "second identical series-page load must not refetch the provider");
   } finally {
     globalThis.fetch = originalFetch;
   }

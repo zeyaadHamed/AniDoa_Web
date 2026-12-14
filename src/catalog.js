@@ -1438,6 +1438,48 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
     } catch {
       // تُتجاهل — حلقات الصفحة الأولى كافية.
     }
+    // قائمة المصدر قد تتأخر عن الحلقة المنشورة فعلاً (Against the
+    // Sky Supreme: القائمة عند 573 و574 منشورة، 2026-12-14) —
+    // يُفحص رابط الحلقة التالية بعد آخر رقم مباشرة (حتى 3 حلقات)
+    // ويُضاف فقط إن ردّت الصفحة فعلاً برقم الحلقة نفسه. لا تخمين:
+    // 404 أو إعادة توجيه لغيرها = لا إضافة.
+    try {
+      for (let probe = 0; probe < 3; probe++) {
+        const numbered = episodes.filter((e) => typeof e.episodeNumber === "number" && e.url);
+        if (!numbered.length) break;
+        const last = numbered.reduce((a, b) => (b.episodeNumber > a.episodeNumber ? b : a));
+        const nextNumber = last.episodeNumber + 1;
+        const pattern = new RegExp("episode[-_ ]?" + last.episodeNumber + "(?=[^0-9]|$)", "i");
+        if (!pattern.test(last.url)) break;
+        const candidateUrl = last.url.replace(pattern, (m) => m.replace(String(last.episodeNumber), String(nextNumber)));
+        if (episodes.some((e) => e.url === candidateUrl)) break;
+        const probeResponse = await fetchImpl(candidateUrl, catalogFetchOptions());
+        if (!probeResponse || !probeResponse.ok) break;
+        const probeFinal = probeResponse.url || candidateUrl;
+        if (!new RegExp("episode[-_ ]?" + nextNumber + "(?=[^0-9]|$)", "i").test(probeFinal)) break;
+        const probeHtml = await probeResponse.text();
+        const titleMatch = probeHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+        const probeTitle = cleanCatalogTitle(stripTags(titleMatch && titleMatch[1]));
+        // عنوان الصفحة نفسه لازم يحمل رقم الحلقة — صفحة مسلسل
+        // تُعاد لأي رابط لا تثبت وجود الحلقة.
+        if (parseEpisodeNumber(probeTitle, "") !== nextNumber) break;
+        episodes.push({
+          url: probeFinal,
+          title: probeTitle || (seriesTitle + " Episode " + nextNumber),
+          episodeNumber: nextNumber,
+          position: episodes.length,
+          kind: "episode",
+        });
+      }
+      episodes.sort((a, b) => {
+        const an = typeof a.episodeNumber === "number" ? a.episodeNumber : Infinity;
+        const bn = typeof b.episodeNumber === "number" ? b.episodeNumber : Infinity;
+        return an - bn;
+      });
+      episodes.forEach((item, index) => { item.position = index; });
+    } catch {
+      // فحص الحلقة التالية تحسين فقط — فشله لا يسقط المسلسل.
+    }
   }
   if (providerId === "shahiid" && (episodes.length === 0 || hasShahiidSerieParam(finalUrl))) {
     // /series/<slug>/ يعيد توجيهاً إلى أرشيف مواسم (/seasons/?serie=N)
@@ -3145,7 +3187,7 @@ async function readBoundedBody(response, maxBytes = 128 * 1024) {
   } catch { return ""; }
 }
 
-async function probeGenericEmbed(embedUrl, fetchImpl) {
+async function probeGenericEmbed(embedUrl, fetchImpl, player = null) {
   let response;
   try {
     response = await fetchImpl(embedUrl, {
@@ -3164,7 +3206,15 @@ async function probeGenericEmbed(embedUrl, fetchImpl) {
   // على Ok.ru: "Video has been blocked due to author's rights").
   const body = await readBoundedBody(response);
   if (GENERIC_EMBED_BLOCK_MARKERS.some((m) => body.includes(m))) return { keep: false, reason: "blocked" };
-  if (GENERIC_EMBED_CHALLENGE_MARKERS.some((m) => body.includes(m))) return { keep: false, reason: "blocked" };
+  if (GENERIC_EMBED_CHALLENGE_MARKERS.some((m) => body.includes(m))) {
+    // سيرفرات Anime4Up الخاصة (anime4up1/2/3 على .shop): تحدي
+    // Cloudflare يضرب فحص GET من مخرج الـ Worker بينما المشغل
+    // يعمل في متصفح المالك — إسقاطها كان يخلي Psyren 8 بلا
+    // مشغلات Anime4Up أصلاً (2026-12-14). تُبقى غير متحقَّقة.
+    const server = String((player && player.serverName) || "").toLowerCase();
+    if (/^anime4up[123]$/.test(server)) return { keep: true, verified: false };
+    return { keep: false, reason: "blocked" };
+  }
   if (response.ok) return { keep: true, verified: true };
   // 403 على رابط تضمين عام ليست دليل حذف — غالباً جدار بوت يمنع
   // فحص GET من IP السيرفر بينما الفيديو يعمل في المتصفح (Rumble
@@ -3267,7 +3317,7 @@ export async function validatePlayersDetailed(players, fetchImpl = fetch) {
         };
       }
       if (isGenericIframePlayerType(player.playerType) && player.embedUrl) {
-        const decision = await probeGenericEmbed(player.embedUrl, fetchImpl);
+        const decision = await probeGenericEmbed(player.embedUrl, fetchImpl, player);
         if (!decision.keep) return drop(player, decision.reason);
         return { ...player, verified: decision.verified === true, subtitleLanguages: [], hasArabicTrack: false };
       }

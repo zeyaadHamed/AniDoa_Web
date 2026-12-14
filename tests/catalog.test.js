@@ -2925,6 +2925,32 @@ describe("Batch C Push 3: Shahiid wrong-series + blocked embeds + player order +
     assert.ok(detailed.dropped.every((entry) => entry.reasonLabel));
   });
 
+  it("validatePlayersDetailed keeps Anime4Up own servers on a Cloudflare-challenged probe (Psyren 8)", async () => {
+    const players = [
+      { playerType: "embed", embedUrl: "https://4v.example.shop/Anime4up-S1/mal/1/8/sub/", label: "Anime4Up", serverName: "anime4up1" },
+      { playerType: "embed", embedUrl: "https://4v.example.shop/Anime4up-S2/mal/1/8/sub/", label: "Anime4Up", serverName: "anime4up2" },
+    ];
+    const detailed = await validatePlayersDetailed(players, async () =>
+      new Response("<title>Just a moment...</title>", { status: 403 }));
+    assert.equal(detailed.players.length, 2, "challenge on server probe must not drop anime4up1/2/3");
+    assert.equal(detailed.dropped.length, 0);
+  });
+
+  it("fetchProviderSeries probes the next donghua episode when the source list lags (ATS 574)", async () => {
+    const page = (eps) => "<html><head><title>Against the Sky Supreme</title></head><body>" +
+      eps.map((n) => '<a href="https://animxin.asia/against-the-sky-supreme-episode-' + n + '-indonesia-english-sub/">Against the Sky Supreme Episode ' + n + "</a>").join("") +
+      "</body></html>";
+    const series = await fetchProviderSeries("animxin", "https://animxin.asia/againts-the-sky-supreme/", async (url) => {
+      const target = String(url);
+      if (target.includes("episode-574")) {
+        return new Response("<html><head><title>Against the Sky Supreme Episode 574 Indonesia English Sub</title></head><body>player</body></html>", { status: 200 });
+      }
+      if (target.includes("episode-575")) return new Response("not found", { status: 404 });
+      return new Response(page([572, 573]), { status: 200 });
+    });
+    assert.deepEqual(series.episodes.map((e) => e.episodeNumber), [572, 573, 574]);
+  });
+
   it("validatePlayersDetailed orders verified players by type reliability: ok.ru above Rumble above Odysee", async () => {
     const players = [
       { playerType: "odysee", embedUrl: "https://odysee.com/$/embed/x:1", label: "Odysee 1" },
