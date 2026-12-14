@@ -2046,7 +2046,7 @@ async function fetchSeriesMeta(env, title) {
     return shared / Math.max(wantedTokens.size, gotTokens.size) >= 0.75;
   };
   if (!clean) return null;
-  const key = "seriesmeta:v4:" + (await stableSourceId("", clean.toLowerCase()));
+  const key = "seriesmeta:v5:" + (await stableSourceId("", clean.toLowerCase()));
   const cached = await kvGetJson(env, key);
   if (cached && typeof cached === "object") return cached.meta || null;
   let meta = null;
@@ -2165,13 +2165,27 @@ async function fetchSeriesMeta(env, title) {
           }
         }
         if (kitsuId) {
-          const epsRes = await fetch(
+          // sort=-number يُتجاهل عند Kitsu فترجع أول 10 حلقات؛
+          // نطلب آخر صفحة بإزاحة من العدد الكلي.
+          let epsData = null;
+          const firstRes = await fetch(
             "https://kitsu.io/api/edge/anime/" + encodeURIComponent(kitsuId) +
-              "/episodes?sort=-number&page[limit]=10",
+              "/episodes?page[limit]=10",
             { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(15000) }
           );
-          if (epsRes.ok) {
-            const epsData = await epsRes.json();
+          if (firstRes.ok) {
+            epsData = await firstRes.json();
+            const total = epsData && epsData.meta && typeof epsData.meta.count === "number" ? epsData.meta.count : 0;
+            if (total > 10) {
+              const lastRes = await fetch(
+                "https://kitsu.io/api/edge/anime/" + encodeURIComponent(kitsuId) +
+                  "/episodes?page[limit]=10&page[offset]=" + (total - 10),
+                { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(15000) }
+              );
+              if (lastRes.ok) epsData = await lastRes.json();
+            }
+          }
+          if (epsData) {
             const dated = (Array.isArray(epsData.data) ? epsData.data : [])
               .map((ep) => ep && ep.attributes)
               .filter((a) => a && typeof a.number === "number" && /^\d{4}-\d{2}-\d{2}/.test(String(a.airdate || "")))
