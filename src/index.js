@@ -2044,7 +2044,7 @@ async function fetchSeriesMeta(env, title) {
     return shared / Math.max(wantedTokens.size, gotTokens.size) >= 0.75;
   };
   if (!clean) return null;
-  const key = "seriesmeta:v2:" + (await stableSourceId("", clean.toLowerCase()));
+  const key = "seriesmeta:v3:" + (await stableSourceId("", clean.toLowerCase()));
   const cached = await kvGetJson(env, key);
   if (cached && typeof cached === "object") return cached.meta || null;
   let meta = null;
@@ -2053,7 +2053,7 @@ async function fetchSeriesMeta(env, title) {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({
-        query: "query($s:String){Media(search:$s,type:ANIME){title{romaji english} genres averageScore seasonYear status episodes description(asHtml:false) trailer{id site}}}",
+        query: "query($s:String){Media(search:$s,type:ANIME){title{romaji english} genres averageScore seasonYear status episodes description(asHtml:false) trailer{id site} nextAiringEpisode{airingAt episode} startDate{year month day} endDate{year month day}}}",
         variables: { s: clean },
       }),
       signal: AbortSignal.timeout(15000),
@@ -2070,6 +2070,7 @@ async function fetchSeriesMeta(env, title) {
           status: media.status || "",
           description: String(media.description || "").replace(/<[^>]+>/g, "").slice(0, 1200),
           trailerId: media.trailer && media.trailer.site === "youtube" ? String(media.trailer.id || "") : "",
+          nextEpisode: media.nextAiringEpisode ? { episode: media.nextAiringEpisode.episode, airingAt: media.nextAiringEpisode.airingAt * 1000 } : null,
         };
       }
     }
@@ -2126,6 +2127,8 @@ async function fetchSeriesMeta(env, title) {
             status: attrs.status || "",
             description: String(attrs.synopsis || "").slice(0, 1200),
             trailerId: attrs.youtubeVideoId ? String(attrs.youtubeVideoId) : "",
+            nextEpisode: attrs.nextRelease ? { episode: null, airingAt: Date.parse(attrs.nextRelease) } : null,
+            endDate: attrs.endDate || null,
           };
         }
       }

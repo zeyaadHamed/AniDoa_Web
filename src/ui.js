@@ -1269,6 +1269,7 @@ export function renderSeriesPage(series, episodes, options) {
     "  if (meta.score) bits.push('⭐ ' + (meta.score / 10).toFixed(1) + '/10');\n" +
     "  if (meta.year) bits.push(meta.year);\n" +
     "  if (meta.status) bits.push(/FINISHED|finished|Finished Airing/i.test(meta.status) ? 'مكتمل' : /RELEASING|current|Currently Airing/i.test(meta.status) ? 'يعرض حالياً' : meta.status);\n" +
+    "  if (meta.nextEpisode && meta.nextEpisode.airingAt) bits.push('الحلقة القادمة' + (meta.nextEpisode.episode ? ' ' + meta.nextEpisode.episode : '') + ': ' + new Date(meta.nextEpisode.airingAt).toLocaleString('ar-EG'));\n" +
     "  if (bits.length && extra) { extra.textContent = bits.join(' · '); extra.style.display = ''; }\n" +
     "  var genres = document.getElementById('seriesGenres');\n" +
     "  if (genres && meta.genres && meta.genres.length) genres.innerHTML = meta.genres.map(function (g) { return '<span class=\"chip\">' + g.replace(/</g, '&lt;') + '</span>'; }).join('');\n" +
