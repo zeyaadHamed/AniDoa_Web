@@ -3207,8 +3207,12 @@ async function probeGenericEmbed(embedUrl, fetchImpl, player = null) {
     return { keep: true, verified: false };
   }
   const status = typeof response.status === "number" ? response.status : 0;
-  if (status === 404) return { keep: false, reason: "deleted" };
-  if (status === 410) return { keep: false, reason: "gone" };
+  // سيرفرات Anime4Up الخاصة (.shop) ترد على فحص الـ Worker بـ
+  // 404/تحدٍّ بينما تعمل في متصفح المالك (Psyren/Conan
+  // 2026-12-14) — لا تُسقط بأي نتيجة فحص سيرفر.
+  const ownServer = /^anime4up[123]$/.test(String((player && player.serverName) || "").toLowerCase());
+  if (status === 404) return ownServer ? { keep: true, verified: false } : { keep: false, reason: "deleted" };
+  if (status === 410) return ownServer ? { keep: true, verified: false } : { keep: false, reason: "gone" };
   // تضمين محظور يعيد 200 بجسم يحمل علامة الحظر — فحص الحالة وحده
   // كان يمرّره "متحقَّقاً" فيُعرض أول مشغل بلا فيديو (Cyberpunk ep 1
   // على Ok.ru: "Video has been blocked due to author's rights").
