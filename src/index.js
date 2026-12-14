@@ -961,6 +961,12 @@ async function importProviderSeries(env, providerId, sourceUrl, expectedTitle, o
   let found;
   try {
     found = await fetchProviderSeries(providerId, sourceUrl, fetch, true, { expectedTitle });
+    // خنق الأصل يرجع صفحة بلا حلقات أحياناً (One Piece على هاتف
+    // المالك 2026-12-14) — إعادة محاولة واحدة بعد مهلة قصيرة.
+    if (!found.episodes.length) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      found = await fetchProviderSeries(providerId, sourceUrl, fetch, true, { expectedTitle });
+    }
   } catch (error) {
     // D2: رفض الأرشيف خطأ إدخال (422) لا عطل خادم (502) — الرسالة
     // نفسها تُعرض للمستخدم.
