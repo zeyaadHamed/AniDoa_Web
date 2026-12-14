@@ -1312,6 +1312,11 @@ async function runCatalogSync(env) {
       }
     }
   } catch { /* التسخين تحسين فقط */ }
+  // تسخين أنواع دوّار: نوعان كل ساعة حتى لا يدفع أول زائر جلب Kitsu.
+  try {
+    const slot = Math.floor(Date.now() / (60 * 60 * 1000));
+    for (let i = 0; i < 2; i++) await fetchGenreTitles(env, GENRE_LIST[(slot * 2 + i) % GENRE_LIST.length]);
+  } catch { /* التسخين تحسين فقط */ }
   // تسخين HTML المكتبة في cron حتى لا يدفع أول زائر 5.7s بعد انتهاء الكاش.
   try {
     await handleLibrary("anime", env, 1, null, {});
@@ -1952,7 +1957,7 @@ async function fetchGenreTitles(env, genre) {
         query: "query($genre:String,$page:Int){Page(page:$page,perPage:50){media(genre_in:[$genre],type:ANIME,sort:POPULARITY_DESC){title{romaji english}}}}",
         variables: { genre, page },
       }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(4000),
     });
     if (!response.ok) break;
     const data = await response.json();
@@ -1977,7 +1982,7 @@ async function fetchGenreTitles(env, genre) {
         try {
           const response = await fetch(
             "https://api.jikan.moe/v4/anime?genres=" + genreId + "&order_by=popularity&sort=asc&limit=25&page=" + page,
-            { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15000) }
+            { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(4000) }
           );
           if (!response.ok) break;
           const data = await response.json();
