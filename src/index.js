@@ -1661,15 +1661,20 @@ async function enrichRelationsLinks(env, data, providerId) {
         if (candidate.providerId !== "witanime" && slug.includes(titleSlug)) { hit = candidate; break; }
       }
     }
-    // فهرس Shahiid قد لا يحمل الموسم أصلاً؛ بحث حي عندهم قبل قبول WIT.
-    if (hit && hit.providerId === "witanime" && providerId !== "animxin") {
-      try {
-        const live = await searchProviderCatalog("shahiid", entry.title || "");
-        const wanted = normalizeSeriesName(entry.title || "");
-        const liveHit = (live.results || []).find((item) => item && item.kind === "series" && item.url &&
-          normalizeSeriesName(seriesSearchQuery(item.title || "")) === wanted);
-        if (liveHit) hit = { providerId: "shahiid", url: liveHit.url };
-      } catch {}
+    // Anime4Up هو المصدر الأول دائماً (طلب المالك 2026-12-14:
+    // مشغلات Shahiid لا تفتح عنده)؛ بحث حي عند Anime4Up قبل قبول
+    // Shahiid أو WIT، ثم Shahiid قبل WIT.
+    if (hit && hit.providerId !== "anime4up" && providerId !== "animxin") {
+      const wanted = normalizeSeriesName(entry.title || "");
+      for (const liveId of ["anime4up", "shahiid"]) {
+        if (hit.providerId === liveId) break;
+        try {
+          const live = await searchProviderCatalog(liveId, entry.title || "");
+          const liveHit = (live.results || []).find((item) => item && item.kind === "series" && item.url &&
+            normalizeSeriesName(seriesSearchQuery(item.title || "")) === wanted);
+          if (liveHit) { hit = { providerId: liveId, url: liveHit.url }; break; }
+        } catch {}
+      }
     }
     if (hit) {
       entry.href = "/series?provider=" + encodeURIComponent(hit.providerId) + "&url=" + encodeURIComponent(hit.url);
@@ -1683,7 +1688,7 @@ async function getSeriesRelations(env, playlistId) {
   if (!series) return { matched: false, reason: "not-in-library" };
   // v8: مطابقة بطاقات المواسم بالسلَغ وتقديم أي مصدر على WIT المحظور —
   // نتائج v7 المخزّنة (بطاقات تودّي WIT) تُتجاهل وتُعاد تعبئتها.
-  const cacheKey = "relations:v11:" + playlistId;
+  const cacheKey = "relations:v12:" + playlistId;
   const cached = await kvGetJson(env, cacheKey);
   if (cached && cached.fetchedAt) {
     const age = Date.now() - Date.parse(cached.fetchedAt);
