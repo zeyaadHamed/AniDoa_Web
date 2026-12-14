@@ -4097,7 +4097,9 @@ export async function fetchEpisodeAlternatives({
           return { ...status, status: "error", detail: error && error.message ? error.message : "series fetch failed" };
         }
         if (Date.now() > deadline) return { ...status, status: "timeout" };
-        const episode = (found.episodes || []).find((item) => item.episodeNumber === target);
+        const episode = (found.episodes || []).find(
+          (item) => (item.episodeNumber ?? parseEpisodeNumber(item.title || "") ?? parseEpisodeNumber(decodeURIComponent(item.url || ""))) === target
+        );
         if (!episode) return { ...status, status: "no-episode" };
         let episodeResult;
         try {
