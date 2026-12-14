@@ -1998,31 +1998,33 @@ async function fetchGenreTitles(env, genre) {
     // Kitsu: AniList وJikan محجوبان من مخرج الـ Worker (تحقق حي
     // 2026-12-13) وKitsu يعمل — عناوين التصنيف الأشهر منه.
     const slug = genre.toLowerCase().replace(/[^a-z]+/g, "-");
-    for (let offset = 0; offset < 400; offset += 20) {
-      try {
-        const response = await fetch(
-          "https://kitsu.io/api/edge/anime?filter[categories]=" + slug +
-            "&sort=-userCount&page[limit]=20&page[offset]=" + offset,
-          { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(15000) }
-        );
-        if (!response.ok) break;
-        const data = await response.json();
-        const items = data && Array.isArray(data.data) ? data.data : [];
-        if (!items.length) break;
-        for (const item of items) {
-          const attrs = (item && item.attributes) || {};
-          if (attrs.canonicalTitle) titles.add(normalizeSeriesName(attrs.canonicalTitle));
-          const names = attrs.titles || {};
-          if (names.en) titles.add(normalizeSeriesName(names.en));
-          if (names.en_jp) titles.add(normalizeSeriesName(names.en_jp));
-        }
-      } catch {
-        break;
+    // 400 عنوان على 20 صفحة بالتوازي: التسلسلي أخذ 25s حياً.
+    const pages = await Promise.all(
+      Array.from({ length: 20 }, (_, i) => i * 20).map(async (offset) => {
+        try {
+          const response = await fetch(
+            "https://kitsu.io/api/edge/anime?filter[categories]=" + slug +
+              "&sort=-userCount&page[limit]=20&page[offset]=" + offset,
+            { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(15000) }
+          );
+          if (!response.ok) return [];
+          const data = await response.json();
+          return Array.isArray(data.data) ? data.data : [];
+        } catch { return []; }
+      })
+    );
+    for (const items of pages) {
+      for (const item of items) {
+        const attrs = (item && item.attributes) || {};
+        if (attrs.canonicalTitle) titles.add(normalizeSeriesName(attrs.canonicalTitle));
+        const names = attrs.titles || {};
+        if (names.en) titles.add(normalizeSeriesName(names.en));
+        if (names.en_jp) titles.add(normalizeSeriesName(names.en_jp));
       }
     }
   }
   if (titles.size) {
-    await kvPutNonEssential(env, key, { titles: [...titles] }, { expirationTtl: 24 * 60 * 60 }).catch(() => {});
+    await kvPutNonEssential(env, key, { titles: [...titles] }, { expirationTtl: 7 * 24 * 60 * 60 }).catch(() => {});
   }
   return titles;
 }
