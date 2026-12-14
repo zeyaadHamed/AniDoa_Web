@@ -3321,15 +3321,26 @@ async function handleWatch(env, url, user, ctx) {
           const fastRendered = renderMergedWatch(episode, primary, { players: [], sources: [] }, alternativesUrlFor(episode));
           if (fastRendered) return fastRendered;
         }
-        const alternatives = await fetchEpisodeAlternatives({ seriesTitle: series.title, episodeNumber: episodeNumberOf(episode), excludeProviderId: providerId })
-          .catch(() => ({ players: [], sources: [] }));
-        const rendered = renderMergedWatch(episode, primary, alternatives);
-        if (rendered) return rendered;
+        // سقوط الأساسي مع وجود بديل كان يعرض البديل فوراً بلا إعادة
+        // محاولة (Psyren 8: Ok.ru Shahiid فقط، 2026-12-14) — إعادة
+        // محاولة واحدة للأساسي، ثم كاش مشغلاته إن وجد، قبل البدائل.
         await new Promise((resolve) => setTimeout(resolve, 1200));
         const retryPrimary = await fetchProviderEpisode(providerId, episode.sourceUrl, fetch, yandexKvCache(env))
           .then((player) => ({ ok: true, player }))
           .catch((error) => ({ ok: false, error }));
-        if (retryPrimary.ok) rememberPrimaryPlayers(episode, retryPrimary);
+        if (retryPrimary.ok) {
+          rememberPrimaryPlayers(episode, retryPrimary);
+          const retryRendered = renderMergedWatch(episode, retryPrimary, { players: [], sources: [] }, alternativesUrlFor(episode));
+          if (retryRendered) return retryRendered;
+        }
+        const cachedPrimary = await loadCachedPrimaryPlayers(env, series.playlistId, episode.videoId).catch(() => null);
+        const alternatives = await fetchEpisodeAlternatives({ seriesTitle: series.title, episodeNumber: episodeNumberOf(episode), excludeProviderId: providerId })
+          .catch(() => ({ players: [], sources: [] }));
+        const cachedAsPrimary = cachedPrimary && cachedPrimary.length
+          ? { ok: true, player: { players: cachedPrimary, providerName: providerName } }
+          : primary;
+        const rendered = renderMergedWatch(episode, cachedAsPrimary, alternatives);
+        if (rendered) return rendered;
         const retryRendered = renderMergedWatch(episode, retryPrimary, alternatives);
         if (retryRendered) return retryRendered;
         return htmlResponse(renderErrorPage(
