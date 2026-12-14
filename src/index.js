@@ -1654,6 +1654,13 @@ async function enrichRelationsLinks(env, data, providerId) {
     if (slugHit && (!hit || (hit.providerId === "witanime" && slugHit.providerId !== "witanime"))) {
       hit = slugHit;
     }
+    // سلَغ Shahiid للموسم قد يكون عربياً فلا يطابق؛ إن كان البديل
+    // الوحيد WIT والعنوان موسماً، صفحة موسم Shahiid المشتقة من
+    // العنوان موجودة عادة (tensei-...-2nd-season) وتُجرَّب أولاً
+    // عند الفتح مع سقوط آمن إن غابت.
+    if (hit && hit.providerId === "witanime" && /season/i.test(entry.title || "") && titleSlug) {
+      hit = { providerId: "shahiid", url: "https://shahiid-anime.net/seasons/" + titleSlug + "/" };
+    }
     if (hit) {
       entry.href = "/series?provider=" + encodeURIComponent(hit.providerId) + "&url=" + encodeURIComponent(hit.url);
     }
@@ -1666,7 +1673,7 @@ async function getSeriesRelations(env, playlistId) {
   if (!series) return { matched: false, reason: "not-in-library" };
   // v8: مطابقة بطاقات المواسم بالسلَغ وتقديم أي مصدر على WIT المحظور —
   // نتائج v7 المخزّنة (بطاقات تودّي WIT) تُتجاهل وتُعاد تعبئتها.
-  const cacheKey = "relations:v8:" + playlistId;
+  const cacheKey = "relations:v9:" + playlistId;
   const cached = await kvGetJson(env, cacheKey);
   if (cached && cached.fetchedAt) {
     const age = Date.now() - Date.parse(cached.fetchedAt);
