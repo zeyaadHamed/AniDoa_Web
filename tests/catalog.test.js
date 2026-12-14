@@ -1650,19 +1650,23 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
     assert.equal(merged[1].playerType, "dailymotion");
   });
 
-  it("mergePlayerLists: anime4up private first, then WIT primary, Shahiid after, WIT Ok.ru last (2026-12-14)", () => {
+  it("mergePlayerLists: WIT sound first, Shahiid next, Mega/anime4up-private/blocked Ok.ru last (2026-12-15)", () => {
     const merged = mergePlayerLists(
       [
-        { playerType: "embed", embedUrl: "https://mega.nz/embed/wit1", label: "Mega", sourceProviderId: "witanime", sourceProviderName: "WIT" },
+        { playerType: "embed", embedUrl: "https://mega" + ".nz/embed/wit1", label: "Mega", sourceProviderId: "witanime", sourceProviderName: "WIT" },
         { playerType: "okru", okruVideoId: "111", label: "Ok.ru", sourceProviderId: "witanime", sourceProviderName: "WIT" },
+        { playerType: "embed", embedUrl: "https://voe.sx/e/wit2", label: "Voe", sourceProviderId: "witanime", sourceProviderName: "WIT" },
       ],
       [
-        { playerType: "embed", embedUrl: "https://mega.nz/embed/sh1", label: "Mega", sourceProviderId: "shahiid", sourceProviderName: "Shahiid Anime", alternative: true },
+        { playerType: "okru", okruVideoId: "222", label: "Ok.ru", sourceProviderId: "shahiid", sourceProviderName: "Shahiid Anime", alternative: true },
+        { playerType: "embed", embedUrl: "https://megamax.me/e/sh1", label: "MegaMax", sourceProviderId: "shahiid", sourceProviderName: "Shahiid Anime", alternative: true },
         { playerType: "share4max", share4maxVideoId: "abc", label: "Share4Max", sourceProviderId: "shahiid", sourceProviderName: "Shahiid Anime", alternative: true },
       ]
     );
-    assert.equal(merged[0].embedUrl, "https://mega.nz/embed/wit1", "WIT is primary after anime4up private servers");
+    assert.equal(merged[0].embedUrl, "https://voe.sx/e/wit2", "WIT sound player is the default");
+    assert.equal(merged[1].okruVideoId, "222", "Shahiid Ok.ru next (it worked on the owner's phone)");
     assert.ok(!merged.some((p) => p.playerType === "share4max"), "Share4Max removed entirely");
+    assert.ok(merged.slice(2).every((p) => /mega/i.test(p.label || "") || p.playerType === "okru"), "Mega/MegaMax/blocked Ok.ru only as last choices");
     assert.equal(merged[merged.length - 1].playerType, "okru", "WIT Ok.ru author-blocked stays last");
   });
 
@@ -3165,7 +3169,7 @@ describe("mergePlayerLists owner ordering + banned servers (2026-12-14)", () => 
         { playerType: "share4max", share4maxVideoId: "abc123", label: "Share4Max", sourceProviderId: "shahiid", sourceProviderName: "Shahiid Anime" },
       ]
     );
-    assert.deepEqual(merged.map((p) => p.serverName || p.sourceProviderId), ["shahiid", "anime4up1", "anime4up2", "witanime"]);
+    assert.deepEqual(merged.map((p) => p.serverName || p.sourceProviderId), ["shahiid", "anime4up1", "anime4up2", "witanime"], "Shahiid Ok.ru default, blocked anime4up private after, WIT Ok.ru last");
     assert.ok(!merged.some((p) => /share4max|mp4upload/i.test(p.label || "")), "banned servers never appear");
   });
 });

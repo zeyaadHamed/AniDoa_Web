@@ -476,6 +476,24 @@ async function cachePrimaryPlayers(env, playlistId, videoId, players) {
     );
   } catch { /* الكاش تحسين فقط */ }
 }
+/**
+ * مشغل لا يصلح افتراضياً على هاتف المالك: Mega/MegaMax لا يعملان
+ * أصلاً، وسيرفرات Anime4Up الخاصة محجوبة بالتضمين، وOk.ru غير
+ * Shahiid محظور من المؤلف (2026-12-15). لو الأساسي كله كده،
+ * تُجلب البدائل فوراً بدل فتح الصفحة على مشغل بايظ.
+ */
+function isBadDefaultPlayer(player) {
+  if (!player) return true;
+  const server = String(player.serverName || "").toLowerCase();
+  const label = String(player.label || "").toLowerCase();
+  const embed = String(player.embedUrl || "").toLowerCase();
+  if (/megamax/.test(server + " " + label + " " + embed)) return true;
+  if (embed.includes("mega" + ".nz") || /^mega(\s*\d*)?$/.test(server) || label === "mega") return true;
+  if (/^anime4up[123]$/.test(server) || player.label === "Anime4Up") return true;
+  if (player.playerType === "okru" && player.sourceProviderId !== "shahiid" && !/Shahiid/i.test(player.sourceProviderName || "")) return true;
+  return false;
+}
+
 async function loadCachedPrimaryPlayers(env, playlistId, videoId) {
   const cached = await kvGetJson(env, primaryPlayersCacheKey(playlistId, videoId));
   if (!cached || !Array.isArray(cached.players) || !cached.players.length) return null;
@@ -3088,7 +3106,7 @@ async function handleWatchAlternatives(env, url) {
   const mergedForWatch = await mergeLatestEpisodesIntoSeries(env, series.providerId, series.title, series.episodes);
   const episode = (mergedForWatch.episodes || []).find((ep) => ep.videoId === videoId) || null;
   if (!episode) return errorResponse("الحلقة غير موجودة.", 404);
-  const altCacheKey = "watchalt:v1:" + playlistId + ":" + videoId;
+  const altCacheKey = "watchalt:v2:" + playlistId + ":" + videoId;
   const cachedAlt = await kvGetJson(env, altCacheKey);
   if (cachedAlt && Array.isArray(cachedAlt.players) && cachedAlt.players.length &&
       typeof cachedAlt.at === "number" && Date.now() - cachedAlt.at <= PRIMARY_PLAYERS_CACHE_TTL_SECONDS * 1000) {
@@ -3304,6 +3322,30 @@ async function handleWatch(env, url, user, ctx) {
         alternativesUrl: alternativesUrl || "",
       }));
     };
+    // المسار السريع يفتح بالمشغل الأساسي فوراً — إلا لو الأساسي
+    // كله بايظ افتراضياً (Mega/MegaMax/anime4up محجوب/Ok.ru محظور)
+    // فتُجلب البدائل فوراً حتى تفتح الصفحة على مشغل شغال فعلاً
+    // (WIT السليم ثم Shahiid) بدل شاشة حجب (2026-12-15).
+    const renderFastOrFull = async (candidate, primary) => {
+      const primaryPlayers = primary && primary.ok
+        ? (primary.player.players || []).map((item) => ({
+          ...item,
+          sourceProviderId: providerId,
+          sourceProviderName: primary.player.providerName || providerName,
+        }))
+        : [];
+      const ranked = mergePlayerLists(primaryPlayers, [], episodeNumberOf(candidate));
+      if (!ranked.length || !isBadDefaultPlayer(ranked[0])) {
+        return renderMergedWatch(candidate, primary, { players: [], sources: [] }, alternativesUrlFor(candidate));
+      }
+      const alternatives = await fetchEpisodeAlternatives({
+        seriesTitle: series.title,
+        episodeNumber: episodeNumberOf(candidate),
+        excludeProviderId: providerId,
+      }).catch(() => ({ players: [], sources: [] }));
+      return renderMergedWatch(candidate, primary, alternatives) ||
+        renderMergedWatch(candidate, primary, { players: [], sources: [] }, alternativesUrlFor(candidate));
+    };
     const alternativesNote = (alternatives) =>
       (alternatives && Array.isArray(alternatives.sources) && alternatives.sources.length
         ? " البدائل التي جُرّبت: " + alternatives.sources.map((source) => {
@@ -3332,7 +3374,7 @@ async function handleWatch(env, url, user, ctx) {
           .catch((error) => ({ ok: false, error }));
         if (primary.ok) {
           rememberPrimaryPlayers(episode, primary);
-          const fastRendered = renderMergedWatch(episode, primary, { players: [], sources: [] }, alternativesUrlFor(episode));
+          const fastRendered = await renderFastOrFull(episode, primary);
           if (fastRendered) return fastRendered;
         }
         // سقوط الأساسي مع وجود بديل كان يعرض البديل فوراً بلا إعادة
@@ -3344,7 +3386,7 @@ async function handleWatch(env, url, user, ctx) {
           .catch((error) => ({ ok: false, error }));
         if (retryPrimary.ok) {
           rememberPrimaryPlayers(episode, retryPrimary);
-          const retryRendered = renderMergedWatch(episode, retryPrimary, { players: [], sources: [] }, alternativesUrlFor(episode));
+          const retryRendered = await renderFastOrFull(episode, retryPrimary);
           if (retryRendered) return retryRendered;
         }
         const cachedPrimary = await loadCachedPrimaryPlayers(env, series.playlistId, episode.videoId).catch(() => null);
@@ -3406,7 +3448,7 @@ async function handleWatch(env, url, user, ctx) {
         const player = await fetchProviderEpisode(series.providerId || candidate.providerId, candidate.sourceUrl, fetch, yandexKvCache(env));
         rememberPrimaryPlayers(candidate, { ok: true, player });
         if (!playerParam || primaryOnly) {
-          const fastRendered = renderMergedWatch(candidate, { ok: true, player }, { players: [], sources: [] }, alternativesUrlFor(candidate));
+          const fastRendered = await renderFastOrFull(candidate, { ok: true, player });
           if (fastRendered) return fastRendered;
         }
         const alternatives = await fetchEpisodeAlternatives({

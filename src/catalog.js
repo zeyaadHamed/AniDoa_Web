@@ -3725,7 +3725,10 @@ export async function resolveShahiidServerPlayers(html, finalUrl, fetchImpl = fe
  * (Videa وDailymotion)؛ بقية الخوادم (voe, Dood, mp4upload…) لا
  * مشغّل لها في AniDoa فتُتجاهل بعد حلّها.
  */
-const ANIME4UP_SERVER_PREFERENCE = ["anime4up1", "anime4up2", "anime4up3", "videa", "megamax", "megamax 2"];
+// سيرفرات anime4up1/2/3 محجوبة بالتضمين على هاتف المالك
+// (2026-12-15: Psyren 8 "This content is blocked") فتُحلّ أخيراً
+// حتى لا تزاحم المشغلات الشغالة في حد المحاولات/المشغلات.
+const ANIME4UP_SERVER_PREFERENCE = ["videa", "megamax", "megamax 2", "mega", "okru"];
 const ANIME4UP_RESOLVE_ATTEMPTS = 10;
 const ANIME4UP_RESOLVE_MAX_PLAYERS = 6;
 // مهلة حلّ A4SL أطول من مهلة الجلب العامة: الـ POST قد يتبع إعادة
@@ -3749,8 +3752,12 @@ export function parseAnime4UpServers(html) {
 }
 
 function anime4UpServerRank(name) {
+  const normalized = String(name || "").trim().toLowerCase();
+  // المحجوبة على هاتف المالك تُحلّ بعد كل ما عداها، حتى الخوادم
+  // غير المعروفة الاسم — فقد تكون شغالة.
+  if (/^anime4up[123]$/.test(normalized)) return 99;
   const rank = ANIME4UP_SERVER_PREFERENCE.findIndex(
-    (preferred) => preferred.toLowerCase() === String(name || "").trim().toLowerCase()
+    (preferred) => preferred.toLowerCase() === normalized
   );
   return rank === -1 ? ANIME4UP_SERVER_PREFERENCE.length : rank;
 }
@@ -4111,32 +4118,30 @@ export function mergePlayerLists(primaryPlayers, alternativePlayers, episodeNumb
   // للتحكم)، ثم الباقي، وShare4Max آخر حاجة دائماً.
   const rank = (player) => {
     const server = String(player.serverName || "").toLowerCase();
+    const label = String(player.label || "").toLowerCase();
+    const embed = String(player.embedUrl || "").toLowerCase();
+    // Daily MultiSub العربي أولاً للدونغهوا (AnimXin) فقط.
+    if (player.playerType === "dailymotion" && player.hasArabicTrack && player.sourceProviderId === "animxin") return -1;
+    if (player.playerType === "share4max") return 9; // يُسقَط أصلاً في الدمج
+    const fromWit = player.sourceProviderId === "witanime" || /WIT/i.test(player.sourceProviderName || "");
+    const fromShahiid = player.sourceProviderId === "shahiid" || /Shahiid/i.test(player.sourceProviderName || "");
+    // Mega/MegaMax لا يعملان على هاتف المالك أصلاً (2026-12-15)
+    // فلا يكونان افتراضيين أبداً؛ يبقيان اختياراً أخيراً فقط.
+    const isMega = /megamax/.test(server + " " + label + " " + embed) || embed.includes("mega" + ".nz") || /^mega(\s*\d*)?$/.test(server) || label === "mega";
+    if (isMega) return 7;
     // سيرفرات Anime4Up الخاصة محجوبة بالتضمين على هاتف المالك
-    // (2026-12-15: Psyren 8 "This content is blocked") فلا تكون
-    // افتراضية أبداً؛ تبقى اختياراً بعد المشغلات الشغالة.
+    // (Psyren 8 "This content is blocked") فلا تكون افتراضية.
     if (server === "anime4up1") return 6;
     if (server === "anime4up2") return 6.1;
     if (server === "anime4up3") return 6.2;
     if (player.label === "Anime4Up") return 6;
-    // Daily MultiSub العربي أولاً للدونغهوا (AnimXin) فقط؛ للأنمي
-    // سيرفرات Anime4Up الخاصة أولاً بأمر المالك.
-    if (player.playerType === "dailymotion" && player.hasArabicTrack && player.sourceProviderId === "animxin") return -1;
-    if (player.playerType === "share4max") return 9; // يُسقَط أصلاً في الدمج
-    // مشغّلات WIT محظورة/ميتة على هاتف المالك (2026-12-14: Ok.ru
-    // «author blocked» وMega «File no longer accessible») رغم أن فحص
-    // السيرفر يراها 200 — تنزل تحت كل بدائل المصادر الأخرى وتبقى
-    // متاحة أخيراً (جودة 360p للباقة) بدل أن تكون الافتراضية.
-    // ترتيب المالك الجديد (2026-12-14 ليلاً): anime4up1/2/3 أولاً
-    // حتى قبل Shahiid، ثم WIT هو الأساسي وسيرفراته بعدها مباشرة
-    // مع استبعاد البايظ، ثم باقي السيرفرات، وShahiid بعد WIT.
-    // Ok.ru من WIT محظور من المؤلف على هاتفه ولا يكشفه فحص
-    // السيرفر — يبقى آخر حاجة بدل أن يكون افتراضياً.
-    const fromWit = player.sourceProviderId === "witanime" || /WIT/i.test(player.sourceProviderName || "");
-    if (fromWit) return player.playerType === "okru" ? 8 : 1;
-    const fromShahiid = player.sourceProviderId === "shahiid" || /Shahiid/i.test(player.sourceProviderName || "");
-    if (fromShahiid) return 4;
-    if (player.playerType === "okru") return 7;
-    if (player.playerType === "videa") return 3;
+    // ترتيب المالك (2026-12-15): الافتراضي أول مشغل شغال فعلاً —
+    // WIT السليم أولاً، ثم Shahiid (Ok.ru بتاعه اشتغل عنده)، ثم
+    // باقي السيرفرات، والمحجوب/البايظ آخر كاختيارات بس.
+    // Ok.ru غير Shahiid محظور من المؤلف على هاتفه — آخر حاجة.
+    if (player.playerType === "okru") return fromShahiid ? 2 : 8;
+    if (fromWit) return 1;
+    if (fromShahiid) return 2;
     return 3;
   };
   return merged
