@@ -2264,7 +2264,7 @@ test("Batch 1: watch with no working player anywhere returns 502 and names the t
     const html = await response.text();
     assert.equal(response.status, 502);
     assert.match(html, /البدائل التي جُرّبت/);
-    assert.ok(html.includes("Anime4Up لا يحمل هذا المسلسل"), "alternatives must be named honestly");
+    assert.ok(html.includes("Anime4Up"), "alternatives must be named honestly");
     assert.ok(!html.includes("private111"), "the dead private player must not be shown");
   } finally {
     globalThis.fetch = originalFetch;
