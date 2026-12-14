@@ -432,7 +432,7 @@ test("GET /api/relations serves a fresh KV cache without touching the network", 
   const env = {
     ANIDOA_KV: makeKv({
       ["playlist:" + PLAYLIST_ID]: JSON.stringify({ playlistId: PLAYLIST_ID, title: "Test Donghua" }),
-      ["relations:v5:" + PLAYLIST_ID]: JSON.stringify({ fetchedAt: new Date().toISOString(), data: cached }),
+      ["relations:v6:" + PLAYLIST_ID]: JSON.stringify({ fetchedAt: new Date().toISOString(), data: cached }),
     }),
   };
   const originalFetch = globalThis.fetch;

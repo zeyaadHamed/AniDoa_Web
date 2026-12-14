@@ -18,7 +18,7 @@
  * أعاده المصدر فعلاً.
  */
 
-import { fetchProviderSeries } from "./catalog.js";
+import { fetchProviderSeries, seriesSearchQuery } from "./catalog.js";
 
 const ANILIST_URL = "https://graphql.anilist.co";
 const JIKAN_URL = "https://api.jikan.moe/v4";
@@ -435,11 +435,10 @@ async function fetchFromProvider(title, providerId, sourceUrl, fetchImpl) {
  * providerHint اختياري: { providerId, sourceUrl } لصفحة المسلسل في المصدر.
  */
 export async function fetchSeriesRelations(title, fetchImpl = fetch, providerHint) {
-  const query = (typeof title === "string" ? title.trim().slice(0, 200) : "")
-    .replace(/\s*[\u2013\u2014-]\s*(Shahiid Anime|Anime4Up|WIT Anime|AnimXin|AnimeXin)\s*$/i, "")
-    .replace(/^(?:\u0623\u0646\u0645\u064a|\u0627\u0646\u0645\u064a)\s+/i, "")
-    .replace(/\s+\u0645\u062a\u0631\u062c\u0645(?:\u0629)?\s*$/i, "")
-    .trim();
+  // نفس تجريد الغلاف العربي المستعمل في بحث البدائل: عنوان Anime4Up
+  // المخزّن "جميع حلقات انمي X مترجمة اون لاين" كان يفشل في مطابقة
+  // Kitsu/AniList (تشابه منخفض) فتختفي المواسم السابقة/التالية كلها.
+  const query = seriesSearchQuery(typeof title === "string" ? title.trim().slice(0, 200) : "");
   if (query.length < 2) return { matched: false, reason: "title-too-short" };
   let mismatch = null;
   try {

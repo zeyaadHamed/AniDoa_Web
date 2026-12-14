@@ -1642,9 +1642,9 @@ async function enrichRelationsLinks(env, data, providerId) {
 async function getSeriesRelations(env, playlistId) {
   const series = await kvGetJson(env, "playlist:" + playlistId);
   if (!series) return { matched: false, reason: "not-in-library" };
-  // v2: أُضيف الاحتياطي من صفحة المصدر نفسه (ملخص + أعمال مرتبطة) —
-  // مفاتيح v1 القديمة (بلا ملخص غالباً) تُتجاهل وتُعاد تعبئتها.
-  const cacheKey = "relations:v5:" + playlistId;
+  // v6: تجريد الغلاف العربي من عنوان Anime4Up قبل مطابقة العلاقات —
+  // نتائج v5 المخزّنة (احتياطي مصدر بلا مواسم) تُتجاهل وتُعاد تعبئتها.
+  const cacheKey = "relations:v6:" + playlistId;
   const cached = await kvGetJson(env, cacheKey);
   if (cached && cached.fetchedAt) {
     const age = Date.now() - Date.parse(cached.fetchedAt);
