@@ -4016,6 +4016,10 @@ export function mergePlayerLists(primaryPlayers, alternativePlayers) {
     // متاحة أخيراً (جودة 360p للباقة) بدل أن تكون الافتراضية.
     const fromWit = player.sourceProviderId === "witanime" || /WIT/i.test(player.sourceProviderName || "");
     if (fromWit) return 5;
+    // مشغّلات Shahiid لا تفتح عند المالك (2026-12-14) — Anime4Up
+    // هو المصدر، وShahiid احتياطي تحت الباقي وفوق WIT فقط.
+    const fromShahiid = player.sourceProviderId === "shahiid" || /Shahiid/i.test(player.sourceProviderName || "");
+    if (fromShahiid) return 4;
     if (player.playerType === "okru") return 1;
     if (player.playerType === "videa") return 2;
     return 3;
