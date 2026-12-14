@@ -155,7 +155,7 @@ export function logoSVG(size) {
 
 const BASE_CSS = `
 *{box-sizing:border-box}
-:root{--bg:#0A0817;--bg2:#100C26;--card:#17122E;--card2:#1E1838;--primary:#8B5CF6;--primary-soft:#A78BFA;--primary-deep:#6D28D9;--secondary:#F59E0B;--secondary-soft:#FBBF24;--success:#10B981;--success-soft:#34D399;--cyan:#22D3EE;--text:#F4F1FF;--muted:#A79FCC;--faint:#7C74A6;--border:#2C2452;--border-soft:rgba(167,139,250,.28);--danger:#F87171;--radius:20px}
+:root{--bg:#0A111C;--bg2:#0D1626;--card:#121E2E;--card2:#16263C;--primary:#FF7A1A;--primary-soft:#FF9A4D;--primary-deep:#E65F00;--secondary:#FFB020;--secondary-soft:#FFC24D;--success:#22C55E;--success-soft:#4ADE80;--cyan:#38BDF8;--text:#F2F5F9;--muted:#8B98A9;--faint:#64748B;--border:#24344A;--border-soft:rgba(255,122,26,.35);--danger:#F87171;--radius:10px}
 html{direction:rtl;overflow-x:clip}
 body{margin:0;font-family:'Cairo',system-ui,-apple-system,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;line-height:1.7;overflow-x:clip}
 a{color:inherit;text-decoration:none}
@@ -260,7 +260,7 @@ input[type=range]{accent-color:var(--primary)}
 .file-input{width:100%;padding:10px;background:#0A0817;border:1px dashed var(--border);border-radius:12px;color:var(--text)}
 .checkbox-row{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px}
 
-body{background:radial-gradient(ellipse 90% 55% at 85% -5%,rgba(139,92,246,.28),transparent 55%),radial-gradient(ellipse 70% 50% at 5% 30%,rgba(34,211,238,.10),transparent 55%),radial-gradient(ellipse 60% 40% at 50% 110%,rgba(245,158,11,.07),transparent 60%),var(--bg)}
+body{background:linear-gradient(180deg,#0D1626,var(--bg) 320px)}
 header.site{background:rgba(10,8,23,.88);border-bottom-color:rgba(139,92,246,.30);box-shadow:0 8px 28px rgba(0,0,0,.25)}
 .nav a{background:rgba(139,92,246,.12);border-color:rgba(139,92,246,.30);transition:border-color .2s,background .2s}
 .nav a:hover{background:rgba(139,92,246,.22);border-color:var(--primary-soft)}
