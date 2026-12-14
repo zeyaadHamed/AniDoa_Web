@@ -177,13 +177,15 @@ describe("getClientIp", () => {
 });
 
 describe("Content-Security-Policy frame sources (Batch 3)", () => {
-  it("allows Ok.ru, Rumble and Share4Max player iframes", () => {
+  it("allows Ok.ru and Rumble player iframes, bans Share4Max/Mp4upload (2026-12-14)", () => {
     const csp = securityHeaders()["Content-Security-Policy"];
     const frameSrc = csp.split(";").map((part) => part.trim()).find((part) => part.startsWith("frame-src"));
     assert.ok(frameSrc, "frame-src directive missing");
-    for (const host of ["https://ok.ru", "https://rumble.com", "https://share4max.com", "https://share4max.org", "https://odysee.com"]) {
+    for (const host of ["https://ok.ru", "https://rumble.com", "https://odysee.com"]) {
       assert.ok(frameSrc.includes(host), "frame-src must allow " + host);
     }
+    assert.ok(!frameSrc.includes("share4max"), "Share4Max must stay banned");
+    assert.ok(!frameSrc.includes("mp4upload"), "Mp4upload must stay banned");
   });
 });
 

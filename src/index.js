@@ -2029,6 +2029,7 @@ async function fetchGenreTitles(env, genre) {
  * بيانات متحركة — كاش 30 يوماً كان هيجمّد المعاد بعد ما يعدي.
  * عند غياب نتيجة تُرجع null بصدق.
  */
+const KNOWN_GENRES = new Set(["Action","Adventure","Avant Garde","Award Winning","Boys Love","Comedy","Drama","Ecchi","Erotica","Fantasy","Girls Love","Gourmet","Horror","Mystery","Romance","Sci-Fi","Slice of Life","Sports","Supernatural","Suspense","Magic","Martial Arts","Mecha","Music","Psychological","School","Historical","Military","Space","Super Power","Vampire","Demons","Game","Harem","Josei","Kids","Parody","Police","Samurai","Seinen","Shoujo","Shounen","Thriller"]);
 async function fetchSeriesMeta(env, title) {
   // تجريد الغلاف العربي ولاحقة المصدر قبل البحث، ومطابقة عنوان
   // صارمة: أول نتيجة بلا تحقق جلبت قصة عمل آخر تماماً (Remi 1996
@@ -2046,7 +2047,7 @@ async function fetchSeriesMeta(env, title) {
     return shared / Math.max(wantedTokens.size, gotTokens.size) >= 0.75;
   };
   if (!clean) return null;
-  const key = "seriesmeta:v5:" + (await stableSourceId("", clean.toLowerCase()));
+  const key = "seriesmeta:v6:" + (await stableSourceId("", clean.toLowerCase()));
   const cached = await kvGetJson(env, key);
   if (cached && typeof cached === "object") return cached.meta || null;
   let meta = null;
@@ -2124,7 +2125,7 @@ async function fetchSeriesMeta(env, title) {
             title: attrs.canonicalTitle || clean,
             genres: (data.included || [])
               .map((c) => c && c.attributes && c.attributes.title)
-              .filter(Boolean)
+              .filter((g) => g && KNOWN_GENRES.has(g))
               .slice(0, 8),
             score: Number.isFinite(rating) ? Math.round(rating) : null,
             year: attrs.startDate ? Number.parseInt(String(attrs.startDate).slice(0, 4), 10) || null : null,
@@ -2177,12 +2178,26 @@ async function fetchSeriesMeta(env, title) {
             epsData = await firstRes.json();
             const total = epsData && epsData.meta && typeof epsData.meta.count === "number" ? epsData.meta.count : 0;
             if (total > 10) {
-              const lastRes = await fetch(
-                "https://kitsu.io/api/edge/anime/" + encodeURIComponent(kitsuId) +
-                  "/episodes?page[limit]=10&page[offset]=" + (total - 10),
-                { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(15000) }
-              );
-              if (lastRes.ok) epsData = await lastRes.json();
+              // الأنميات الطويلة (One Piece/Conan): آخر صفحة قد
+              // تحمل حلقات بلا airdate أو مستقبلية؛ نرجع صفحات
+              // للخلف حتى نجد حلقة مؤرخة نزلت فعلاً (3 محاولات).
+              const today0 = new Date().toISOString().slice(0, 10);
+              for (let back = 0; back < 3; back++) {
+                const offset = Math.max(0, total - 10 - back * 10);
+                const lastRes = await fetch(
+                  "https://kitsu.io/api/edge/anime/" + encodeURIComponent(kitsuId) +
+                    "/episodes?page[limit]=10&page[offset]=" + offset,
+                  { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(15000) }
+                );
+                if (!lastRes.ok) break;
+                const page = await lastRes.json();
+                epsData = page;
+                const hasAired = (Array.isArray(page.data) ? page.data : []).some((ep) => {
+                  const a = ep && ep.attributes;
+                  return a && /^\d{4}-\d{2}-\d{2}/.test(String(a.airdate || "")) && String(a.airdate).slice(0, 10) <= today0;
+                });
+                if (hasAired || offset === 0) break;
+              }
             }
           }
           if (epsData) {
