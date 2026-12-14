@@ -4031,6 +4031,7 @@ export function seriesSearchQuery(title) {
     .replace(/\s*[\-–—]\s*(?:Shahiid Anime|Anime4Up|WIT Anime)\s*$/i, "")
     .replace(/^(?:أنمي|انمي)\s+/i, "")
     .replace(/\s+مترجم(?:ة)?(?=\s|$)/g, " ")
+    .replace(/\s+الموسم\s+(?:الأول|الاول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر|\d+)(?=\s|$)/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   return text;
