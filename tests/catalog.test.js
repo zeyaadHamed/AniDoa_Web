@@ -3121,3 +3121,22 @@ describe("Batch D Push 2: Shahiid import mis-resolution (2026-12-08)", () => {
     assert.ok(series.episodes.every((ep) => ep.url.includes("kai")));
   });
 });
+
+describe("mergePlayerLists owner ordering + banned servers (2026-12-14)", () => {
+  it("anime4up1/2/3 first, Shahiid above WIT, WIT last, Share4Max/Mp4upload dropped", () => {
+    const merged = mergePlayerLists(
+      [
+        { playerType: "okru", okruVideoId: "111111", label: "Ok.ru", sourceProviderId: "witanime", sourceProviderName: "WIT" },
+        { playerType: "embed", embedUrl: "https://mp4upload.com/embed-x.html", label: "Mp4upload", sourceProviderId: "witanime", sourceProviderName: "WIT" },
+      ],
+      [
+        { playerType: "videa", videaVideoId: "AbCdEf1234567890", label: "Videa", serverName: "anime4up2", sourceProviderId: "anime4up", sourceProviderName: "Anime4Up" },
+        { playerType: "videa", videaVideoId: "BcDeFg1234567890", label: "Videa", serverName: "anime4up1", sourceProviderId: "anime4up", sourceProviderName: "Anime4Up" },
+        { playerType: "okru", okruVideoId: "222222", label: "Ok.ru", sourceProviderId: "shahiid", sourceProviderName: "Shahiid Anime" },
+        { playerType: "share4max", share4maxVideoId: "abc123", label: "Share4Max", sourceProviderId: "shahiid", sourceProviderName: "Shahiid Anime" },
+      ]
+    );
+    assert.deepEqual(merged.map((p) => p.serverName || p.sourceProviderId), ["anime4up1", "anime4up2", "shahiid", "witanime"]);
+    assert.ok(!merged.some((p) => /share4max|mp4upload/i.test(p.label || "")), "banned servers never appear");
+  });
+});

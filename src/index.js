@@ -438,6 +438,52 @@ function yandexKvCache(env) {
 }
 
 /**
+ * سرعة المشاهدة (2026-12-14): صفحة المشاهدة كانت تنتظر جلب بدائل
+ * كل المصادر الأخرى حياً (5-8 ثوانٍ) قبل أول رندر. الآن تُرندر
+ * بالمشغل الأساسي فوراً، والبدائل تُجلب async من
+ * /api/watch-alternatives وتُركَّب في الواجهة بترتيب الدمج نفسه
+ * (anime4up1/2/3 أولاً، Shahiid فوق WIT، WIT أخيراً، وShare4Max/
+ * Mp4upload محذوفان في mergePlayerLists). المشغلات الأساسية
+ * تُكاشَج 15 دقيقة في KV (غير أساسية، تحترم ميزانية الكتابة) حتى
+ * لا يعيد الـ endpoint جلب المصدر الأساسي من جديد؛ عند غياب
+ * الكاش يُجلب حياً كاحتياطي.
+ */
+const PRIMARY_PLAYERS_CACHE_TTL_SECONDS = 15 * 60;
+function primaryPlayersCacheKey(playlistId, videoId) {
+  return "watchplayers:v1:" + playlistId + ":" + videoId;
+}
+const PUBLIC_PLAYER_FIELDS = [
+  "playerType", "label", "serverName", "sourceServerName", "mirrorLabel",
+  "embedUrl", "playerId", "dailymotionVideoId", "videaVideoId",
+  "okruVideoId", "rumbleVideoId", "odyseeVideoId", "yandexVideoId",
+  "verified", "hasArabicTrack", "allSub", "alternative",
+  "sourceProviderId", "sourceProviderName",
+];
+function publicPlayer(player) {
+  const out = {};
+  for (const field of PUBLIC_PLAYER_FIELDS) {
+    if (player && player[field] !== undefined) out[field] = player[field];
+  }
+  return out;
+}
+async function cachePrimaryPlayers(env, playlistId, videoId, players) {
+  try {
+    await kvPutNonEssential(
+      env,
+      primaryPlayersCacheKey(playlistId, videoId),
+      { players: (players || []).map(publicPlayer), at: Date.now() },
+      { expirationTtl: PRIMARY_PLAYERS_CACHE_TTL_SECONDS }
+    );
+  } catch { /* الكاش تحسين فقط */ }
+}
+async function loadCachedPrimaryPlayers(env, playlistId, videoId) {
+  const cached = await kvGetJson(env, primaryPlayersCacheKey(playlistId, videoId));
+  if (!cached || !Array.isArray(cached.players) || !cached.players.length) return null;
+  if (typeof cached.at === "number" && Date.now() - cached.at > PRIMARY_PLAYERS_CACHE_TTL_SECONDS * 1000) return null;
+  return cached.players;
+}
+
+/**
  * الحد يتم داخل Durable Object واحد يستخدم SQLite ومعاملة ذرية:
  * 15 طلب ترجمة/ساعة لكل IP، و500 طلب/يوم للمنصة.
  * الترجمات المحفوظة في KV تتجاوز الحد لأنها لا تستدعي هذه الدالة.
@@ -2060,7 +2106,7 @@ async function fetchSeriesMeta(env, title) {
     return shared / Math.max(wantedTokens.size, gotTokens.size) >= 0.75;
   };
   if (!clean) return null;
-  const key = "seriesmeta:v7:" + (await stableSourceId("", clean.toLowerCase()));
+  const key = "seriesmeta:v8:" + (await stableSourceId("", clean.toLowerCase()));
   const cached = await kvGetJson(env, key);
   if (cached && typeof cached === "object") return cached.meta || null;
   let meta = null;
@@ -2229,6 +2275,67 @@ async function fetchSeriesMeta(env, title) {
             const upcoming = dated.filter((a) => a.airdate > today).sort((x, y) => x.episode - y.episode);
             if (!meta.lastEpisode && aired.length) meta.lastEpisode = aired[0];
             if (!meta.nextEpisode && upcoming.length) meta.nextEpisode = upcoming[0];
+          }
+        }
+      } catch {
+        // المواعيد إضافة، فشلها لا يقتل باقي البيانات.
+      }
+    }
+    if (!meta.lastEpisode || !meta.nextEpisode) {
+      // TVmaze (مجاني بلا مفتاح، CC BY-SA — النسبة في الواجهة):
+      // ملاذ أخير لتاريخ آخر/قادم حلقة حين لا يعرف Kitsu تاريخاً
+      // (One Piece وConan: أحدث حلقاتهما بلا airdate عنده،
+      // وAniList/Jikan محجوبان من مخرج الـ Worker). مطابقة صارمة:
+      // عنوان تام + Animation + Japanese + تصنيف Anime، ومرشح
+      // واحد فقط وإلا لا شيء — بحث One Piece المفرد يرجع النسخة
+      // الحية (Scripted/English) فلا يُستخدم singlesearch أبداً.
+      // ترقيم TVmaze موسمي/سنوي (Conan: موسم 2026 حلقة 37) وليس
+      // الترقيم المطلق، فلا يُعرض رقم أبداً — التاريخ فقط.
+      // ملحوظة صدق: نجاح TVmaze من بيئة التطوير لا يثبت أنه
+      // يرد من مخرج الـ Worker؛ يُتحقق حياً بعد النشر.
+      try {
+        const wanted = normalizeSeriesName(clean);
+        const searchRes = await fetch(
+          "https://api.tvmaze.com/search/shows?q=" + encodeURIComponent(clean),
+          { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(10000) }
+        );
+        if (searchRes.ok) {
+          const results = await searchRes.json();
+          const candidates = (Array.isArray(results) ? results : [])
+            .map((entry) => entry && entry.show)
+            .filter((show) =>
+              show && typeof show.id === "number" &&
+              normalizeSeriesName(show.name || "") === wanted &&
+              show.type === "Animation" &&
+              show.language === "Japanese" &&
+              Array.isArray(show.genres) && show.genres.includes("Anime")
+            );
+          if (candidates.length === 1) {
+            const showRes = await fetch(
+              "https://api.tvmaze.com/shows/" + candidates[0].id +
+                "?embed[]=previousepisode&embed[]=nextepisode",
+              { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(10000) }
+            );
+            if (showRes.ok) {
+              const show = await showRes.json();
+              const embedded = (show && show._embedded) || {};
+              const today = new Date().toISOString().slice(0, 10);
+              const toDateOnly = (ep) => {
+                const airdate = ep && typeof ep.airdate === "string" ? ep.airdate.slice(0, 10) : "";
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(airdate)) return null;
+                const airingAt = Date.parse(airdate + "T12:00:00Z");
+                if (!Number.isFinite(airingAt)) return null;
+                return { episode: null, airdate, airingAt, dateOnly: true, source: "TVmaze" };
+              };
+              const previous = toDateOnly(embedded.previousepisode);
+              const next = toDateOnly(embedded.nextepisode);
+              if (!meta.lastEpisode && previous && previous.airdate <= today) {
+                meta.lastEpisode = previous;
+              }
+              if (!meta.nextEpisode && next && next.airdate > today) {
+                meta.nextEpisode = next;
+              }
+            }
           }
         }
       } catch {
@@ -2949,7 +3056,67 @@ async function handleSeries(env, url, user) {
   }
 }
 
-async function handleWatch(env, url, user) {
+
+/**
+ * بدائل مشاهدة async: نفس دمج وترتيب المسار المتزامن القديم، لكن
+ * بعد رندر الصفحة بالمشغل الأساسي. الأساسي من كاش KV القصير إن
+ * وُجد (لا إعادة جلب للمصدر)، وإلا يُجلب حياً. الرد مشغلات
+ * مُصفّاة بحقول عامة فقط — لا مفاتيح ولا بيانات داخلية.
+ */
+async function handleWatchAlternatives(env, url) {
+  const playlistId = url.searchParams.get("playlist") || "";
+  const videoId = url.searchParams.get("episode") || "";
+  if (!isValidPlaylistId(playlistId) || !isValidVideoId(videoId)) {
+    return errorResponse("رابط الحلقة غير صالح.", 400, { code: "INVALID_INPUT" });
+  }
+  const series = await kvGetJson(env, "playlist:" + playlistId);
+  if (!series) return errorResponse("المسلسل غير موجود في مكتبة AniDoa.", 404);
+  const mergedForWatch = await mergeLatestEpisodesIntoSeries(env, series.providerId, series.title, series.episodes);
+  const episode = (mergedForWatch.episodes || []).find((ep) => ep.videoId === videoId) || null;
+  if (!episode) return errorResponse("الحلقة غير موجودة.", 404);
+  const altCacheKey = "watchalt:v1:" + playlistId + ":" + videoId;
+  const cachedAlt = await kvGetJson(env, altCacheKey);
+  if (cachedAlt && Array.isArray(cachedAlt.players) && cachedAlt.players.length &&
+      typeof cachedAlt.at === "number" && Date.now() - cachedAlt.at <= PRIMARY_PLAYERS_CACHE_TTL_SECONDS * 1000) {
+    return jsonResponse({ players: cachedAlt.players, sources: cachedAlt.sources || [] });
+  }
+  const providerId = series.providerId || episode.providerId;
+  const providerName = (getProvider(providerId) && getProvider(providerId).name) || providerId || "المصدر";
+  const episodeNumber = typeof episode.episodeNumber === "number"
+    ? episode.episodeNumber
+    : parseEpisodeNumber(episode.title, episode.sourceUrl);
+  const [cachedPrimary, alternatives] = await Promise.all([
+    loadCachedPrimaryPlayers(env, playlistId, videoId).catch(() => null),
+    fetchEpisodeAlternatives({ seriesTitle: series.title, episodeNumber, excludeProviderId: providerId })
+      .catch(() => ({ players: [], sources: [] })),
+  ]);
+  let primaryPlayers = cachedPrimary || [];
+  if (!primaryPlayers.length && episode.sourceUrl) {
+    try {
+      const player = await fetchProviderEpisode(providerId, episode.sourceUrl, fetch, yandexKvCache(env));
+      primaryPlayers = (player.players || []).map((item) => ({
+        ...item,
+        sourceProviderId: providerId,
+        sourceProviderName: player.providerName || providerName,
+      }));
+      await cachePrimaryPlayers(env, playlistId, videoId, primaryPlayers);
+    } catch {
+      primaryPlayers = [];
+    }
+  }
+  const merged = mergePlayerLists(primaryPlayers, (alternatives && alternatives.players) || []);
+  if (!merged.length) {
+    return errorResponse("تعذر إيجاد مشغل لهذه الحلقة.", 502, { sources: (alternatives && alternatives.sources) || [] });
+  }
+  const payload = {
+    players: merged.map(publicPlayer),
+    sources: (alternatives && alternatives.sources) || [],
+  };
+  await kvPutNonEssential(env, altCacheKey, { ...payload, at: Date.now() }, { expirationTtl: PRIMARY_PLAYERS_CACHE_TTL_SECONDS }).catch(() => {});
+  return jsonResponse(payload);
+}
+
+async function handleWatch(env, url, user, ctx) {
   let playlistId = url.searchParams.get("playlist") || "";
   let videoId = url.searchParams.get("episode") || "";
   const pathParts = url.pathname.split("/").filter(Boolean);
@@ -3066,7 +3233,23 @@ async function handleWatch(env, url, user) {
     // غياب ?range= ليس range=1: بلا نطاق مطلوب يُعرض نطاق الحلقة الحالية.
     const requestedRange = rangeParam ? parseRangeParam(rangeParam) : null;
     const playerParam = url.searchParams.get("player");
-    const renderMergedWatch = (candidate, primary, alternatives) => {
+    // أزرار ما قبل وصول البدائل تشير لقائمة الأساسي وحدها.
+    const primaryOnly = url.searchParams.get("primary") === "1";
+    const alternativesUrlFor = (candidate) =>
+      "/api/watch-alternatives?playlist=" + encodeURIComponent(series.playlistId) +
+      "&episode=" + encodeURIComponent(candidate.videoId);
+    const rememberPrimaryPlayers = (candidate, primary) => {
+      if (!primary || !primary.ok) return;
+      const players = (primary.player.players || []).map((item) => ({
+        ...item,
+        sourceProviderId: providerId,
+        sourceProviderName: primary.player.providerName || providerName,
+      }));
+      const task = cachePrimaryPlayers(env, series.playlistId, candidate.videoId, players);
+      if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(task);
+      else task.catch(() => {});
+    };
+    const renderMergedWatch = (candidate, primary, alternatives, alternativesUrl) => {
       // نطاق الحلقات: المطلوب صراحةً إن كان صالحاً، وإلا نطاق الحلقة
       // الحالية حتى تبقى ظاهرة في الشبكة دون تمرير يدوي.
       const currentIndex = Math.max(0, episodes.findIndex((ep) => ep.videoId === candidate.videoId));
@@ -3104,6 +3287,7 @@ async function handleWatch(env, url, user) {
         range: selectedRange,
         rangeBaseUrl: watchRangeBaseUrl,
         user: user || null,
+        alternativesUrl: alternativesUrl || "",
       }));
     };
     const alternativesNote = (alternatives) =>
@@ -3122,9 +3306,37 @@ async function handleWatch(env, url, user) {
       typeof candidate.episodeNumber === "number"
         ? candidate.episodeNumber
         : parseEpisodeNumber(candidate.title, candidate.sourceUrl);
-    // بحلقة محددة: المصدر الأساسي والبدائل تُجلب متوازية — سقوط الأساسي
-    // لا يمنع عرض بديل يعمل، ويُقال ذلك في الصفحة بصراحة.
     if (videoId) {
+      // مسار سريع (2026-12-14): بلا اختيار مشغل صريح تُرندر الصفحة
+      // بالمشغل الأساسي فوراً والبدائل تصل async — الانتظار المتزامن
+      // لجلب كل المصادر كان 5-8 ثوانٍ قبل أول صورة. اختيار صريح
+      // (?player=N) يبقى متزامناً لأن الرقم يشير لقائمة الدمج الكاملة.
+      // سقوط الأساسي يرجع للمسار المتزامن القديم حتى لا تموت الصفحة.
+      if (!playerParam || primaryOnly) {
+        const primary = await fetchProviderEpisode(providerId, episode.sourceUrl, fetch, yandexKvCache(env))
+          .then((player) => ({ ok: true, player }))
+          .catch((error) => ({ ok: false, error }));
+        if (primary.ok) {
+          rememberPrimaryPlayers(episode, primary);
+          const fastRendered = renderMergedWatch(episode, primary, { players: [], sources: [] }, alternativesUrlFor(episode));
+          if (fastRendered) return fastRendered;
+        }
+        const alternatives = await fetchEpisodeAlternatives({ seriesTitle: series.title, episodeNumber: episodeNumberOf(episode), excludeProviderId: providerId })
+          .catch(() => ({ players: [], sources: [] }));
+        const rendered = renderMergedWatch(episode, primary, alternatives);
+        if (rendered) return rendered;
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+        const retryPrimary = await fetchProviderEpisode(providerId, episode.sourceUrl, fetch, yandexKvCache(env))
+          .then((player) => ({ ok: true, player }))
+          .catch((error) => ({ ok: false, error }));
+        if (retryPrimary.ok) rememberPrimaryPlayers(episode, retryPrimary);
+        const retryRendered = renderMergedWatch(episode, retryPrimary, alternatives);
+        if (retryRendered) return retryRendered;
+        return htmlResponse(renderErrorPage(
+          "تعذر تشغيل الحلقة داخل AniDoa",
+          "المصدر مش بيرد دلوقتي أو مشغل الحلقة دي مش متاح للتضمين داخل الموقع. دوس «إعادة المحاولة» بعد شوية، أو جرّب حلقة تانية." + alternativesNote(alternatives)
+        ), 502);
+      }
       const [primary, alternatives] = await Promise.all([
         fetchProviderEpisode(providerId, episode.sourceUrl, fetch, yandexKvCache(env))
           .then((player) => ({ ok: true, player }))
@@ -3132,6 +3344,7 @@ async function handleWatch(env, url, user) {
         fetchEpisodeAlternatives({ seriesTitle: series.title, episodeNumber: episodeNumberOf(episode), excludeProviderId: providerId })
           .catch(() => ({ players: [], sources: [] })),
       ]);
+      if (primary.ok) rememberPrimaryPlayers(episode, primary);
       const rendered = renderMergedWatch(episode, primary, alternatives);
       if (rendered) return rendered;
       // فشل عابر من المصدر (سكرين المالك 2026-12-13: نفس الحلقات
@@ -3156,6 +3369,11 @@ async function handleWatch(env, url, user) {
     for (const candidate of candidates) {
       try {
         const player = await fetchProviderEpisode(series.providerId || candidate.providerId, candidate.sourceUrl, fetch, yandexKvCache(env));
+        rememberPrimaryPlayers(candidate, { ok: true, player });
+        if (!playerParam || primaryOnly) {
+          const fastRendered = renderMergedWatch(candidate, { ok: true, player }, { players: [], sources: [] }, alternativesUrlFor(candidate));
+          if (fastRendered) return fastRendered;
+        }
         const alternatives = await fetchEpisodeAlternatives({
           seriesTitle: series.title,
           episodeNumber: episodeNumberOf(candidate),
@@ -3268,6 +3486,10 @@ export default {
         data[listName] = result.list;
         await saveUserData(env, user.username, data);
         return jsonResponse({ ok: true, list: listName, present: result.present });
+      }
+
+      if (path === "/api/watch-alternatives" && method === "GET") {
+        return await handleWatchAlternatives(env, url);
       }
 
       if (path === "/api/series-meta" && method === "GET") {
@@ -3622,7 +3844,7 @@ export default {
       }
 
       if ((path === "/watch" || path.startsWith("/watch/")) && method === "GET") {
-        return await handleWatch(env, url, user);
+        return await handleWatch(env, url, user, ctx);
       }
 
       if (path.startsWith("/api/")) {

@@ -4009,6 +4009,8 @@ export function mergePlayerLists(primaryPlayers, alternativePlayers) {
     // Share4Max ليس مشغلاً بل صفحة مصادر داخلية كلها بايظة عند
     // المالك (2026-12-14) — يُحذف نهائياً من القائمة.
     if (player.playerType === "share4max") continue;
+    // Mp4upload محذوف بأمر المالك (يمنع التضمين) — لا يعود من أي مصدر.
+    if (player.playerType === "mp4upload" || /mp4upload/i.test(String(player.label || "") + " " + String(player.serverName || "") + " " + String(player.embedUrl || ""))) continue;
     const videoKey = playerVideoKey(player);
     if (!videoKey || videoKey.endsWith(":")) continue;
     if (seen.has(videoKey)) continue;
@@ -4024,9 +4026,13 @@ export function mergePlayerLists(primaryPlayers, alternativePlayers) {
   // للتحكم)، ثم الباقي، وShare4Max آخر حاجة دائماً.
   const rank = (player) => {
     const server = String(player.serverName || "").toLowerCase();
-    if (server === "anime4up1" || server === "anime4up2" || server === "anime4up3") return 0;
+    if (server === "anime4up1") return 0;
+    if (server === "anime4up2") return 0.1;
+    if (server === "anime4up3") return 0.2;
     if (player.label === "Anime4Up") return 0;
-    if (player.playerType === "dailymotion" && player.hasArabicTrack) return -1;
+    // Daily MultiSub العربي أولاً للدونغهوا (AnimXin) فقط؛ للأنمي
+    // سيرفرات Anime4Up الخاصة أولاً بأمر المالك.
+    if (player.playerType === "dailymotion" && player.hasArabicTrack && player.sourceProviderId === "animxin") return -1;
     if (player.playerType === "share4max") return 9; // يُسقَط أصلاً في الدمج
     // مشغّلات WIT محظورة/ميتة على هاتف المالك (2026-12-14: Ok.ru
     // «author blocked» وMega «File no longer accessible») رغم أن فحص

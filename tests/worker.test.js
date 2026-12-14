@@ -3736,3 +3736,179 @@ test("watch recovery does not add the series to any library (2026-12-13)", async
   assert.equal(response.status, 404);
   assert.equal(env.ANIDOA_KV.store.get("series:index"), JSON.stringify([]), "library untouched");
 });
+
+test("watch renders with the primary player immediately and loads alternatives async (2026-12-14)", async () => {
+  const series = {
+    playlistId: PLAYLIST_ID,
+    title: "Against the Sky Supreme",
+    providerId: "animxin",
+    sourceType: "provider",
+    sourceUrl: "https://animxin.asia/anime/against-the-sky-supreme/",
+    episodes: [
+      { videoId: VIDEO_ID, title: "Against the Sky Supreme Episode 574", episodeNumber: 574, sourceUrl: "https://animxin.asia/against-the-sky-supreme-episode-574-indonesia-english-sub/", position: 0, providerId: "animxin", sourceType: "provider" },
+    ],
+  };
+  const kv = makeKv({ ["playlist:" + PLAYLIST_ID]: JSON.stringify(series) });
+  const env = { ANIDOA_KV: kv };
+  const originalFetch = globalThis.fetch;
+  const fetched = [];
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    fetched.push(url);
+    if (url.includes("dailymotion.com/services/oembed")) return new Response("{}", { status: 200 });
+    if (url.includes("animxin.asia/against-the-sky-supreme-episode-574")) {
+      return new Response('<iframe src="https://geo.dailymotion.com/player/xhojl.html?video=k3bfVnc1ZofnF7Nb81E"></iframe>', { status: 200 });
+    }
+    throw new Error("alternatives must not be fetched before first render: " + url);
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/watch?playlist=" + PLAYLIST_ID + "&episode=" + VIDEO_ID),
+      env
+    );
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.ok(html.includes("altPlayersPending"), "pending alternatives chip must show");
+    assert.ok(html.includes("/api/watch-alternatives"), "async alternatives endpoint must be wired");
+    assert.ok(html.includes("ترجمة AniDoa"), "donghua translation button must survive the fast path");
+    assert.ok(!fetched.some((u) => /witanime|shahiid|animee4up/.test(u)), "no alternative provider fetch before render");
+    // Primary players cached for the endpoint (fire-and-forget without ctx).
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.ok(kv.store.has("watchplayers:v1:" + PLAYLIST_ID + ":" + VIDEO_ID), "primary players cached in KV");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("watch-alternatives endpoint merges cached primary with alternatives, no secrets leaked", async () => {
+  const series = {
+    playlistId: PLAYLIST_ID,
+    title: "One Piece",
+    providerId: "witanime",
+    sourceType: "provider",
+    sourceUrl: "https://witanime.onl/anime/one-piece/",
+    episodes: [
+      { videoId: VIDEO_ID, title: "One Piece الحلقة 1180", episodeNumber: 1180, sourceUrl: "https://witanime.onl/episode/one-piece-1180/", position: 0, providerId: "witanime", sourceType: "provider" },
+    ],
+  };
+  const cachedPrimary = {
+    players: [
+      { playerType: "okru", okruVideoId: "111111", embedUrl: "https://ok.ru/videoembed/111111", label: "Ok.ru", sourceProviderId: "witanime", sourceProviderName: "WIT", apiKey: "must-not-leak" },
+    ],
+    at: Date.now(),
+  };
+  const env = {
+    ANIDOA_KV: makeKv({
+      ["playlist:" + PLAYLIST_ID]: JSON.stringify(series),
+      ["watchplayers:v1:" + PLAYLIST_ID + ":" + VIDEO_ID]: JSON.stringify(cachedPrimary),
+    }),
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("<html></html>", { status: 404 });
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/api/watch-alternatives?playlist=" + PLAYLIST_ID + "&episode=" + VIDEO_ID),
+      env
+    );
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.players.length, 1);
+    assert.equal(body.players[0].sourceProviderId, "witanime");
+    assert.ok(!JSON.stringify(body).includes("must-not-leak"), "no api key in alternatives response");
+    assert.ok(Array.isArray(body.sources), "alternative source statuses reported");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+function tvmazeMetaFetch({ kitsuTitle, tvmazeResults, tvmazeShow }) {
+  return async (input) => {
+    const url = String(input);
+    if (url.includes("graphql.anilist.co") || url.includes("api.jikan.moe")) {
+      return new Response("blocked", { status: 403 });
+    }
+    if (url.includes("kitsu.io") && url.includes("/episodes")) {
+      return new Response(JSON.stringify({
+        data: [{ attributes: { number: 1180, airdate: null } }],
+        meta: { count: 20 },
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (url.includes("kitsu.io")) {
+      return new Response(JSON.stringify({
+        data: [{
+          id: "12",
+          attributes: {
+            canonicalTitle: kitsuTitle,
+            titles: { en: kitsuTitle, en_jp: kitsuTitle },
+            averageRating: "84",
+            startDate: "1999-10-20",
+            status: "current",
+            synopsis: "Story.",
+            youtubeVideoId: "",
+            nextRelease: null,
+            endDate: null,
+          },
+        }],
+        included: [],
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (url.includes("api.tvmaze.com/search/shows")) {
+      return new Response(JSON.stringify(tvmazeResults), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (url.includes("api.tvmaze.com/shows/")) {
+      return new Response(JSON.stringify(tvmazeShow), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    throw new Error("unexpected fetch: " + url);
+  };
+}
+
+test("series-meta last-episode date falls back to TVmaze date-only, never season numbering (One Piece)", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = tvmazeMetaFetch({
+    kitsuTitle: "One Piece",
+    tvmazeResults: [
+      { score: 1.17, show: { id: 46065, name: "One Piece", type: "Scripted", language: "English", genres: ["Action"] } },
+      { score: 1.17, show: { id: 1505, name: "One Piece", type: "Animation", language: "Japanese", genres: ["Action", "Anime"] } },
+      { score: 0.98, show: { id: 73510, name: "The One Piece", type: "Animation", language: "Japanese", genres: ["Anime"] } },
+    ],
+    tvmazeShow: {
+      id: 1505,
+      name: "One Piece",
+      _embedded: {
+        previousepisode: { season: 2026, number: 25, airdate: "2026-09-27" },
+      },
+    },
+  });
+  try {
+    const response = await worker.fetch(new Request("https://anidoa.test/api/series-meta?title=One%20Piece"), env);
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.meta.lastEpisode.airdate, "2026-09-27");
+    assert.equal(body.meta.lastEpisode.episode, null, "TVmaze season numbering must not pose as absolute");
+    assert.equal(body.meta.lastEpisode.source, "TVmaze");
+    assert.equal(body.meta.lastEpisode.dateOnly, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("series-meta TVmaze fallback refuses the live-action-only match (no guessing)", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = tvmazeMetaFetch({
+    kitsuTitle: "One Piece",
+    tvmazeResults: [
+      { score: 1.17, show: { id: 46065, name: "One Piece", type: "Scripted", language: "English", genres: ["Action"] } },
+    ],
+    tvmazeShow: { id: 46065, _embedded: { previousepisode: { season: 2, number: 8, airdate: "2026-03-10" } } },
+  });
+  try {
+    const response = await worker.fetch(new Request("https://anidoa.test/api/series-meta?title=One%20Piece"), env);
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.ok(!body.meta.lastEpisode, "live-action date must never be shown for the anime");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
