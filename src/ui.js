@@ -687,7 +687,7 @@ export function renderHome(seriesList, opts) {
     "  var thumb=card.thumbnail?'<img class=\"poster\" src=\"'+catalogEscape(posterUrl(card.thumbnail))+'\" alt=\"\" loading=\"'+(idx<6?'eager':'lazy')+'\" referrerpolicy=\"no-referrer\" onerror=\"anidoaPosterError(this)\">':'<div class=\"poster-fallback\">🎬</div>';\n" +
     "  var badges='';\n" +
     "  if(card.rank)badges+='<span class=\"rank-badge\">#'+card.rank+'</span>';\n" +
-    "  if(card.episodeLabel)badges+='<span class=\"airing-badge\">يعرض حالياً</span><span class=\"episode-badge\">'+catalogEscape(card.episodeLabel)+'</span>';\n" +
+    "  if(card.episodeLabel)badges+='<span class=\"episode-badge\">'+catalogEscape(card.episodeLabel)+'</span>';\n" +
     "  var meta=[];\n" +
     "  if(card.episodeLabel)meta.push(card.episodeLabel);\n" +
     "  if(card.source)meta.push(card.source);\n" +
