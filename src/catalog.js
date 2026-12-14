@@ -1766,8 +1766,7 @@ export async function fetchProviderLatest(providerId, fetchImpl = fetch) {
         // القائمة على عناوين قديمة (كونان 1223 غائب، 2026-12-14).
         const cardOrder = new Map(cards.map((card, i) => [pathOf(card.url), i]));
         episodes = episodes
-          .filter((item) => cardOrder.has(pathOf(item.url)))
-          .sort((a, b) => cardOrder.get(pathOf(a.url)) - cardOrder.get(pathOf(b.url)))
+          .sort((a, b) => (cardOrder.has(pathOf(a.url)) ? cardOrder.get(pathOf(a.url)) : 999) - (cardOrder.has(pathOf(b.url)) ? cardOrder.get(pathOf(b.url)) : 999))
           .slice(0, 30)
           .map((item, index) => ({ ...item, position: index }));
       }
