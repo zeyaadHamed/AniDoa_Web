@@ -4008,13 +4008,16 @@ export function mergePlayerLists(primaryPlayers, alternativePlayers) {
     const server = String(player.serverName || "").toLowerCase();
     if (server === "anime4up1" || server === "anime4up2" || server === "anime4up3") return 0;
     if (player.label === "Anime4Up") return 0;
-    // Ok.ru من WIT محظور المؤلف غالباً على هاتف المالك (2026-12-14)
-    // رغم أن فحص السيرفر يراه 200 — يُنزَّل تحت Mega بدل عرضه أولاً.
-    if (player.playerType === "okru" && /WIT/i.test(player.sourceProviderName || "")) return 4;
-    if (player.playerType === "okru") return 1;
-    if (player.playerType === "videa") return 2;
     if (player.playerType === "dailymotion" && player.hasArabicTrack) return -1;
     if (player.playerType === "share4max") return 9;
+    // مشغّلات WIT محظورة/ميتة على هاتف المالك (2026-12-14: Ok.ru
+    // «author blocked» وMega «File no longer accessible») رغم أن فحص
+    // السيرفر يراها 200 — تنزل تحت كل بدائل المصادر الأخرى وتبقى
+    // متاحة أخيراً (جودة 360p للباقة) بدل أن تكون الافتراضية.
+    const fromWit = player.sourceProviderId === "witanime" || /WIT/i.test(player.sourceProviderName || "");
+    if (fromWit) return 5;
+    if (player.playerType === "okru") return 1;
+    if (player.playerType === "videa") return 2;
     return 3;
   };
   return merged

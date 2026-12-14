@@ -1628,16 +1628,32 @@ async function enrichRelationsLinks(env, data, providerId) {
   if (!entries.length) return data;
   const providerIds = providerId === "animxin" ? ["animxin"] : ["anime4up", "shahiid", "witanime"];
   const byTitle = new Map();
+  const bySlug = new Map();
   for (const id of providerIds) {
     const index = await loadCatalogIndex(env, id).catch(() => ({}));
     for (const entry of Object.values(index || {})) {
       if (!entry || !entry.url || entry.kind !== "series" || !entry.title) continue;
       const key = normalizeSeriesName(seriesSearchQuery(entry.title));
       if (key && !byTitle.has(key)) byTitle.set(key, { providerId: id, url: entry.url });
+      // مطابقة بالسلَغ أيضاً: عنوان Shahiid المخزّن قد يختلف عن عنوان
+      // العلاقة (عربي/ترقيم) بينما سلَغ رابطه يطابق العنوان حرفياً —
+      // بدونها كانت بطاقة الموسم تسقط إلى WIT المحظور على هاتف المالك
+      // رغم وجود الموسم نفسه عند Shahiid (Tensei S2، 2026-12-14).
+      try {
+        const parts = new URL(entry.url).pathname.split("/").filter(Boolean);
+        const slug = parts.length ? decodeURIComponent(parts[parts.length - 1]).toLowerCase() : "";
+        if (slug && !bySlug.has(slug)) bySlug.set(slug, { providerId: id, url: entry.url });
+      } catch {}
     }
   }
   for (const entry of entries) {
-    const hit = byTitle.get(normalizeSeriesName(entry.title || ""));
+    let hit = byTitle.get(normalizeSeriesName(entry.title || ""));
+    const titleSlug = normalizeSeriesName(entry.title || "").replace(/\s+/g, "-");
+    const slugHit = titleSlug ? bySlug.get(titleSlug) : null;
+    // WIT آخر اختيار دائماً: أي بديل غيره بنفس السلَغ يتقدّم عليه.
+    if (slugHit && (!hit || (hit.providerId === "witanime" && slugHit.providerId !== "witanime"))) {
+      hit = slugHit;
+    }
     if (hit) {
       entry.href = "/series?provider=" + encodeURIComponent(hit.providerId) + "&url=" + encodeURIComponent(hit.url);
     }
@@ -1648,9 +1664,9 @@ async function enrichRelationsLinks(env, data, providerId) {
 async function getSeriesRelations(env, playlistId) {
   const series = await kvGetJson(env, "playlist:" + playlistId);
   if (!series) return { matched: false, reason: "not-in-library" };
-  // v6: تجريد الغلاف العربي من عنوان Anime4Up قبل مطابقة العلاقات —
-  // نتائج v5 المخزّنة (احتياطي مصدر بلا مواسم) تُتجاهل وتُعاد تعبئتها.
-  const cacheKey = "relations:v7:" + playlistId;
+  // v8: مطابقة بطاقات المواسم بالسلَغ وتقديم أي مصدر على WIT المحظور —
+  // نتائج v7 المخزّنة (بطاقات تودّي WIT) تُتجاهل وتُعاد تعبئتها.
+  const cacheKey = "relations:v8:" + playlistId;
   const cached = await kvGetJson(env, cacheKey);
   if (cached && cached.fetchedAt) {
     const age = Date.now() - Date.parse(cached.fetchedAt);
@@ -2774,10 +2790,10 @@ async function handleSeries(env, url, user) {
       const rawUrl = sourceUrl || episodeUrl;
       const parts = new URL(rawUrl).pathname.split("/").filter(Boolean);
       const slug = parts.length ? decodeURIComponent(parts[parts.length - 1]) : "";
-      const slugTitle = slug.replace(/-\d+$/, "").replace(/-/g, " ").trim();
+      const slugTitle = stripSlugGibberishSuffix(slug.replace(/-\d+$/, "").replace(/-/g, " ").trim());
       const wanted = normalizeSeriesName(slugTitle);
       if (wanted && wanted.length >= 3) {
-        for (const otherId of ["anime4up", "witanime", "shahiid", "animxin"]) {
+        for (const otherId of ["anime4up", "shahiid", "witanime", "animxin"]) {
           if (otherId === providerId) continue;
           const entries = await loadCatalogIndexWithRetry(env, otherId).catch(() => []);
           const hit = (entries || []).find((entry) =>

@@ -1647,6 +1647,22 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
     assert.equal(merged[1].playerType, "dailymotion");
   });
 
+  it("mergePlayerLists demotes WIT players below other providers (blocked on owner's phone)", () => {
+    const merged = mergePlayerLists(
+      [
+        { playerType: "embed", embedUrl: "https://mega.nz/embed/wit1", label: "Mega", sourceProviderId: "witanime", sourceProviderName: "WIT" },
+        { playerType: "okru", okruVideoId: "111", label: "Ok.ru", sourceProviderId: "witanime", sourceProviderName: "WIT" },
+      ],
+      [
+        { playerType: "embed", embedUrl: "https://mega.nz/embed/sh1", label: "Mega", sourceProviderId: "shahiid", sourceProviderName: "Shahiid Anime", alternative: true },
+        { playerType: "share4max", share4maxVideoId: "abc", label: "Share4Max", sourceProviderId: "shahiid", sourceProviderName: "Shahiid Anime", alternative: true },
+      ]
+    );
+    assert.equal(merged[0].embedUrl, "https://mega.nz/embed/sh1");
+    assert.equal(merged[merged.length - 1].playerType, "share4max");
+    assert.ok(merged.findIndex((p) => p.sourceProviderId === "witanime") > 0);
+  });
+
   it("A4SL detailed records a 403 per server, an unsupported host, and follows redirects with cookies", async () => {
     const VIDEA_HASH = "b".repeat(64);
     const VOE_HASH = "a".repeat(64);
