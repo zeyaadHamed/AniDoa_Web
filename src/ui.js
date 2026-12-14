@@ -438,7 +438,7 @@ function layout(title, bodyHtml, extraScript, activeNav, user) {
     "<head>\n" +
     '<meta charset="utf-8">\n' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
-    "<title>" + escapeHtml(title) + " | AniDoa</title>\n" +
+    "<title>" + escapeHtml(cleanCatalogTitle(title)) + " | AniDoa</title>\n" +
     '<meta name="description" content="AniDoa — مشاهدة الدونغهوا (الأنمي الصيني) بترجمة عربية احترافية بالذكاء الاصطناعي.">\n' +
     '<link rel="icon" href="/favicon.svg" type="image/svg+xml">\n' +
     '<link rel="preconnect" href="https://fonts.googleapis.com">\n' +

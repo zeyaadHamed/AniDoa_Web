@@ -127,7 +127,10 @@ export function isBadgeOnlyTitle(title) {
  */
 export function parseEpisodeNumber(title, url) {
   const text = String(title || "");
-  const titleMatch = text.match(/(?:episode|ep|الحلقة|حلقة)\s*[-#:–—]?\s*(\d{1,4})/i);
+  // «الحلقة الخاصة 1202» (Conan عند Anime4Up): كلمة «الخاصة» بين
+  // «الحلقة» والرقم كانت تُسقط الرقم كله، فلا تُجلب بدائل المصادر
+  // الأخرى أصلاً (sources فارغة) ولا يُكشف خلط الحلقات.
+  const titleMatch = text.match(/(?:episode|ep|الحلقة|حلقة)\s*(?:الخاصة|الخاص|special)?\s*[-#:–—]?\s*(\d{1,4})/i);
   if (titleMatch) return Number.parseInt(titleMatch[1], 10);
   // الروابط العربية مشفّرة بالمئة (%d8%a7... = الحلقة): تُفكّ قبل المطابقة.
   let path = String(url || "");
