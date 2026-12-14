@@ -1761,6 +1761,15 @@ export async function fetchProviderLatest(providerId, fetchImpl = fetch) {
           episodes.push({ ...card, position: episodes.length });
           known.add(pathOf(card.url));
         }
+        // ترتيب البطاقات في الصفحة هو ترتيب "آخر الحلقات المضافة"
+        // عند المصدر؛ التحليل العام يخلط أقساماً أخرى فيجمّد
+        // القائمة على عناوين قديمة (كونان 1223 غائب، 2026-12-14).
+        const cardOrder = new Map(cards.map((card, i) => [pathOf(card.url), i]));
+        episodes = episodes
+          .filter((item) => cardOrder.has(pathOf(item.url)))
+          .sort((a, b) => cardOrder.get(pathOf(a.url)) - cardOrder.get(pathOf(b.url)))
+          .slice(0, 30)
+          .map((item, index) => ({ ...item, position: index }));
       }
       if (episodes.length) {
         return {
