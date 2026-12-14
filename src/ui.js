@@ -1333,7 +1333,13 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
     embed.searchParams.set("apiKey", playerConfig.apiKey);
     playerEmbedUrl = embed.toString();
   }
-  const isGenericIframe = selected.playerType === "okru" || selected.playerType === "rumble" || selected.playerType === "share4max" || selected.playerType === "odysee" || selected.playerType === "embed";
+  const isGenericIframe = selected.playerType === "okru" || selected.playerType === "rumble" || selected.playerType === "share4max" || selected.playerType === "odysee" || selected.playerType === "embed" || selected.playerType === "dailymotion";
+  if (selected.playerType === "dailymotion" && !playerEmbedUrl && selected.dailymotionVideoId) {
+    playerEmbedUrl = "https://geo.dailymotion.com/player/" + (selected.playerId || "xhojl") + ".html?video=" + selected.dailymotionVideoId;
+  }
+  if (selected.playerType === "dailymotion" && selected.hasArabicTrack && playerEmbedUrl && !playerEmbedUrl.includes("subtitles=")) {
+    playerEmbedUrl += (playerEmbedUrl.includes("?") ? "&" : "?") + "subtitles=ar";
+  }
   const isDirectVideo = selected.playerType === "yandex";
   const playerMarkup = selected.playerType === "videa"
     ? '<iframe id="videa_player_iframe" src="' + escapeHtml(playerEmbedUrl) + '" title="Videa player" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen style="width:100%;aspect-ratio:16/9;border:0;background:#000"></iframe>'
@@ -1369,7 +1375,7 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
   // Yandex: عنصر <video> أصلي — يوفّر currentTime، فترجمة AniDoa
   // المتزامنة تعمل عليه (لا مسار Dailymotion هنا).
   const yandexBootstrap = 'function startPlayer(){var v=document.getElementById("yandex_player");if(!v){tryNextPlayer("تعذر تحميل مشغل Yandex.");return;}v.addEventListener("error",function(){tryNextPlayer("تعذر تشغيل الفيديو داخل AniDoa.");});v.addEventListener("loadedmetadata",function(){showStatus("مشغل Yandex جاهز — الترجمة المتزامنة من AniDoa تعمل عليه.","success");updateSubtitleSourceUI();});setInterval(function(){if(!v||stateBusy)return;stateBusy=true;try{if(typeof v.currentTime==="number")renderCue(v.currentTime);}catch(e){}finally{stateBusy=false;}},300);if(subtitleSource)applySubtitleSource(subtitleSource);}';
-  const playerBootstrap = selected.playerType === "videa" ? videaBootstrap : isDirectVideo ? yandexBootstrap : isGenericIframe ? genericBootstrap : dailymotionBootstrap;
+  const playerBootstrap = selected.playerType === "videa" ? videaBootstrap : isDirectVideo ? yandexBootstrap : genericBootstrap;
   const showSubtitleTools = (series.providerId || episode.providerId || "") === "animxin";
   const body =
     '<a class="btn small ghost" href="/series?playlist=' + encodeURIComponent(series.playlistId) + '" style="margin-top:16px;display:inline-block">← العودة إلى صفحة المسلسل</a>' +
