@@ -421,6 +421,8 @@ footer{border-color:rgba(139,92,246,.25)}
 .rank-badge{position:absolute;top:8px;inset-inline-start:8px;background:linear-gradient(135deg,#FBBF24,#D97706);border:1px solid rgba(245,158,11,.65);color:#21170A;font-weight:900;font-size:13px;border-radius:999px;padding:3px 9px;z-index:2}
 .score-badge{background:rgba(16,185,129,.14);color:var(--success-soft);border-color:rgba(16,185,129,.45)}
 .sync-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:20px 0 0}
+.airing-badge{position:absolute;top:8px;inset-inline-start:8px;z-index:2;background:#1DB954;color:#fff;font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px}
+.episode-badge{position:absolute;bottom:64px;inset-inline-start:8px;z-index:2;background:rgba(0,0,0,.72);color:#fff;font-size:11.5px;font-weight:800;padding:3px 9px;border-radius:8px}
 .swiper-empty{flex:1;padding:22px;text-align:center;color:var(--muted);background:rgba(23,18,46,.7);border:1px dashed rgba(139,92,246,.4);border-radius:16px}
 .swiper-note{font-size:13px;color:var(--muted);margin:8px 0 0}
 `;
@@ -685,6 +687,7 @@ export function renderHome(seriesList, opts) {
     "  var thumb=card.thumbnail?'<img class=\"poster\" src=\"'+catalogEscape(posterUrl(card.thumbnail))+'\" alt=\"\" loading=\"'+(idx<6?'eager':'lazy')+'\" referrerpolicy=\"no-referrer\" onerror=\"anidoaPosterError(this)\">':'<div class=\"poster-fallback\">🎬</div>';\n" +
     "  var badges='';\n" +
     "  if(card.rank)badges+='<span class=\"rank-badge\">#'+card.rank+'</span>';\n" +
+    "  if(card.episodeLabel)badges+='<span class=\"airing-badge\">يعرض حالياً</span><span class=\"episode-badge\">'+catalogEscape(card.episodeLabel)+'</span>';\n" +
     "  var meta=[];\n" +
     "  if(card.episodeLabel)meta.push(card.episodeLabel);\n" +
     "  if(card.source)meta.push(card.source);\n" +
