@@ -1659,7 +1659,7 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
       ]
     );
     assert.equal(merged[0].embedUrl, "https://mega.nz/embed/sh1");
-    assert.equal(merged[merged.length - 1].playerType, "share4max");
+    assert.ok(!merged.some((p) => p.playerType === "share4max"), "Share4Max removed entirely");
     assert.ok(merged.findIndex((p) => p.sourceProviderId === "witanime") > 0);
   });
 

@@ -3995,6 +3995,9 @@ export function mergePlayerLists(primaryPlayers, alternativePlayers) {
   const merged = [];
   for (const player of [...(primaryPlayers || []), ...(alternativePlayers || [])]) {
     if (!player || typeof player !== "object") continue;
+    // Share4Max ليس مشغلاً بل صفحة مصادر داخلية كلها بايظة عند
+    // المالك (2026-12-14) — يُحذف نهائياً من القائمة.
+    if (player.playerType === "share4max") continue;
     const videoKey = playerVideoKey(player);
     if (!videoKey || videoKey.endsWith(":")) continue;
     if (seen.has(videoKey)) continue;
@@ -4009,7 +4012,7 @@ export function mergePlayerLists(primaryPlayers, alternativePlayers) {
     if (server === "anime4up1" || server === "anime4up2" || server === "anime4up3") return 0;
     if (player.label === "Anime4Up") return 0;
     if (player.playerType === "dailymotion" && player.hasArabicTrack) return -1;
-    if (player.playerType === "share4max") return 9;
+    if (player.playerType === "share4max") return 9; // يُسقَط أصلاً في الدمج
     // مشغّلات WIT محظورة/ميتة على هاتف المالك (2026-12-14: Ok.ru
     // «author blocked» وMega «File no longer accessible») رغم أن فحص
     // السيرفر يراها 200 — تنزل تحت كل بدائل المصادر الأخرى وتبقى
