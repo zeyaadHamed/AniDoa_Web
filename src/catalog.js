@@ -3100,6 +3100,8 @@ const GENERIC_EMBED_BLOCK_MARKERS = [
   "Видео заблокировано",
   "Video has been blocked",
   "blocked due to author",
+  "has not been found or is blocked",
+  "author of this video",
 ];
 const GENERIC_EMBED_CHALLENGE_MARKERS = [
   "challenges.cloudflare.com",
