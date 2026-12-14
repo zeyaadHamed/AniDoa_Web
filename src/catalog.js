@@ -227,6 +227,13 @@ export function cleanCatalogTitle(title) {
   text = text.replace(/\s*\((?:anime|donghua|tv|ona|movie|series)\)\s*$/i, "").trim();
   // لاحقة اسم المصدر ليست جزءاً من العنوان.
   text = text.replace(/[\s|\u2013\u2014-]+(?:animexin|animxin|anime4up|witanime|wit)\b.*$/i, "").trim();
+  // غلاف Anime4Up العربي كاملاً مع لاحقة اسم الموقع بالعربي
+  // ("جميع حلقات انمي Detective Conan مترجمة اون لاين | انمي فور اب")
+  if (/^جميع حلقات/i.test(text)) {
+    text = text.replace(/^(?:جميع حلقات(?: انمي)?|انمي|مسلسل)\s+/i, "")
+      .replace(/\s*\|.*$/, "")
+      .replace(/\s+(?:مترجمة(?: اون ?لاين| اونلاين)?|اون ?لاين|اونلاين)\s*$/i, "").trim();
+  }
   // رموز حالة/نوع في بداية العنوان.
   const LEADING = /^(?:completed|ongoing|upcoming|hiatus|movie|ona|tv|special|sub|new|fix)\b\s*/i;
   const LEADING_BRACKET = /^\[\d+\]\s*/;
@@ -814,7 +821,7 @@ export function baseSeriesTitle(title, seriesUrl) {
     text = cleanCatalogTitle(title);
     // الغلاف العربي حول العنوان الإنجليزي في صفحات Anime4Up
     // ("جميع حلقات انمي X مترجمة اون لاين").
-    text = text.replace(/^(?:جميع حلقات(?: انمي)?|انمي)\s+/i, "").replace(/\s+(?:مترجمة(?: اون ?لاين)?|اون ?لاين)\s*$/i, "").trim();
+    text = text.replace(/^(?:جميع حلقات(?: انمي)?|انمي)\s+/i, "").replace(/\s+(?:مترجمة(?: اون ?لاين| اونلاين)?|اون ?لاين|اونلاين)\s*$/i, "").trim();
   }
   if (!text) return "";
   let prev = "";
@@ -4109,8 +4116,8 @@ export function mergePlayerLists(primaryPlayers, alternativePlayers) {
     if (fromWit) return player.playerType === "okru" ? 8 : 1;
     const fromShahiid = player.sourceProviderId === "shahiid" || /Shahiid/i.test(player.sourceProviderName || "");
     if (fromShahiid) return 4;
-    if (player.playerType === "okru") return 2;
-    if (player.playerType === "videa") return 2.5;
+    if (player.playerType === "okru") return 7;
+    if (player.playerType === "videa") return 3;
     return 3;
   };
   return merged
