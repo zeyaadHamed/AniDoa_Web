@@ -36,6 +36,14 @@ export function isAllowedProviderHost(provider, host) {
   });
 }
 
+// مسار عربي مشفّر (%d8%a7...) يُفكّ قبل إعادة بنائه على مرآة:
+// تمريره كما هو كان يشفّره مرتين عند جلب الـ Worker فيرجع 404
+// لكل حلقات السلَغ العربي (Psyren كلها، 2026-12-14) بينما يعمل
+// محلياً. فكّ التشفير ثم URL يعيد تشفيره مرة واحدة صحيحة.
+function decodedPathname(url) {
+  try { return decodeURIComponent(url.pathname); } catch { return url.pathname; }
+}
+
 function catalogFetchOptions() {
   return {
     method: "GET",
@@ -1304,7 +1312,7 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
   let firstUsablePage = null;
   for (let mi = 0; mi < orderedMirrors.length; mi++) {
     const origin = orderedMirrors[mi];
-    const candidate = new URL(requested.pathname + requested.search + requested.hash, origin);
+    const candidate = new URL(decodedPathname(requested) + requested.search + requested.hash, origin);
     // المرآة الأولى (المطلوبة أصلاً): محاولة ثانية بعد تعثّر عابر
     // (429/مهلة من المصدر) قبل الانتقال إلى مرايا قد ترد صفحات
     // هبوط فارغة — فشل عابر واحد كان يُسقط الصفحة كاملة.
@@ -1363,7 +1371,7 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
     // (2026-12-13).
     try { await new Promise((res) => setTimeout(res, 1500)); } catch { /* لا شيء */ }
     try {
-      const retryCandidate = new URL(requested.pathname + requested.search + requested.hash, orderedMirrors[0]);
+      const retryCandidate = new URL(decodedPathname(requested) + requested.search + requested.hash, orderedMirrors[0]);
       const retryResponse = await fetchImpl(retryCandidate.toString(), catalogFetchOptions());
       if (retryResponse && retryResponse.ok) {
         const retryUrl = retryResponse.url || retryCandidate.toString();
@@ -2169,7 +2177,7 @@ export async function resolveSeriesUrlFromEpisodePage(providerId, episodeUrl, fe
     ...provider.mirrors.filter((mirror) => new URL(mirror).hostname !== requested.hostname),
   ];
   for (const origin of orderedMirrors) {
-    const candidate = new URL(requested.pathname + requested.search + requested.hash, origin);
+    const candidate = new URL(decodedPathname(requested) + requested.search + requested.hash, origin);
     try {
       const response = await fetchImpl(candidate.toString(), catalogFetchOptions());
       if (!response.ok) continue;
@@ -3853,7 +3861,7 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
   const a4slDiagnostics = [];
   let shahiidResolved = false;
   for (const origin of orderedMirrors) {
-    const candidate = new URL(requested.pathname + requested.search + requested.hash, origin);
+    const candidate = new URL(decodedPathname(requested) + requested.search + requested.hash, origin);
     try {
       const response = await fetchImpl(candidate.toString(), catalogFetchOptions());
       if (!response.ok) {
