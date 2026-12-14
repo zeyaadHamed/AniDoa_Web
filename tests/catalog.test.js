@@ -1647,7 +1647,7 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
     assert.equal(merged[1].playerType, "dailymotion");
   });
 
-  it("mergePlayerLists demotes WIT players below other providers (blocked on owner's phone)", () => {
+  it("mergePlayerLists: anime4up private first, then WIT primary, Shahiid after, WIT Ok.ru last (2026-12-14)", () => {
     const merged = mergePlayerLists(
       [
         { playerType: "embed", embedUrl: "https://mega.nz/embed/wit1", label: "Mega", sourceProviderId: "witanime", sourceProviderName: "WIT" },
@@ -1658,9 +1658,9 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
         { playerType: "share4max", share4maxVideoId: "abc", label: "Share4Max", sourceProviderId: "shahiid", sourceProviderName: "Shahiid Anime", alternative: true },
       ]
     );
-    assert.equal(merged[0].embedUrl, "https://mega.nz/embed/sh1");
+    assert.equal(merged[0].embedUrl, "https://mega.nz/embed/wit1", "WIT is primary after anime4up private servers");
     assert.ok(!merged.some((p) => p.playerType === "share4max"), "Share4Max removed entirely");
-    assert.ok(merged.findIndex((p) => p.sourceProviderId === "witanime") > 0);
+    assert.equal(merged[merged.length - 1].playerType, "okru", "WIT Ok.ru author-blocked stays last");
   });
 
   it("A4SL detailed records a 403 per server, an unsupported host, and follows redirects with cookies", async () => {

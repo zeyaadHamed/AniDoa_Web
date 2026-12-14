@@ -4100,14 +4100,17 @@ export function mergePlayerLists(primaryPlayers, alternativePlayers) {
     // «author blocked» وMega «File no longer accessible») رغم أن فحص
     // السيرفر يراها 200 — تنزل تحت كل بدائل المصادر الأخرى وتبقى
     // متاحة أخيراً (جودة 360p للباقة) بدل أن تكون الافتراضية.
+    // ترتيب المالك الجديد (2026-12-14 ليلاً): anime4up1/2/3 أولاً
+    // حتى قبل Shahiid، ثم WIT هو الأساسي وسيرفراته بعدها مباشرة
+    // مع استبعاد البايظ، ثم باقي السيرفرات، وShahiid بعد WIT.
+    // Ok.ru من WIT محظور من المؤلف على هاتفه ولا يكشفه فحص
+    // السيرفر — يبقى آخر حاجة بدل أن يكون افتراضياً.
     const fromWit = player.sourceProviderId === "witanime" || /WIT/i.test(player.sourceProviderName || "");
-    if (fromWit) return 5;
-    // مشغّلات Shahiid لا تفتح عند المالك (2026-12-14) — Anime4Up
-    // هو المصدر، وShahiid احتياطي تحت الباقي وفوق WIT فقط.
+    if (fromWit) return player.playerType === "okru" ? 8 : 1;
     const fromShahiid = player.sourceProviderId === "shahiid" || /Shahiid/i.test(player.sourceProviderName || "");
     if (fromShahiid) return 4;
-    if (player.playerType === "okru") return 1;
-    if (player.playerType === "videa") return 2;
+    if (player.playerType === "okru") return 2;
+    if (player.playerType === "videa") return 2.5;
     return 3;
   };
   return merged
