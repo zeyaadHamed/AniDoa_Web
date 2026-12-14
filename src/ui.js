@@ -852,7 +852,7 @@ function relationsLoaderScript() {
     "    if(meta){\n" +
     "      var parts=[];\n" +
     "      if(data.format)parts.push(data.format==='MOVIE'?'فيلم':data.format);\n" +
-    "      if(data.status)parts.push(data.status==='FINISHED'?'مكتمل':data.status==='RELEASING'?'مستمر':data.status);\n" +
+    "      if(data.status)parts.push(/FINISHED|finished|Finished Airing/i.test(data.status)?'مكتمل':/RELEASING|current|Currently Airing/i.test(data.status)?'يعرض حالياً':data.status);\n" +
     "      if(data.score)parts.push('التقييم '+data.score+'/10');\n" +
     "      if(parts.length){meta.textContent=parts.join(' · '); meta.style.display='';}\n" +
     "    }\n" +
@@ -1267,7 +1267,8 @@ export function renderSeriesPage(series, episodes, options) {
     "  var extra = document.getElementById('seriesMetaExtra');\n" +
     "  var bits = [];\n" +
     "  if (meta.score) bits.push('⭐ ' + (meta.score / 10).toFixed(1) + '/10');\n" +
-    "  if (meta.year) bits.push(meta.year);\n" +
+    "  if (meta.year) bits.push(meta.year);
+  if (meta.status) bits.push(/FINISHED|finished|Finished Airing/i.test(meta.status) ? 'مكتمل' : /RELEASING|current|Currently Airing/i.test(meta.status) ? 'يعرض حالياً' : meta.status);\n" +
     "  if (bits.length && extra) { extra.textContent = bits.join(' · '); extra.style.display = ''; }\n" +
     "  var genres = document.getElementById('seriesGenres');\n" +
     "  if (genres && meta.genres && meta.genres.length) genres.innerHTML = meta.genres.map(function (g) { return '<span class=\"chip\">' + g.replace(/</g, '&lt;') + '</span>'; }).join('');\n" +
