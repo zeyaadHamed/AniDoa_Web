@@ -1318,6 +1318,7 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
     ? Math.max(0, Math.min(playerConfig.selectedPlayerIndex, players.length - 1))
     : 0;
   const selected = players[selectedIndex] || players[0];
+  if (selected && !selected.playerType && selected.dailymotionVideoId) selected.playerType = "dailymotion";
   // سقوط المصدر الأساسي: يُقال بصراحة في الصفحة — لا يُعرض البديل
   // وكأنه المصدر الأصلي.
   const primaryUnavailable = !!playerConfig.primaryUnavailable;
