@@ -1312,6 +1312,12 @@ async function runCatalogSync(env) {
       }
     }
   } catch { /* التسخين تحسين فقط */ }
+  // تسخين HTML المكتبة في cron حتى لا يدفع أول زائر 5.7s بعد انتهاء الكاش.
+  try {
+    await handleLibrary("anime", env, 1, null, {});
+    await handleLibrary("donghua", env, 1, null, {});
+    summary.warmedLibraryPages = true;
+  } catch { /* التسخين تحسين فقط */ }
   // الفهرس العميق: خطوة مشي واحدة لكل مصدر في كل تشغيل مجدول —
   // الأرشيف الكامل يُبنى تدريجياً خلال يومين تقريباً ثم يُعاد أسبوعياً.
   try {
@@ -1931,7 +1937,7 @@ const GENRE_LIST = ["Action", "Adventure", "Comedy", "Drama", "Fantasy", "Horror
  */
 async function fetchGenreTitles(env, genre) {
   if (!GENRE_LIST.includes(genre)) return new Set();
-  const key = "genre:titles:v1:" + genre.toLowerCase().replace(/[^a-z]+/g, "-");
+  const key = "genre:titles:v2:" + genre.toLowerCase().replace(/[^a-z]+/g, "-");
   const cached = await kvGetJson(env, key);
   if (cached && Array.isArray(cached.titles)) return new Set(cached.titles);
   const titles = new Set();
@@ -1992,7 +1998,7 @@ async function fetchGenreTitles(env, genre) {
     // Kitsu: AniList وJikan محجوبان من مخرج الـ Worker (تحقق حي
     // 2026-12-13) وKitsu يعمل — عناوين التصنيف الأشهر منه.
     const slug = genre.toLowerCase().replace(/[^a-z]+/g, "-");
-    for (let offset = 0; offset < 80; offset += 20) {
+    for (let offset = 0; offset < 400; offset += 20) {
       try {
         const response = await fetch(
           "https://kitsu.io/api/edge/anime?filter[categories]=" + slug +
@@ -2182,7 +2188,7 @@ async function fetchSeriesMeta(env, title) {
               // تحمل حلقات بلا airdate أو مستقبلية؛ نرجع صفحات
               // للخلف حتى نجد حلقة مؤرخة نزلت فعلاً (3 محاولات).
               const today0 = new Date().toISOString().slice(0, 10);
-              for (let back = 0; back < 3; back++) {
+              for (let back = 0; back < 12; back++) {
                 const offset = Math.max(0, total - 10 - back * 10);
                 const lastRes = await fetch(
                   "https://kitsu.io/api/edge/anime/" + encodeURIComponent(kitsuId) +
@@ -2344,7 +2350,7 @@ async function handleLibrary(kind, env, page, user, filters) {
   // البناء، وتُحسب ضمن ميزانية الكتابات غير الأساسية.
   // HTML خام لا JSON: kvPutNonEssential يرمّز JSON فيظهر النص
   // مهرباً بعلامات اقتباس و\n حرفية (صفحة بيضاء 2026-12-14).
-  await guardedKvPut(env, cacheKey, libraryHtml, WRITE_KIND_NON_ESSENTIAL, { expirationTtl: 30 * 60 }).catch(() => {});
+  await guardedKvPut(env, cacheKey, libraryHtml, WRITE_KIND_NON_ESSENTIAL, { expirationTtl: 6 * 60 * 60 }).catch(() => {});
   return htmlResponse(libraryHtml);
 }
 

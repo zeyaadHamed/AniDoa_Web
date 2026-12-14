@@ -4066,7 +4066,7 @@ export function seriesSearchQuery(title) {
 // مهلة إجمالية لجمع بدائل الحلقة من المصادر الأخرى: صفحة المشاهدة لا
 // يجوز أن تنتظر المصادر البطيئة إلى الأبد — ما يُجمع خلالها يُعرض،
 // وما تأخر يُسجَّل كـ timeout في حالة المصدر.
-const EPISODE_ALTERNATIVES_DEADLINE_MS = 22000;
+const EPISODE_ALTERNATIVES_DEADLINE_MS = 12000;
 
 /**
  * بدائل حلقة من كل المصادر الأخرى: يُبحث عن المسلسل نفسه بالعنوان في
