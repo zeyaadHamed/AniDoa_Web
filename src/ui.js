@@ -27,7 +27,8 @@ export function posterProxyUrl(url) {
       POSTER_PROXY_HOSTS.includes(host) ||
       host.endsWith(".animee4up.com") ||
       host.endsWith(".wp.com") ||
-      host.endsWith(".dmcdn.net");
+      host.endsWith(".dmcdn.net") ||
+      host.endsWith(".shop");
     return allowed ? "/poster?u=" + encodeURIComponent(raw) : raw;
   } catch {
     return raw;
@@ -39,7 +40,7 @@ export function posterProxyUrl(url) {
 const POSTER_URL_CLIENT_SCRIPT =
   "function posterUrl(u){u=String(u||'');if(!u)return '';try{var p=new URL(u);if(p.protocol!=='https:')return u;var h=p.hostname.toLowerCase();var hosts=" +
   JSON.stringify(POSTER_PROXY_HOSTS) +
-  ";var ok=hosts.indexOf(h)>=0||h.endsWith('.animee4up.com')||h.endsWith('.wp.com')||h.endsWith('.dmcdn.net');return ok?'/poster?u='+encodeURIComponent(u):u;}catch(e){return u;}}\n";
+  ";var ok=hosts.indexOf(h)>=0||h.endsWith('.animee4up.com')||h.endsWith('.wp.com')||h.endsWith('.dmcdn.net')||h.endsWith('.shop');return ok?'/poster?u='+encodeURIComponent(u):u;}catch(e){return u;}}\n";
 
 /**
  * سقوط البوستر: مضيفا الصور بطيئان (~ثانيتين للصورة) بلا أي إعادة

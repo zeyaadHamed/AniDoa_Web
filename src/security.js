@@ -80,7 +80,7 @@ export function isPosterHost(hostname) {
   const host = String(hostname || "").toLowerCase();
   if (!host) return false;
   if (POSTER_PROXY_HOSTS.includes(host)) return true;
-  return host.endsWith(".animee4up.com") || host.endsWith(".dmcdn.net") || host.endsWith(".wp.com");
+  return host.endsWith(".animee4up.com") || host.endsWith(".dmcdn.net") || host.endsWith(".wp.com") || host.endsWith(".shop");
 }
 
 export function securityHeaders() {
