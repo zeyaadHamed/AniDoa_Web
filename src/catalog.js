@@ -4013,7 +4013,11 @@ export function mergePlayerLists(primaryPlayers, alternativePlayers) {
     if (!videoKey || videoKey.endsWith(":")) continue;
     if (seen.has(videoKey)) continue;
     seen.add(videoKey);
-    merged.push(player);
+    // شيبان بنفس الاسم (Odysee إندونيسي/إنجليزي) يبدوان مكررين:
+    // نوضّح لغة الهاردسب في الاسم.
+    const mirror = String(player.mirrorLabel || "");
+    const lang = /indonesia/i.test(mirror) ? " (إندونيسي)" : /english/i.test(mirror) ? " (إنجليزي)" : "";
+    merged.push(lang && !String(player.label || "").includes(lang) ? { ...player, label: String(player.label || "") + lang } : player);
   }
   // ترتيب المالك (2026-12-13): سيرفرات Anime4Up الخاصة
   // (anime4up1/2/3 — كل الجودات) أولاً، ثم Ok.ru (جودة قابلة
