@@ -422,7 +422,7 @@ footer{border-color:rgba(72,96,128,.25)}
 .score-badge{background:rgba(16,185,129,.14);color:var(--success-soft);border-color:rgba(16,185,129,.45)}
 .sync-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:20px 0 0}
 .airing-badge{position:absolute;top:8px;inset-inline-start:8px;z-index:2;background:#1DB954;color:#fff;font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px}
-.episode-badge{position:absolute;bottom:64px;inset-inline-start:8px;z-index:2;background:rgba(0,0,0,.72);color:#fff;font-size:11.5px;font-weight:800;padding:3px 9px;border-radius:8px}
+.episode-badge{position:absolute;bottom:64px;inset-inline-start:8px;z-index:2;background:#16A34A;color:#fff;font-size:11.5px;font-weight:800;padding:3px 9px;border-radius:6px}
 .swiper-empty{flex:1;padding:22px;text-align:center;color:var(--muted);background:rgba(18,30,46,.7);border:1px dashed rgba(72,96,128,.4);border-radius:12px}
 .swiper-note{font-size:13px;color:var(--muted);margin:8px 0 0}
 `;
