@@ -4078,7 +4078,7 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
  * دمج قوائم مشغّلات (أساسية + بدائل) دون تكرار الفيديو نفسه: نفس
  * النوع ونفس معرّف الفيديو يُعرض مرة واحدة، والأولوية للقائمة الأولى.
  */
-export function mergePlayerLists(primaryPlayers, alternativePlayers) {
+export function mergePlayerLists(primaryPlayers, alternativePlayers, episodeNumber = null) {
   const seen = new Set();
   const merged = [];
   for (const player of [...(primaryPlayers || []), ...(alternativePlayers || [])]) {
@@ -4088,6 +4088,11 @@ export function mergePlayerLists(primaryPlayers, alternativePlayers) {
     if (player.playerType === "share4max") continue;
     // Mp4upload محذوف بأمر المالك (يمنع التضمين) — لا يعود من أي مصدر.
     if (player.playerType === "mp4upload" || /mp4upload/i.test(String(player.label || "") + " " + String(player.serverName || "") + " " + String(player.embedUrl || ""))) continue;
+    if (typeof episodeNumber === "number") {
+      const hay = [player.label, player.mirrorLabel, player.title, player.embedUrl].join(" ");
+      const m = hay.match(/(?:\bEP\s*|episode\s+|الحلقة\s*)(\d{1,4})\b/i);
+      if (m && Number(m[1]) !== episodeNumber) continue;
+    }
     const videoKey = playerVideoKey(player);
     if (!videoKey || videoKey.endsWith(":")) continue;
     if (seen.has(videoKey)) continue;

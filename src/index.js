@@ -3118,7 +3118,7 @@ async function handleWatchAlternatives(env, url) {
       primaryPlayers = [];
     }
   }
-  const merged = mergePlayerLists(primaryPlayers, (alternatives && alternatives.players) || []);
+  const merged = mergePlayerLists(primaryPlayers, (alternatives && alternatives.players) || [], episodeNumber);
   if (!merged.length) {
     return errorResponse("تعذر إيجاد مشغل لهذه الحلقة.", 502, { sources: (alternatives && alternatives.sources) || [] });
   }
@@ -3282,7 +3282,7 @@ async function handleWatch(env, url, user, ctx) {
           sourceProviderName: primary.player.providerName || providerName,
         }))
         : [];
-      const merged = mergePlayerLists(primaryPlayers, (alternatives && alternatives.players) || []);
+      const merged = mergePlayerLists(primaryPlayers, (alternatives && alternatives.players) || [], episodeNumberOf(candidate));
       if (!merged.length) return null;
       const playerIndex = Number.isInteger(requestedPlayer)
         ? Math.max(0, Math.min(requestedPlayer, merged.length - 1))
