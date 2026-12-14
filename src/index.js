@@ -1626,7 +1626,7 @@ async function enrichRelationsLinks(env, data, providerId) {
     const index = await loadCatalogIndex(env, id).catch(() => ({}));
     for (const entry of Object.values(index || {})) {
       if (!entry || !entry.url || entry.kind !== "series" || !entry.title) continue;
-      const key = normalizeSeriesName(cleanCatalogTitle(entry.title));
+      const key = normalizeSeriesName(seriesSearchQuery(entry.title));
       if (key && !byTitle.has(key)) byTitle.set(key, { providerId: id, url: entry.url });
     }
   }
@@ -1644,7 +1644,7 @@ async function getSeriesRelations(env, playlistId) {
   if (!series) return { matched: false, reason: "not-in-library" };
   // v6: تجريد الغلاف العربي من عنوان Anime4Up قبل مطابقة العلاقات —
   // نتائج v5 المخزّنة (احتياطي مصدر بلا مواسم) تُتجاهل وتُعاد تعبئتها.
-  const cacheKey = "relations:v6:" + playlistId;
+  const cacheKey = "relations:v7:" + playlistId;
   const cached = await kvGetJson(env, cacheKey);
   if (cached && cached.fetchedAt) {
     const age = Date.now() - Date.parse(cached.fetchedAt);
