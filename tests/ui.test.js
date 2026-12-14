@@ -540,6 +540,26 @@ describe("renderSeriesPage", () => {
     assert.ok(!html.includes('font-size:24px\\">🎬</div>'), "related-work fallback must not use the clapper emoji");
     assert.ok(html.includes("linear-gradient(135deg,#151C2C,#0F172A)"), "related-work fallback must be a letter block");
   });
+
+  it("shows last-aired and next episode dates, and relations must not wipe them (2026-12-14)", async () => {
+    const { renderSeriesPage } = await import("../src/ui.js");
+    const series = {
+      playlistId: SAMPLE_SERIES.playlistId,
+      providerId: "anime4up",
+      sourceType: "provider",
+      sourceUrl: "https://animee4up.com/anime/one-piece/",
+      title: "One Piece",
+      thumbnail: "",
+      truncated: false,
+    };
+    const html = renderSeriesPage(series, SAMPLE_EPISODES, { inLibrary: false });
+    assert.ok(html.includes("آخر حلقة نزلت"), "last-aired episode date missing from series page script");
+    assert.ok(html.includes("الحلقة القادمة"), "next episode date missing from series page script");
+    assert.ok(
+      html.includes("!meta.textContent.trim()"),
+      "relations loader must not overwrite the meta line carrying the episode dates"
+    );
+  });
 });
 
 describe("renderLibraryPage", () => {

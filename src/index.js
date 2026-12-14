@@ -2024,8 +2024,10 @@ async function fetchGenreTitles(env, genre) {
 /**
  * بيانات وصفية للمسلسل (قصة/تصنيفات/تقييم/تريلر) من AniList
  * بالعنوان — التريلر بطلب صريح من المالك 2026-12-13 وهو عرض
- * دعائي فقط، لا مصدر حلقات. تُكاشَج 30 يوماً؛ عند غياب نتيجة
- * تُرجع null بصدق.
+ * دعائي فقط، لا مصدر حلقات. تُكاشَج 6 ساعات فقط لأن معاد
+ * الحلقة القادمة وآخر حلقة نزلت (طلب المالك 2026-12-14)
+ * بيانات متحركة — كاش 30 يوماً كان هيجمّد المعاد بعد ما يعدي.
+ * عند غياب نتيجة تُرجع null بصدق.
  */
 async function fetchSeriesMeta(env, title) {
   // تجريد الغلاف العربي ولاحقة المصدر قبل البحث، ومطابقة عنوان
@@ -2044,10 +2046,11 @@ async function fetchSeriesMeta(env, title) {
     return shared / Math.max(wantedTokens.size, gotTokens.size) >= 0.75;
   };
   if (!clean) return null;
-  const key = "seriesmeta:v3:" + (await stableSourceId("", clean.toLowerCase()));
+  const key = "seriesmeta:v4:" + (await stableSourceId("", clean.toLowerCase()));
   const cached = await kvGetJson(env, key);
   if (cached && typeof cached === "object") return cached.meta || null;
   let meta = null;
+  let kitsuId = null;
   try {
     const response = await fetch("https://graphql.anilist.co", {
       method: "POST",
@@ -2115,6 +2118,7 @@ async function fetchSeriesMeta(env, title) {
         const item = data && Array.isArray(data.data) ? data.data[0] : null;
         const attrs = (item && item.attributes) || null;
         if (attrs && metaTitleMatches(attrs.canonicalTitle || (attrs.titles && (attrs.titles.en_jp || attrs.titles.en)))) {
+          kitsuId = item.id || null;
           const rating = Number.parseFloat(attrs.averageRating);
           meta = {
             title: attrs.canonicalTitle || clean,
@@ -2136,8 +2140,69 @@ async function fetchSeriesMeta(env, title) {
       meta = null;
     }
   }
-  // لا يُكاشَج الفشل 30 يوماً: حجب مؤقت لا يقتل التريلر شهراً.
-  await kvPutNonEssential(env, key, { meta }, { expirationTtl: meta ? 30 * 24 * 60 * 60 : 60 * 60 }).catch(() => {});
+  if (meta) {
+    // معاد قادم عدّى خلاص = بيانات قديمة، لا يُعرض كأنه قادم.
+    if (meta.nextEpisode && !(meta.nextEpisode.airingAt > Date.now())) meta.nextEpisode = null;
+    // آخر حلقة نزلت + الحلقة القادمة برقمها من حلقات Kitsu
+    // (airdate لكل حلقة): AniList/Jikan محجوبان من مخرج الـ
+    // Worker أغلب الوقت وKitsu هو اللي بيرد فعلياً، وnextRelease
+    // عنده بلا رقم حلقة وأحياناً قديم. بلا تخمين: ما لا يعرفه
+    // المرجع لا يظهر.
+    if (!meta.lastEpisode || !meta.nextEpisode) {
+      try {
+        if (!kitsuId) {
+          const search = await fetch(
+            "https://kitsu.io/api/edge/anime?filter[text]=" + encodeURIComponent(clean) + "&page[limit]=1",
+            { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(15000) }
+          );
+          if (search.ok) {
+            const found = await search.json();
+            const item = found && Array.isArray(found.data) ? found.data[0] : null;
+            const attrs = (item && item.attributes) || null;
+            if (item && attrs && metaTitleMatches(attrs.canonicalTitle || (attrs.titles && (attrs.titles.en_jp || attrs.titles.en)))) {
+              kitsuId = item.id || null;
+            }
+          }
+        }
+        if (kitsuId) {
+          const epsRes = await fetch(
+            "https://kitsu.io/api/edge/anime/" + encodeURIComponent(kitsuId) +
+              "/episodes?sort=-number&page[limit]=10",
+            { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(15000) }
+          );
+          if (epsRes.ok) {
+            const epsData = await epsRes.json();
+            const dated = (Array.isArray(epsData.data) ? epsData.data : [])
+              .map((ep) => ep && ep.attributes)
+              .filter((a) => a && typeof a.number === "number" && /^\d{4}-\d{2}-\d{2}/.test(String(a.airdate || "")))
+              .map((a) => ({
+                episode: a.number,
+                airdate: String(a.airdate).slice(0, 10),
+                airingAt: Date.parse(String(a.airdate).slice(0, 10) + "T12:00:00Z"),
+                dateOnly: true,
+              }))
+              .filter((a) => Number.isFinite(a.airingAt));
+            const today = new Date().toISOString().slice(0, 10);
+            const aired = dated.filter((a) => a.airdate <= today).sort((x, y) => y.episode - x.episode);
+            const upcoming = dated.filter((a) => a.airdate > today).sort((x, y) => x.episode - y.episode);
+            if (!meta.lastEpisode && aired.length) meta.lastEpisode = aired[0];
+            if (!meta.nextEpisode && upcoming.length) meta.nextEpisode = upcoming[0];
+          }
+        }
+      } catch {
+        // المواعيد إضافة، فشلها لا يقتل باقي البيانات.
+      }
+    }
+    if (!meta.lastEpisode && meta.endDate && /^\d{4}-\d{2}-\d{2}/.test(String(meta.endDate))) {
+      meta.lastEpisode = {
+        episode: null,
+        airingAt: Date.parse(String(meta.endDate).slice(0, 10) + "T12:00:00Z"),
+        dateOnly: true,
+      };
+    }
+  }
+  // لا يُكاشَج الفشل طويلاً: حجب مؤقت لا يقتل التريلر.
+  await kvPutNonEssential(env, key, { meta }, { expirationTtl: meta ? 6 * 60 * 60 : 60 * 60 }).catch(() => {});
   return meta;
 }
 
