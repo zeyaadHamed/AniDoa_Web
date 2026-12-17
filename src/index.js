@@ -3279,9 +3279,11 @@ async function handleSeries(env, url, user) {
     const foundMerged = await mergeLatestEpisodesIntoSeries(env, providerId, found.title, found.episodes);
     found.episodes = foundMerged.episodes;
     found.episodeCount = foundMerged.episodes.length;
-    if (!found.episodes.length) {
+    if (!found.episodes.length && providerId !== ANIME_PROVIDER_ID) {
       return htmlResponse(renderErrorPage("تعذر قراءة حلقات المسلسل", "لم نجد حلقات قابلة للعرض في صفحة المصدر.", user), 502);
     }
+    // WIT: صفحة العمل تفتح من القاعدة حتى لو العدد لسه صفراً،
+    // وجلب المتصفح من الأصلي يعبّي العدد ويعيد التحميل مرة.
     // المواسم والنطاق: تُحسب مرة واحدة لكل مسارات عرض صفحة المسلسل
     // من المصدر (مخزّن أو جديد) — مواسم الصفحة الحية + مواسم المكتبة.
     const providerParsedSeason = parseSeasonFromSeries(found.title || "", found.sourceUrl || "");
