@@ -3687,7 +3687,7 @@ test("watch recovery refuses a playlist id that is not the canonical id of provi
       env
     );
     assert.equal(response.status, 404);
-    assert.match(await response.text(), /غير موجود في مكتبة AniDoa/);
+    assert.match(await response.text(), /تعذر فتح المسلسل/);
     assert.deepEqual(JSON.parse(await kv.get("series:index")), [], "no import may happen for a mismatched id");
   } finally {
     globalThis.fetch = originalFetch;
@@ -3979,4 +3979,77 @@ test("series-meta TVmaze fallback refuses the live-action-only match (no guessin
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("watch link without recovery params rebuilds from index ref when KV record is missing and writes are capped (2026-12-17)", async () => {
+  // سكرين المالك 2026-12-17 19:16: حد كتابة KV منع حفظ سجل
+  // الحلقات، فكل رابط بلا provider+url كان صفحة «غير مضاف» رغم
+  // أن العمل موجود في الفهرس. المرجع يعيد بناءه من المصدر.
+  const entry = {
+    playlistId: PLAYLIST_ID, providerId: "animxin", sourceType: "provider",
+    sourceUrl: "https://animexin.dev/anime/test-donghua/", title: "Test Donghua",
+    thumbnail: "", episodeCount: 1, addedAt: "2026-12-01T00:00:00.000Z",
+  };
+  const kv = makeKv({ "series:index": JSON.stringify([entry]) }, { failWrites: true });
+  const env = { ANIDOA_KV: kv };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("dailymotion.com/services/oembed")) return new Response("{}", { status: 200 });
+    if (url.includes("/anime/test-donghua/")) {
+      return new Response(
+        '<title>Test Donghua</title><a href="/test-donghua-episode-1/">Test Donghua Episode 1</a>',
+        { status: 200 }
+      );
+    }
+    return new Response(
+      '<iframe src="https://geo.dailymotion.com/player/xhojl.html?video=k3bfVnc1ZofnF7Nb81E"></iframe>',
+      { status: 200 }
+    );
+  };
+  try {
+    const watch = await worker.fetch(
+      new Request("https://anidoa.test/watch?playlist=" + PLAYLIST_ID),
+      env
+    );
+    const html = await watch.text();
+    assert.equal(watch.status, 200, "existing series must play even with no KV record and capped writes");
+    assert.ok(html.includes("k3bfVnc1ZofnF7Nb81E"), "player embed must render");
+    assert.doesNotMatch(html, /غير مضاف إلى المكتبة/);
+    assert.ok(html.includes("provider=animxin"), "watch page links must carry recovery provider");
+    assert.equal(JSON.parse(await kv.get("series:index")).length, 1, "library unchanged by watching");
+
+    const seriesPage = await worker.fetch(
+      new Request("https://anidoa.test/series?playlist=" + PLAYLIST_ID),
+      env
+    );
+    assert.equal(seriesPage.status, 302, "series page with missing record redirects to provider page");
+    assert.match(seriesPage.headers.get("Location") || "", /\/series\?provider=animxin&url=/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("error page header keeps the logged-in account instead of login buttons (2026-12-17)", async () => {
+  const env = {
+    ANIDOA_KV: makeKv({ "series:index": JSON.stringify([]) }),
+    ANIDOA_RATE_LIMITER: makeLimiter(),
+  };
+  const register = await worker.fetch(
+    jsonRequest("https://anidoa.test/api/auth/register", "POST", { username: "ziad", password: "secret1" }),
+    env
+  );
+  assert.equal(register.status, 200);
+  const sessionCookie = (register.headers.get("Set-Cookie") || "").split(";")[0];
+  const response = await worker.fetch(
+    new Request("https://anidoa.test/watch?playlist=SRC_" + "c".repeat(24), {
+      headers: { Cookie: sessionCookie },
+    }),
+    env
+  );
+  const html = await response.text();
+  assert.equal(response.status, 404);
+  assert.match(html, /class="who">ziad</, "header shows the account on error pages");
+  assert.doesNotMatch(html, /href="\/login">تسجيل الدخول/, "no login button while session is alive");
+  assert.doesNotMatch(html, /غير مضاف إلى المكتبة/);
 });

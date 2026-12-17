@@ -636,7 +636,7 @@ export function renderAccountPage(user, data, createdAt) {
     "</div></div>" +
     '<button class="btn ghost" id="logoutBtn" type="button" style="margin-inline-start:auto">تسجيل الخروج</button></section>' +
     section("آخر مشاهدة ▶", history.map((item) =>
-      card(item, "/watch?playlist=" + encodeURIComponent(item.playlistId) + "&episode=" + encodeURIComponent(item.episodeId),
+      card(item, "/watch?playlist=" + encodeURIComponent(item.playlistId) + "&episode=" + encodeURIComponent(item.episodeId) + watchRecoveryQuery(item),
         typeof item.episodeNumber === "number" ? "وصلت للحلقة " + item.episodeNumber : "تابع من حيث توقفت", "")
     ), "لسه ما شاهدتش حاجة — افتح أي حلقة وهتلاقيها هنا.") +
     section("المفضلة ⭐", favorites.map((item) =>
@@ -646,7 +646,9 @@ export function renderAccountPage(user, data, createdAt) {
       card(item, "/series?provider=" + encodeURIComponent(item.providerId) + "&url=" + encodeURIComponent(item.url), "", "watchLater")
     ), "قائمتك فاضية — من صفحة أي مسلسل دوس «مشاهدة لاحقاً».") +
     section("مكتبتي 📚", library.map((item) =>
-      card(item, "/series?playlist=" + encodeURIComponent(item.playlistId),
+      card(item, item.providerId && item.sourceUrl
+        ? "/series?provider=" + encodeURIComponent(item.providerId) + "&url=" + encodeURIComponent(item.sourceUrl)
+        : "/series?playlist=" + encodeURIComponent(item.playlistId),
         typeof item.episodeCount === "number" ? item.episodeCount + " حلقة" : "", "")
     ), 'مكتبتك فاضية — ابحث في <a href="/library/donghua">مكتبة الدونغهوا</a> أو <a href="/library/anime">مكتبة الأنمي</a> وأضف ما يعجبك.');
   const script =
@@ -663,11 +665,26 @@ export function renderAccountPage(user, data, createdAt) {
   return layout("حسابي", body, script, "account", user);
 }
 
-export function renderErrorPage(title, message) {
+/**
+ * استعلام استرجاع المشاهدة: كل رابط مشاهدة يحمل مصدر العمل ورابطه
+ * دائماً — سجل الحلقات في KV قد يغيب (حد الكتابة اليومي منع حفظه،
+ * 2026-12-17) فبدون المصدر كانت الضغطة التالية صفحة «غير مضاف»
+ * رغم أن العمل موجود. الخادم يعيد بناءه من المصدر دون إضافة
+ * لأي مكتبة.
+ */
+function watchRecoveryQuery(series) {
+  return series && series.providerId && series.sourceUrl
+    ? "&provider=" + encodeURIComponent(series.providerId) + "&url=" + encodeURIComponent(series.sourceUrl)
+    : "";
+}
+
+export function renderErrorPage(title, message, user) {
   const body =
     '<h1>' + escapeHtml(title) + '</h1>' +
     '<div class="empty"><b>حدثت مشكلة</b>' + escapeHtml(message || "") + '<br><br><a class="btn" href="">إعادة المحاولة</a> <a class="btn ghost" href="/">العودة إلى الرئيسية</a></div>';
-  return layout(title, body, "");
+  // المستخدم يُمرَّر للهيدر دائماً — صفحة الخطأ كانت توري أزرار
+  // تسجيل الدخول كأن الجلسة انتهت وهي ثابتة (2026-12-17).
+  return layout(title, body, "", "", user || null);
 }
 
 function swiperSectionHtml(trackId, title, note, moreHref) {
@@ -707,7 +724,7 @@ export function renderHome(seriesList, opts) {
   const historyHtml = history.length
     ? '<div class="section-kicker">CONTINUE WATCHING</div><h2>آخر مشاهدة</h2><div class="grid">' +
       history.slice(0, 8).map((item) =>
-        refCard(item, "/watch?playlist=" + encodeURIComponent(item.playlistId) + "&episode=" + encodeURIComponent(item.episodeId),
+        refCard(item, "/watch?playlist=" + encodeURIComponent(item.playlistId) + "&episode=" + encodeURIComponent(item.episodeId) + watchRecoveryQuery(item),
           typeof item.episodeNumber === "number" ? "وصلت للحلقة " + item.episodeNumber : "تابع من حيث توقفت")
       ).join("") + "</div>"
     : "";
@@ -727,14 +744,14 @@ export function renderHome(seriesList, opts) {
         : '<div class="thumb" style="aspect-ratio:16/9;background:#1B2438;display:flex;align-items:center;justify-content:center;font-size:32px">🎬</div>';
       return (
         '<article class="card" data-title="' + escapeHtml(decodeEntities(s.title || "").toLowerCase()) + '" data-playlist="' + escapeHtml(s.playlistId) + '">' +
-        '<a href="/series?playlist=' + encodeURIComponent(s.playlistId) + '">' + thumb + "</a>" +
+        '<a href="' + (s.providerId && s.sourceUrl ? "/series?provider=" + encodeURIComponent(s.providerId) + "&url=" + encodeURIComponent(s.sourceUrl) : "/series?playlist=" + encodeURIComponent(s.playlistId)) + '">' + thumb + "</a>" +
         '<div class="card-body">' +
-        '<div class="card-title"><a href="/series?playlist=' + encodeURIComponent(s.playlistId) + '">' + escapeHtml(decodeEntities(s.title || "مسلسل بدون عنوان")) + "</a></div>" +
+        '<div class="card-title"><a href="' + (s.providerId && s.sourceUrl ? "/series?provider=" + encodeURIComponent(s.providerId) + "&url=" + encodeURIComponent(s.sourceUrl) : "/series?playlist=" + encodeURIComponent(s.playlistId)) + '">' + escapeHtml(decodeEntities(s.title || "مسلسل بدون عنوان")) + "</a></div>" +
         '<div class="card-meta"><span>📺 ' + (s.episodeCount || 0) + " حلقة</span>" +
         (s.truncated ? '<span class="badge">أول 2000 حلقة</span>' : "") +
         '<span class="continue-badge" data-continue-for="' + escapeHtml(s.playlistId) + '"></span></div>' +
         '<div class="card-actions">' +
-        '<a class="btn small" href="/watch?playlist=' + encodeURIComponent(s.playlistId) + '">مشاهدة</a>' +
+        '<a class="btn small" href="/watch?playlist=' + encodeURIComponent(s.playlistId) + watchRecoveryQuery(s) + '">مشاهدة</a>' +
         '<button class="btn small ghost" onclick="resumeSeries(\'' + escapeHtml(s.playlistId) + '\')">استئناف المشاهدة</button>' +
         '<button class="btn small danger" type="button" data-remove-playlist="' + escapeHtml(s.playlistId) + '" data-remove-title="' + escapeHtml(s.title || "هذا المسلسل") + '">حذف</button>' +
         "</div></div></article>"
@@ -1322,13 +1339,10 @@ export function renderSeriesPage(series, episodes, options) {
   const rangeHref = rangeBase
     ? (page) => rangeBase + (rangeBase.includes("?") ? "&" : "?") + "range=" + page
     : null;
-  // روابط مشاهدة مسلسل غير مضاف تحمل المصدر ورابطه حتى يسترجع
-  // الخادم الاستيراد عند فتحها (فحص 2026-12-13) — بلا اعتماد على
-  // JavaScript ولا صفحة 404 ميتة للرابط المباشر.
-  const watchRecoveryQuery =
-    !inLibrary && series.providerId && series.sourceUrl
-      ? "&provider=" + encodeURIComponent(series.providerId) + "&url=" + encodeURIComponent(series.sourceUrl)
-      : "";
+  // روابط المشاهدة تحمل المصدر ورابطه دائماً، مضافاً كان العمل أو
+  // لا: سجل الحلقات قد يغيب من KV (حد الكتابة) فالخادم يعيد
+  // بناءه من المصدر بدل صفحة «غير مضاف» (2026-12-17).
+  const recoveryQuery = watchRecoveryQuery(series);
   const body =
     '<a class="btn small ghost" href="/" style="margin-top:16px;display:inline-block">← الرئيسية</a>' +
     '<section class="series-hero">' +
@@ -1343,11 +1357,10 @@ export function renderSeriesPage(series, episodes, options) {
     '<p class="series-synopsis" id="seriesSynopsis"></p>' +
     '<div class="genre-chips" id="seriesGenres"></div>' +
     '<div class="series-page-actions">' +
+    '<a class="btn" href="/watch?playlist=' + encodeURIComponent(playlistId) + (eps.length ? "&episode=" + encodeURIComponent(eps[0].videoId) : "") + recoveryQuery + '">▶ ابدأ المشاهدة</a>' +
     (inLibrary
-      ? '<a class="btn" href="/watch?playlist=' + encodeURIComponent(playlistId) + (eps.length ? "&episode=" + encodeURIComponent(eps[0].videoId) : "") + '">▶ ابدأ المشاهدة</a>' +
-        '<button class="btn danger" id="removeFromLibraryBtn" type="button">حذف من المكتبة</button>'
-      : '<a class="btn" href="/watch?playlist=' + encodeURIComponent(playlistId) + (eps.length ? "&episode=" + encodeURIComponent(eps[0].videoId) : "") + watchRecoveryQuery + '">▶ ابدأ المشاهدة</a>' +
-        '<button class="btn ghost" id="addToLibraryBtn" type="button">إضافة إلى المكتبة</button>') +
+      ? '<button class="btn danger" id="removeFromLibraryBtn" type="button">حذف من المكتبة</button>'
+      : '<button class="btn ghost" id="addToLibraryBtn" type="button">إضافة إلى المكتبة</button>') +
     (opts.user
       ? '<button class="btn ghost' + (opts.isFavorite ? " active-list" : "") + '" id="favBtn" type="button">' + (opts.isFavorite ? "⭐ في المفضلة" : "☆ أضف للمفضلة") + "</button>" +
         '<button class="btn ghost' + (opts.isWatchLater ? " active-list" : "") + '" id="laterBtn" type="button">' + (opts.isWatchLater ? "🕐 في مشاهدة لاحقاً" : "مشاهدة لاحقاً") + "</button>"
@@ -1360,7 +1373,7 @@ export function renderSeriesPage(series, episodes, options) {
     '<section class="stats-card" id="details"><h2>الإحصائيات</h2><div id="seriesStats">جارٍ تحميل بيانات العمل…</div></section>' +
     seasonsHtml +
     '<div id="episodes"></div>' +
-    episodeGridHtml(series, eps, -1, watchRecoveryQuery, { selectedRange: opts.range || 1, rangeHref }) +
+    episodeGridHtml(series, eps, -1, recoveryQuery, { selectedRange: opts.range || 1, rangeHref }) +
     relationsSectionsHtml();
   const script =
     "<script>\n" +
@@ -1486,11 +1499,15 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
       ? '<iframe id="generic_player_iframe" ' + iframeSrcAttr + ' title="' + escapeHtml(selected.label || selected.playerType) + ' player" sandbox="allow-scripts allow-same-origin allow-forms allow-presentation" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen style="width:100%;aspect-ratio:16/9;border:0;background:#000"></iframe>'
       : '<div id="dm-player" style="width:100%;aspect-ratio:16/9;background:#000"></div>';
   const alternativesUrl = typeof watchOpts.alternativesUrl === "string" ? watchOpts.alternativesUrl : "";
+  // كل روابط هذه الصفحة (حلقات/سيرفرات/رجوع) تحمل مصدر العمل:
+  // سجل الحلقات قد لا يكون محفوظاً في KV أصلاً (حد الكتابة) فأي
+  // ضغطة بلا مصدر كانت صفحة «غير مضاف» (2026-12-17).
+  const recoveryQuery = watchRecoveryQuery(series);
   const playerChoices =
     '<div class="controls" id="playerChoices"><div class="controls-row" id="playerChipsRow"><span class="controls-label">مصادر التشغيل</span>' +
     players.map((item, playerIndex) => {
       const active = playerIndex === selectedIndex;
-      const href = "/watch?playlist=" + encodeURIComponent(series.playlistId) + "&episode=" + encodeURIComponent(episode.videoId) + "&player=" + playerIndex + (alternativesUrl ? "&primary=1" : "");
+      const href = "/watch?playlist=" + encodeURIComponent(series.playlistId) + "&episode=" + encodeURIComponent(episode.videoId) + "&player=" + playerIndex + (alternativesUrl ? "&primary=1" : "") + recoveryQuery;
       const verified = item.verified ? " ✓" : "";
       const arabic = item.hasArabicTrack ? " • عربي ✓" : "";
       const source = item.sourceProviderName ? " • " + escapeHtml(item.sourceProviderName) : "";
@@ -1525,7 +1542,7 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
   const playerBootstrap = selected && selected.playerType === "videa" ? videaBootstrap : isDirectVideo ? yandexBootstrap : genericBootstrap;
   const showSubtitleTools = (series.providerId || episode.providerId || "") === "animxin";
   const body =
-    '<a class="btn small ghost" href="/series?playlist=' + encodeURIComponent(series.playlistId) + '" style="margin-top:16px;display:inline-block">← العودة إلى صفحة المسلسل</a>' +
+    '<a class="btn small ghost" href="' + (series.providerId && series.sourceUrl ? "/series?provider=" + encodeURIComponent(series.providerId) + "&url=" + encodeURIComponent(series.sourceUrl) : "/series?playlist=" + encodeURIComponent(series.playlistId)) + '" style="margin-top:16px;display:inline-block">← العودة إلى صفحة المسلسل</a>' +
     seriesHeroHtml(series, episode, eps, current) +
     primaryNotice +
     '<div class="player-wrap">' + playerMarkup +
@@ -1541,8 +1558,8 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
     '<div id="manualAlert" class="alert"></div><div class="field"><label for="srtFile">رفع ملف ترجمة</label><input class="file-input" id="srtFile" type="file" accept=".srt,.vtt,text/plain"></div>' +
     '<div class="field"><label for="srtText">أو الصق نص الترجمة</label><textarea id="srtText" rows="8" placeholder="الصق محتوى ملف SRT أو VTT هنا"></textarea></div>' +
     '<button class="btn" id="manualBtn" type="button">ترجم الآن</button></div>' : "") +
-    episodeNavHtml(series, eps, current, "") +
-    episodeGridHtml(series, eps, current, "", {
+    episodeNavHtml(series, eps, current, recoveryQuery) +
+    episodeGridHtml(series, eps, current, recoveryQuery, {
       // بلا نطاق مطلوب: نطاق الحلقة الحالية حتى تبقى ظاهرة في الشبكة.
       selectedRange: Number.isInteger(watchOpts.range)
         ? watchOpts.range
@@ -1562,6 +1579,7 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
     "var PLAYLIST_ID = " + safeJsonForHtml(series.playlistId) + ";\n" +
     "var SERIES_TITLE = " + safeJsonForHtml(series.title || "") + ";\n" +
     "var PROVIDER_ID = " + safeJsonForHtml(series.providerId || episode.providerId || "") + ";\n" +
+    "var RECOVERY_QUERY = " + safeJsonForHtml(recoveryQuery) + ";\n" +
     "var PLAYERS = " + safeJsonForHtml(players) + ";\n" +
     "var CURRENT_PLAYER_INDEX = " + selectedIndex + ";\n" +
     "var subtitles = []; var offset = 0; var fontSize = 20; var currentPlayer = null; var stateBusy = false; var lastText = \"\";\n" +
@@ -1575,14 +1593,14 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
     "var PLAYER_DEFERRED = " + (deferPlayer ? "true" : "false") + ";\n" +
     "function isBadDefaultJs(p){if(!p)return true;var hay=((p.serverName||'')+' '+(p.label||'')+' '+(p.embedUrl||'')).toLowerCase();if(p.blocked||/share4max|mp4upload|megamax/.test(hay))return true;if(hay.indexOf('mega'+'.nz')>=0||/^mega(\\s*\\d*)?$/.test(p.serverName||'')||p.label==='Mega'||p.label==='Anime4Up')return true;if(/^anime4up[123]$/i.test(p.serverName||''))return true;if(p.playerType==='okru'&&p.sourceProviderId!=='shahiid')return true;return false;}\n" +
     "function activateDeferredPlayer(){if(!PLAYER_DEFERRED)return;PLAYER_DEFERRED=false;var f=document.getElementById('generic_player_iframe')||document.getElementById('videa_player_iframe');if(f&&f.getAttribute('data-src')){f.src=f.getAttribute('data-src');f.removeAttribute('data-src');}if(typeof startPlayer==='function')startPlayer();}\n" +
-    "function loadAlternativePlayers(){if(!ALTERNATIVES_URL){activateDeferredPlayer();return;}var pending=document.getElementById('altPlayersPending');fetch(ALTERNATIVES_URL).then(function(r){return r.json().then(function(d){return {ok:r.ok,data:d};});}).then(function(result){if(!result.ok||!result.data||!Array.isArray(result.data.players)||!result.data.players.length)throw new Error('no alternatives');var cur=PLAYERS[CURRENT_PLAYER_INDEX];var currentKey=playerKeyOf(cur);var merged=result.data.players;var newIndex=-1;for(var i=0;i<merged.length;i++){if(playerKeyOf(merged[i])===currentKey){newIndex=i;break;}}var curBad=isBadDefaultJs(cur);PLAYERS=merged;ALTERNATIVES_LOADED=true;var curRest=cur&&cur.sourceProviderId!=='witanime'&&cur.sourceProviderId!=='shahiid'&&!(cur.playerType==='dailymotion'&&cur.hasArabicTrack);var top=merged[0];var topBetter=top&&!isBadDefaultJs(top)&&(top.sourceProviderId==='witanime'||top.sourceProviderId==='shahiid'||curBad);if((curBad||(curRest&&topBetter))&&top&&!isBadDefaultJs(top)&&playerKeyOf(top)!==currentKey){window.location.href='/watch?playlist='+encodeURIComponent(PLAYLIST_ID)+'&episode='+encodeURIComponent(CURRENT_VIDEO_ID)+'&player=0';return;}if(newIndex>=0)CURRENT_PLAYER_INDEX=newIndex;var row=document.getElementById('playerChipsRow');if(row){row.innerHTML='<span class=\"controls-label\">مصادر التشغيل</span>';merged.forEach(function(item,idx){var a=document.createElement('a');a.className='chip'+(idx===CURRENT_PLAYER_INDEX?' active':'');a.href='/watch?playlist='+encodeURIComponent(PLAYLIST_ID)+'&episode='+encodeURIComponent(CURRENT_VIDEO_ID)+'&player='+idx;a.textContent=(item.serverName||item.label||item.playerType)+' '+(idx+1)+(item.sourceProviderName?' • '+item.sourceProviderName:'')+(item.verified?' ✓':'')+(item.hasArabicTrack?' • عربي ✓':'');row.appendChild(a);});if(merged.length>1){var b=document.createElement('button');b.className='chip';b.id='nextPlayerBtn';b.type='button';b.textContent='جرّب المشغل التالي';b.addEventListener('click',function(){tryNextPlayer('');});row.appendChild(b);}}var note=document.getElementById('playerNote');if(note&&CURRENT_PLAYER_INDEX<0&&top&&!isBadDefaultJs(top))note.textContent='وصلت سيرفرات بديلة شغالة — دوس أول زر فوق للتشغيل.';else if(note&&newIndex>0)note.textContent='وصلت سيرفرات بديلة أعلى أولوية — المشغل الحالي شغال، ولو عايز الأفضل دوس أول زر فوق.';activateDeferredPlayer();}).catch(function(){if(pending)pending.textContent='تعذر جلب سيرفرات بديلة إضافية — المشغلات الحالية متاحة.';activateDeferredPlayer();});}\n" +
+    "function loadAlternativePlayers(){if(!ALTERNATIVES_URL){activateDeferredPlayer();return;}var pending=document.getElementById('altPlayersPending');fetch(ALTERNATIVES_URL).then(function(r){return r.json().then(function(d){return {ok:r.ok,data:d};});}).then(function(result){if(!result.ok||!result.data||!Array.isArray(result.data.players)||!result.data.players.length)throw new Error('no alternatives');var cur=PLAYERS[CURRENT_PLAYER_INDEX];var currentKey=playerKeyOf(cur);var merged=result.data.players;var newIndex=-1;for(var i=0;i<merged.length;i++){if(playerKeyOf(merged[i])===currentKey){newIndex=i;break;}}var curBad=isBadDefaultJs(cur);PLAYERS=merged;ALTERNATIVES_LOADED=true;var curRest=cur&&cur.sourceProviderId!=='witanime'&&cur.sourceProviderId!=='shahiid'&&!(cur.playerType==='dailymotion'&&cur.hasArabicTrack);var top=merged[0];var topBetter=top&&!isBadDefaultJs(top)&&(top.sourceProviderId==='witanime'||top.sourceProviderId==='shahiid'||curBad);if((curBad||(curRest&&topBetter))&&top&&!isBadDefaultJs(top)&&playerKeyOf(top)!==currentKey){window.location.href='/watch?playlist='+encodeURIComponent(PLAYLIST_ID)+'&episode='+encodeURIComponent(CURRENT_VIDEO_ID)+'&player=0'+RECOVERY_QUERY;return;}if(newIndex>=0)CURRENT_PLAYER_INDEX=newIndex;var row=document.getElementById('playerChipsRow');if(row){row.innerHTML='<span class=\"controls-label\">مصادر التشغيل</span>';merged.forEach(function(item,idx){var a=document.createElement('a');a.className='chip'+(idx===CURRENT_PLAYER_INDEX?' active':'');a.href='/watch?playlist='+encodeURIComponent(PLAYLIST_ID)+'&episode='+encodeURIComponent(CURRENT_VIDEO_ID)+'&player='+idx+RECOVERY_QUERY;a.textContent=(item.serverName||item.label||item.playerType)+' '+(idx+1)+(item.sourceProviderName?' • '+item.sourceProviderName:'')+(item.verified?' ✓':'')+(item.hasArabicTrack?' • عربي ✓':'');row.appendChild(a);});if(merged.length>1){var b=document.createElement('button');b.className='chip';b.id='nextPlayerBtn';b.type='button';b.textContent='جرّب المشغل التالي';b.addEventListener('click',function(){tryNextPlayer('');});row.appendChild(b);}}var note=document.getElementById('playerNote');if(note&&CURRENT_PLAYER_INDEX<0&&top&&!isBadDefaultJs(top))note.textContent='وصلت سيرفرات بديلة شغالة — دوس أول زر فوق للتشغيل.';else if(note&&newIndex>0)note.textContent='وصلت سيرفرات بديلة أعلى أولوية — المشغل الحالي شغال، ولو عايز الأفضل دوس أول زر فوق.';activateDeferredPlayer();}).catch(function(){if(pending)pending.textContent='تعذر جلب سيرفرات بديلة إضافية — المشغلات الحالية متاحة.';activateDeferredPlayer();});}\n" +
     "function tryNextPlayer(message) {\n" +
     "  timerBase=0;timerRunning=false;updateTimerButtons();\n" +
     "  var next = CURRENT_PLAYER_INDEX + 1;\n" +
     "  if (next < PLAYERS.length) {\n" +
     "    showStatus((message || \"هذا المشغل لا يعمل.\") + \" جرّب المشغل التالي تلقائياً...\", \"info\");\n" +
     "    setTimeout(function () {\n" +
-    "      window.location.href = \"/watch?playlist=\" + encodeURIComponent(PLAYLIST_ID) + \"&episode=\" + encodeURIComponent(CURRENT_VIDEO_ID) + \"&player=\" + next + ((ALTERNATIVES_URL && !ALTERNATIVES_LOADED) ? \"&primary=1\" : \"\");\n" +
+    "      window.location.href = \"/watch?playlist=\" + encodeURIComponent(PLAYLIST_ID) + \"&episode=\" + encodeURIComponent(CURRENT_VIDEO_ID) + \"&player=\" + next + ((ALTERNATIVES_URL && !ALTERNATIVES_LOADED) ? \"&primary=1\" : \"\") + RECOVERY_QUERY;\n" +
     "    }, 1200);\n" +
     "  } else {\n" +
     "    showStatus((message || \"تعذر تشغيل الفيديو داخل AniDoa.\") + \" جرّبت كل المشغلات المتاحة — افتح صفحة المصدر.\", \"error\");\n" +

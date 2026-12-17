@@ -2881,6 +2881,38 @@ async function seriesUserState(env, user, series, guestInLibrary) {
   };
 }
 
+
+/**
+ * مرجع مصدر مسلسل بمعرفه: فهرس المكتبة العامة ثم مكتبة الحساب
+ * وسجل مشاهدته. سجل الحلقات (playlist:<id>) قد يغيب من KV رغم أن
+ * العمل موجود فعلاً — حد كتابة KV اليومي منع حفظه عند استرجاع
+ * المشاهدة (2026-12-17) أو فشلت القراءة — فالمرجع يعيد بناء
+ * الصفحة من المصدر بدل صفحة «غير مضاف» الكاذبة.
+ */
+async function findSeriesRefByPlaylistId(env, playlistId, user) {
+  try {
+    const index = await listSeriesIndex(env);
+    const entry = index.find((item) => item && item.playlistId === playlistId && item.providerId && item.sourceUrl);
+    if (entry) return { providerId: entry.providerId, sourceUrl: entry.sourceUrl };
+  } catch { /* الفهرس غير متاح — جرّب بيانات الحساب */ }
+  if (user) {
+    try {
+      const data = await loadUserData(env, user.username);
+      const lib = data.library.find((item) => item && item.playlistId === playlistId && item.providerId && item.sourceUrl);
+      if (lib) return { providerId: lib.providerId, sourceUrl: lib.sourceUrl };
+      const hist = data.history.find((item) => item && item.playlistId === playlistId && item.providerId && item.sourceUrl);
+      if (hist) return { providerId: hist.providerId, sourceUrl: hist.sourceUrl };
+    } catch { /* بيانات الحساب غير متاحة */ }
+  }
+  return null;
+}
+
+/** إعادة بناء سجل حلقات مسلسل من مصدره دون إضافته لأي مكتبة. */
+async function recoverSeriesRecord(env, providerId, sourceUrl) {
+  const imported = await importProviderSeries(env, providerId, sourceUrl, "", { addToLibrary: false });
+  return imported.series;
+}
+
 async function handleSeries(env, url, user) {
   const playlistId = url.searchParams.get("playlist") || "";
   const providerId = url.searchParams.get("provider") || "";
@@ -2888,19 +2920,29 @@ async function handleSeries(env, url, user) {
   const episodeUrl = url.searchParams.get("episodeUrl") || "";
   if (playlistId) {
     if (!isValidPlaylistId(playlistId)) {
-      return htmlResponse(renderErrorPage("المسلسل غير موجود", "رابط المسلسل غير صالح."), 404);
+      return htmlResponse(renderErrorPage("المسلسل غير موجود", "رابط المسلسل غير صالح.", user), 404);
     }
     const series = await kvGetJson(env, "playlist:" + playlistId);
     if (!series) {
+      // سجل الحلقات غائب من KV (حد الكتابة/قراءة فاشلة) لا يعني أن
+      // العمل غير موجود: مرجعه في الفهرس/حساب المستخدم يعيد فتح
+      // صفحته من المصدر مباشرة (سكرين المالك 2026-12-17).
+      const ref = await findSeriesRefByPlaylistId(env, playlistId, user);
+      if (ref) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: "/series?provider=" + encodeURIComponent(ref.providerId) + "&url=" + encodeURIComponent(ref.sourceUrl) },
+        });
+      }
       return htmlResponse(
-        renderErrorPage("المسلسل غير موجود في مكتبة AniDoa", "هذا المسلسل غير مضاف إلى المكتبة بعد. ابحث عنه في المصادر وأضفه."),
+        renderErrorPage("تعذر فتح المسلسل", "الرابط ده مش مربوط بعمل معروف عندنا. ابحث عن المسلسل في مكتبة الأنمي أو الدونغهوا وافتحه من هناك.", user),
         404
       );
     }
     const merged = await mergeLatestEpisodesIntoSeries(env, series.providerId, series.title, series.episodes);
     const episodes = merged.episodes;
     if (episodes.length === 0) {
-      return htmlResponse(renderErrorPage("المسلسل بلا حلقات صالحة", "قائمة الحلقات المحفوظة لا تحوي أي حلقة قابلة للتشغيل. أعد إضافة المسلسل من كتالوج المصادر."), 404);
+      return htmlResponse(renderErrorPage("المسلسل بلا حلقات صالحة", "قائمة الحلقات لا تحوي أي حلقة قابلة للتشغيل حالياً. جرّب فتح صفحة المسلسل من المكتبة.", user), 404);
     }
     let seriesForPage = series;
     if (merged.added > 0) {
@@ -2925,7 +2967,7 @@ async function handleSeries(env, url, user) {
     }));
   }
   if (!providerId) {
-    return htmlResponse(renderErrorPage("لم يتم تحديد المسلسل", "ارجع إلى الرئيسية واختر مسلسلاً."), 400);
+    return htmlResponse(renderErrorPage("لم يتم تحديد المسلسل", "ارجع إلى الرئيسية واختر مسلسلاً.", user), 400);
   }
   try {
     let found = null;
@@ -3011,7 +3053,7 @@ async function handleSeries(env, url, user) {
         }
       }
     } else {
-      return htmlResponse(renderErrorPage("لم يتم تحديد المسلسل", "ارجع إلى الرئيسية واختر مسلسلاً."), 400);
+      return htmlResponse(renderErrorPage("لم يتم تحديد المسلسل", "ارجع إلى الرئيسية واختر مسلسلاً.", user), 400);
     }
     // حلقات أحدث من تغذية "أحدث الحلقات" قد تسبق صفحة المسلسل نفسها
     // (صفحة AnimXin عند 192 بينما التغذية عند 193) — تُدمج قبل العرض.
@@ -3019,7 +3061,7 @@ async function handleSeries(env, url, user) {
     found.episodes = foundMerged.episodes;
     found.episodeCount = foundMerged.episodes.length;
     if (!found.episodes.length) {
-      return htmlResponse(renderErrorPage("تعذر قراءة حلقات المسلسل", "لم نجد حلقات قابلة للعرض في صفحة المصدر."), 502);
+      return htmlResponse(renderErrorPage("تعذر قراءة حلقات المسلسل", "لم نجد حلقات قابلة للعرض في صفحة المصدر.", user), 502);
     }
     // المواسم والنطاق: تُحسب مرة واحدة لكل مسارات عرض صفحة المسلسل
     // من المصدر (مخزّن أو جديد) — مواسم الصفحة الحية + مواسم المكتبة.
@@ -3159,7 +3201,8 @@ async function handleSeries(env, url, user) {
     }
     return htmlResponse(renderErrorPage(
       "تعذر فتح صفحة المسلسل",
-      "صفحة المسلسل عند المصدر مش متاحة دلوقتي، وملقيناش نفس العمل عند مصدر تاني. دوس «إعادة المحاولة» بعد شوية أو ابحث عنه في المكتبة."
+      "صفحة المسلسل عند المصدر مش متاحة دلوقتي، وملقيناش نفس العمل عند مصدر تاني. دوس «إعادة المحاولة» بعد شوية أو ابحث عنه في المكتبة.",
+      user
     ), 502);
   }
 }
@@ -3171,14 +3214,20 @@ async function handleSeries(env, url, user) {
  * وُجد (لا إعادة جلب للمصدر)، وإلا يُجلب حياً. الرد مشغلات
  * مُصفّاة بحقول عامة فقط — لا مفاتيح ولا بيانات داخلية.
  */
-async function handleWatchAlternatives(env, url) {
+async function handleWatchAlternatives(env, url, user) {
   const playlistId = url.searchParams.get("playlist") || "";
   const videoId = url.searchParams.get("episode") || "";
   if (!isValidPlaylistId(playlistId) || !isValidVideoId(videoId)) {
     return errorResponse("رابط الحلقة غير صالح.", 400, { code: "INVALID_INPUT" });
   }
-  const series = await kvGetJson(env, "playlist:" + playlistId);
-  if (!series) return errorResponse("المسلسل غير موجود في مكتبة AniDoa.", 404);
+  let series = await kvGetJson(env, "playlist:" + playlistId);
+  if (!series) {
+    const ref = await findSeriesRefByPlaylistId(env, playlistId, user);
+    if (ref) {
+      try { series = await recoverSeriesRecord(env, ref.providerId, ref.sourceUrl); } catch { series = null; }
+    }
+  }
+  if (!series) return errorResponse("تعذر فتح المسلسل حالياً — جرّب تحديث الصفحة.", 404);
   const mergedForWatch = await mergeLatestEpisodesIntoSeries(env, series.providerId, series.title, series.episodes);
   const episode = (mergedForWatch.episodes || []).find((ep) => ep.videoId === videoId) || null;
   if (!episode) return errorResponse("الحلقة غير موجودة.", 404);
@@ -3233,11 +3282,11 @@ async function handleWatch(env, url, user, ctx) {
     videoId = videoId || pathParts[2] || "";
   }
   if (!playlistId) {
-    return htmlResponse(renderErrorPage("لم يتم تحديد المسلسل", "ارجع إلى الرئيسية واختر مسلسلاً للمشاهدة."), 400);
+    return htmlResponse(renderErrorPage("لم يتم تحديد المسلسل", "ارجع إلى الرئيسية واختر مسلسلاً للمشاهدة.", user), 400);
   }
   if (!isValidPlaylistId(playlistId)) {
     return htmlResponse(
-      renderErrorPage("المسلسل غير موجود في مكتبة AniDoa", "اختر مسلسلاً من المكتبة للمشاهدة."),
+      renderErrorPage("رابط المسلسل غير صالح", "اختر مسلسلاً من مكتبة الأنمي أو الدونغهوا للمشاهدة.", user),
       404
     );
   }
@@ -3261,8 +3310,32 @@ async function handleWatch(env, url, user, ctx) {
         } catch (error) {
           return htmlResponse(
             renderErrorPage(
-              "تعذر إضافة المسلسل للمشاهدة",
-              /limit exceeded/i.test(String(error && error.message)) ? "الموقع مشغول حالياً، جرّب بعد شوية. المشاهدة من المكتبة شغالة عادي." : (error && error.message) || "تعذر جلب المسلسل من المصدر."
+              "تعذر فتح المسلسل للمشاهدة",
+              /limit exceeded/i.test(String(error && error.message)) ? "الموقع مشغول حالياً، جرّب بعد شوية." : (error && error.message) || "تعذر جلب المسلسل من المصدر.",
+              user
+            ),
+            (error && error.status) || 502
+          );
+        }
+      }
+    }
+    if (!series) {
+      // الرابط بلا provider+url (حلقة تالية/سيرفر/سجل مشاهدة) وسجل
+      // الحلقات غائب من KV — حد الكتابة منع حفظه يوم 2026-12-17
+      // فكل ضغطة تالية كانت صفحة «غير مضاف» رغم أن العمل موجود.
+      // مرجعه في الفهرس/حساب المستخدم يعيد بناءه من المصدر،
+      // والمشاهدة لا تضيفه لأي مكتبة.
+      const ref = await findSeriesRefByPlaylistId(env, playlistId, user);
+      if (ref) {
+        try {
+          series = await recoverSeriesRecord(env, ref.providerId, ref.sourceUrl);
+          playlistId = series.playlistId;
+        } catch (error) {
+          return htmlResponse(
+            renderErrorPage(
+              "تعذر فتح المسلسل للمشاهدة",
+              /limit exceeded/i.test(String(error && error.message)) ? "الموقع مشغول حالياً، جرّب بعد شوية." : (error && error.message) || "تعذر جلب المسلسل من المصدر.",
+              user
             ),
             (error && error.status) || 502
           );
@@ -3273,8 +3346,9 @@ async function handleWatch(env, url, user, ctx) {
   if (!series) {
     return htmlResponse(
       renderErrorPage(
-        "المسلسل غير موجود في مكتبة AniDoa",
-        "هذا المسلسل غير مضاف إلى المكتبة بعد. اختر مسلسلاً من المكتبة للمشاهدة."
+        "تعذر فتح المسلسل",
+        "الرابط ده مش مربوط بعمل معروف عندنا. ابحث عن المسلسل في مكتبة الأنمي أو الدونغهوا وافتحه من هناك.",
+        user
       ),
       404
     );
@@ -3284,17 +3358,17 @@ async function handleWatch(env, url, user, ctx) {
   const mergedForWatch = await mergeLatestEpisodesIntoSeries(env, series.providerId, series.title, series.episodes);
   const episodes = mergedForWatch.episodes;
   if (episodes.length === 0) {
-    return htmlResponse(renderErrorPage("المسلسل بلا حلقات صالحة", "قائمة الحلقات المحفوظة لا تحوي أي حلقة قابلة للتشغيل. أعد إضافة المسلسل من كتالوج المصادر."), 404);
+    return htmlResponse(renderErrorPage("المسلسل بلا حلقات صالحة", "قائمة الحلقات لا تحوي أي حلقة قابلة للتشغيل حالياً. جرّب فتح صفحة المسلسل من المكتبة.", user), 404);
   }
   let episode = null;
   if (videoId) {
     if (!isValidVideoId(videoId)) {
-      return htmlResponse(renderErrorPage("رابط الحلقة غير صالح", "اختر حلقة من قائمة حلقات المسلسل."), 400);
+      return htmlResponse(renderErrorPage("رابط الحلقة غير صالح", "اختر حلقة من قائمة حلقات المسلسل.", user), 400);
     }
     episode = episodes.find((ep) => ep.videoId === videoId) || null;
     if (!episode) {
       return htmlResponse(
-        renderErrorPage("الحلقة غير موجودة", "هذه الحلقة ليست ضمن حلقات المسلسل في مكتبة AniDoa."),
+        renderErrorPage("الحلقة غير موجودة", "هذه الحلقة ليست ضمن حلقات المسلسل حالياً — افتح صفحة المسلسل واختر حلقة من الشبكة.", user),
         404
       );
     }
@@ -3328,7 +3402,8 @@ async function handleWatch(env, url, user, ctx) {
     return htmlResponse(
       renderErrorPage(
         "الحلقة غير متاحة في المصدر",
-        "رابط هذه الحلقة معطّل عند المصدر نفسه — لا يمكن تشغيلها من AniDoa حتى يصلحها المصدر."
+        "رابط هذه الحلقة معطّل عند المصدر نفسه — لا يمكن تشغيلها من AniDoa حتى يصلحها المصدر.",
+        user
       ),
       410
     );
@@ -3602,7 +3677,8 @@ async function handleWatch(env, url, user, ctx) {
   return htmlResponse(
     renderErrorPage(
       "هذا المسلسل غير مدعوم بعد الآن",
-      "هذا المسلسل أُضيف من يوتيوب، وتشغيل يوتيوب أُزيل من AniDoa. أعد إضافته من كتالوج المصادر (Anime4Up أو WIT أو AnimXin) لمشاهدته داخل الموقع."
+      "هذا المسلسل أُضيف من يوتيوب، وتشغيل يوتيوب أُزيل من AniDoa. أعد إضافته من كتالوج المصادر (Anime4Up أو WIT أو AnimXin) لمشاهدته داخل الموقع.",
+      user
     ),
     410
   );
@@ -3688,7 +3764,7 @@ export default {
       }
 
       if (path === "/api/watch-alternatives" && method === "GET") {
-        return await handleWatchAlternatives(env, url);
+        return await handleWatchAlternatives(env, url, user);
       }
 
       if (path === "/api/series-meta" && method === "GET") {
@@ -4050,7 +4126,7 @@ export default {
         return errorResponse("المسار غير موجود.", 404);
       }
 
-      return htmlResponse(renderErrorPage("الصفحة غير موجودة", "الرابط الذي فتحته غير صحيح."), 404);
+      return htmlResponse(renderErrorPage("الصفحة غير موجودة", "الرابط الذي فتحته غير صحيح.", user), 404);
     } catch (e) {
       console.error("[AniDoa] Unhandled error:", e && e.stack ? e.stack : e);
       if (request.url.includes("/api/")) {
