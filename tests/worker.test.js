@@ -2172,45 +2172,49 @@ test("GET /api/catalog/browse serves the last good list when a refresh returns n
   }
 });
 
-test("Batch 1: watch falls through to another provider when the primary episode is private (2026-12-08)", async () => {
+test("watch default is Shahiid Ok.ru, never MegaMax, when primary only has MegaMax (Psyren 8 sample)", async () => {
   const VIDEO_ID = "DM_" + "e".repeat(24);
   const series = {
     playlistId: PLAYLIST_ID,
-    title: "Shrouding the Heavens",
-    providerId: "animxin",
+    title: "Psyren",
+    providerId: "anime4up",
     sourceType: "provider",
-    sourceUrl: "https://animxin.asia/shrouding-the-heavens/",
+    sourceUrl: "https://animee4up.com/anime/psyren/",
     episodes: [
-      { videoId: VIDEO_ID, title: "Shrouding the Heavens Episode 192", sourceUrl: "https://animxin.asia/shrouding-the-heavens-episode-192/", position: 0, episodeNumber: 192, providerId: "animxin", sourceType: "provider" },
+      { videoId: VIDEO_ID, title: "الحلقة 8", sourceUrl: "https://animee4up.com/episode/psyren-8/", position: 0, episodeNumber: 8, providerId: "anime4up", sourceType: "provider" },
     ],
   };
   const env = { ANIDOA_KV: makeKv({ ["playlist:" + PLAYLIST_ID]: JSON.stringify(series) }) };
-  const VIDEA_HASH = "b".repeat(64);
+  const MEGA_HASH = "a".repeat(64);
   const A4SL_HTML =
-    '<script>const episodeId = 118182;</script>' +
-    '<li data-watch="' + VIDEA_HASH + '"><bdi class="watch-server-name">videa</bdi></li>';
+    '<script>const episodeId = 161056;</script>' +
+    '<li data-watch="' + MEGA_HASH + '"><bdi class="watch-server-name">megamax</bdi></li>';
+  const SHAHIID_EP =
+    '<iframe src="https://share4max.com/iframe/XUbAw6bLG3mbt"></iframe>' +
+    '<ul><li><a class="buttosn" data-serv="_server_movie_2" data-server-id="2" data-post="100097">Dood</a></li>' +
+    '<li><a class="buttosn" data-serv="_server_movie_1" data-server-id="1" data-post="100097">Okru</a></li></ul>';
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     const url = String(input);
     if (init && init.method === "POST") {
-      return new Response(JSON.stringify({ play: "https://videa.hu/player?v=AbCdEf1234567890" }), { status: 200 });
+      return new Response(JSON.stringify({ play: "https://megamax.me/iframe/abc123" }), { status: 200 });
     }
-    if (url.includes("api.dailymotion.com/video/private111?fields=private,status")) {
-      return new Response(JSON.stringify({ private: true, status: "published" }), { status: 200 });
+    if (url.includes("megamax.me")) return new Response("<html>player</html>", { status: 200 });
+    if (url.includes("shahiid-anime.net/wp-admin/admin-ajax.php")) {
+      if (url.includes("server_id=1")) return new Response('<iframe src="https://ok.ru/videoembed/19856137259591"></iframe>', { status: 200 });
+      return new Response('<iframe src="https://dood.to/e/abc"></iframe>', { status: 200 });
     }
-    if (url.includes("dailymotion.com/services/oembed")) return new Response("{}", { status: 200 });
-    if (url.includes("/subtitles")) return new Response(JSON.stringify({ list: [] }), { status: 200 });
-    if (url.includes("animee4up.com/?s=")) {
-      return new Response('<a href="https://animee4up.com/anime/shrouding-the-heavens/">Shrouding the Heavens</a>', { status: 200 });
+    if (url.includes("ok.ru/videoembed/")) return new Response("<html>player</html>", { status: 200 });
+    if (url.includes("dood.to")) return new Response("<title>Just a moment...</title>", { status: 403 });
+    if (url.includes("shahiid-anime.net/?s=")) {
+      return new Response('<a href="https://shahiid-anime.net/series/psyren/">Psyren مترجم</a>', { status: 200 });
     }
-    if (url.includes("animee4up.com/anime/shrouding-the-heavens/")) {
-      return new Response('<a href="https://animee4up.com/episode/shrouding-192/">Shrouding the Heavens الحلقة 192</a>', { status: 200 });
+    if (url.includes("shahiid-anime.net/series/psyren/")) {
+      return new Response('<a href="https://shahiid-anime.net/episodes/psyren-ep-8/">أنمي Psyren الحلقة 8 مترجمة</a>', { status: 200 });
     }
-    if (url.includes("animee4up.com/episode/")) return new Response(A4SL_HTML, { status: 200 });
-    if (url.includes("animxin.asia") || url.includes("animexin.dev") || url.includes("animexin.vip")) {
-      return new Response('<iframe src="https://geo.dailymotion.com/player/xhojl.html?video=private111"></iframe>', { status: 200 });
-    }
-    return new Response("<html></html>", { status: 200 });
+    if (url.includes("shahiid-anime.net/episodes/psyren-ep-8/")) return new Response(SHAHIID_EP, { status: 200 });
+    if (url.includes("animee4up.com/episode/psyren-8/")) return new Response(A4SL_HTML, { status: 200 });
+    return new Response("<html></html>", { status: 404 });
   };
   try {
     const response = await worker.fetch(
@@ -2219,10 +2223,11 @@ test("Batch 1: watch falls through to another provider when the primary episode 
     );
     const html = await response.text();
     assert.equal(response.status, 200);
-    assert.match(html, /المصدر الأساسي.*غير متاح — جرّب البديل/);
-    assert.ok(html.includes("AbCdEf1234567890"), "expected the Anime4Up Videa alternative to play");
-    assert.ok(html.includes("Anime4Up"), "alternative source must be named on the page");
-    assert.ok(!html.includes("private111"), "the dead private player must not be shown");
+    assert.ok(html.includes("https://ok.ru/videoembed/19856137259591"), "Shahiid Ok.ru alternative plays");
+    assert.ok(html.includes("CURRENT_PLAYER_INDEX = 0"));
+    assert.ok(!html.includes("share4max.com/iframe"), "Share4Max embed never shown");
+    const iframe = html.match(/<iframe id="generic_player_iframe" src="([^"]+)"/);
+    assert.ok(iframe && iframe[1].includes("ok.ru"), "default iframe is Shahiid Ok.ru, not MegaMax: " + (iframe && iframe[1]));
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -2293,7 +2298,7 @@ test("Batch 1: /api/series merges the same title from two providers into one ent
   assert.equal(body.series[0].episodeCount, 51);
 });
 
-test("Batch 1: watch with no working player anywhere returns 502 and names the tried alternatives (2026-12-08)", async () => {
+test("watch with no working player anywhere renders the watch shell (200), not a 502 error page", async () => {
   const VIDEO_ID = "DM_" + "e".repeat(24);
   const series = {
     playlistId: PLAYLIST_ID,
@@ -2325,9 +2330,10 @@ test("Batch 1: watch with no working player anywhere returns 502 and names the t
       env
     );
     const html = await response.text();
-    assert.equal(response.status, 502);
-    assert.match(html, /البدائل التي جُرّبت/);
-    assert.ok(html.includes("Anime4Up"), "alternatives must be named honestly");
+    assert.equal(response.status, 200);
+    assert.ok(html.includes('id="noPlayerBox"'), "watch shell with honest no-player message");
+    assert.match(html, /لا يوجد سيرفر شغال/);
+    assert.ok(html.includes("Shrouding the Heavens Episode 192"), "episode grid intact");
     assert.ok(!html.includes("private111"), "the dead private player must not be shown");
   } finally {
     globalThis.fetch = originalFetch;
@@ -3800,15 +3806,15 @@ test("watch recovery does not add the series to any library (2026-12-13)", async
   assert.equal(env.ANIDOA_KV.store.get("series:index"), JSON.stringify([]), "library untouched");
 });
 
-test("watch renders with the primary player immediately and loads alternatives async (2026-12-14)", async () => {
+test("watch renders fast, defers iframe, and loads WIT/Shahiid alternatives async (2026-12-17)", async () => {
   const series = {
     playlistId: PLAYLIST_ID,
-    title: "Against the Sky Supreme",
-    providerId: "animxin",
+    title: "Psyren",
+    providerId: "anime4up",
     sourceType: "provider",
-    sourceUrl: "https://animxin.asia/anime/against-the-sky-supreme/",
+    sourceUrl: "https://animee4up.com/anime/psyren/",
     episodes: [
-      { videoId: VIDEO_ID, title: "Against the Sky Supreme Episode 574", episodeNumber: 574, sourceUrl: "https://animxin.asia/against-the-sky-supreme-episode-574-indonesia-english-sub/", position: 0, providerId: "animxin", sourceType: "provider" },
+      { videoId: VIDEO_ID, title: "الحلقة 8", episodeNumber: 8, sourceUrl: "https://animee4up.com/episode/psyren-8/", position: 0, providerId: "anime4up", sourceType: "provider" },
     ],
   };
   const kv = makeKv({ ["playlist:" + PLAYLIST_ID]: JSON.stringify(series) });
@@ -3818,9 +3824,9 @@ test("watch renders with the primary player immediately and loads alternatives a
   globalThis.fetch = async (input) => {
     const url = String(input);
     fetched.push(url);
-    if (url.includes("dailymotion.com/services/oembed")) return new Response("{}", { status: 200 });
-    if (url.includes("animxin.asia/against-the-sky-supreme-episode-574")) {
-      return new Response('<iframe src="https://geo.dailymotion.com/player/xhojl.html?video=k3bfVnc1ZofnF7Nb81E"></iframe>', { status: 200 });
+    if (url.includes("uqload.is")) return new Response("<html>player</html>", { status: 200 });
+    if (url.includes("animee4up.com/episode/psyren-8/")) {
+      return new Response('<iframe src="https://uqload.is/e/abc123"></iframe>', { status: 200 });
     }
     throw new Error("alternatives must not be fetched before first render: " + url);
   };
@@ -3833,11 +3839,10 @@ test("watch renders with the primary player immediately and loads alternatives a
     assert.equal(response.status, 200);
     assert.ok(html.includes("altPlayersPending"), "pending alternatives chip must show");
     assert.ok(html.includes("/api/watch-alternatives"), "async alternatives endpoint must be wired");
-    assert.ok(html.includes("ترجمة AniDoa"), "donghua translation button must survive the fast path");
-    assert.ok(!fetched.some((u) => /witanime|shahiid|animee4up/.test(u)), "no alternative provider fetch before render");
-    // Primary players cached for the endpoint (fire-and-forget without ctx).
+    assert.ok(html.includes('data-src="https://uqload.is/e/abc123"'), "primary iframe deferred until alternatives resolve");
+    assert.ok(!fetched.some((u) => /witanime|shahiid/.test(u)), "no alternative provider fetch before render");
     await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.ok(kv.store.has("watchplayers:v1:" + PLAYLIST_ID + ":" + VIDEO_ID), "primary players cached in KV");
+    assert.ok(kv.store.has("watchplayers:v2:" + PLAYLIST_ID + ":" + VIDEO_ID), "primary players cached in KV");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -3863,7 +3868,7 @@ test("watch-alternatives endpoint merges cached primary with alternatives, no se
   const env = {
     ANIDOA_KV: makeKv({
       ["playlist:" + PLAYLIST_ID]: JSON.stringify(series),
-      ["watchplayers:v1:" + PLAYLIST_ID + ":" + VIDEO_ID]: JSON.stringify(cachedPrimary),
+      ["watchplayers:v2:" + PLAYLIST_ID + ":" + VIDEO_ID]: JSON.stringify(cachedPrimary),
     }),
   };
   const originalFetch = globalThis.fetch;

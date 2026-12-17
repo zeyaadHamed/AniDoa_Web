@@ -171,6 +171,15 @@ export function sanitizeStoredEpisodes(episodes) {
       // جذر أرشيف الحلقات (/episode/ في WIT) ليس حلقة — كان يُستورد
       // كحلقة أخيرة مكررة الرقم ويضرب "لا مشغل" عند فتحه (2026-12-13).
       if (/^\/(?:episode|episodes|anime|series|seasons)\/?$/i.test(parsed.pathname)) continue;
+      // صفحة عمل/فيلم عند Anime4Up أو WIT (/anime/<slug>/) ليست حلقة
+      // من المسلسل — أفلام One Piece 08/09 تسللت لقائمة الحلقات لأن
+      // عنوانها يحمل "Episode of ..." فظهرت "1203/1204" وضربت 502
+      // عند فتحها (فحص حي 2026-12-17). حلقاتهما الحقيقية تحت
+      // /episode/ فقط، فيُسقط رابط /anime/ من الحلقات المخزنة.
+      if (
+        /^(?:animee4up\.com|w1\.anime4up\.rest|anime4up\.(?:bond|moe|rest|com))$/i.test(parsed.hostname) &&
+        /^\/anime\//i.test(parsed.pathname)
+      ) continue;
     }
     seen.add(videoId);
     const episodeNumber =
@@ -737,6 +746,13 @@ export function parseEplisterEpisodes(html, pageUrl, providerId) {
 export function extractSeriesEpisodes(html, pageUrl, providerId) {
   const episodes = parseCatalogLinks(html, pageUrl, providerId, "", 2000)
     .filter((item) => item.kind === "episode")
+    // صفحة عمل/فيلم (/anime/<slug>/) عند Anime4Up/WIT ليست حلقة —
+    // "One Piece Movie 08: Episode of Alabasta" كانت تُصنَّف حلقة
+    // لكلمة Episode في العنوان فتضرب 502 (فحص حي 2026-12-17).
+    .filter((item) => {
+      if (providerId !== "anime4up") return true;
+      try { return /^\/episode\//i.test(new URL(item.url).pathname); } catch { return false; }
+    })
     .filter((item) => !isArchiveOrNavLink(item.title, item.url))
     .filter((item) => !isPreviewLink(item.title, item.url))
     // روابط فرز/ترقيم ("?ep_order=asc") ليست حلقات — تُستبعد قبل العد.
@@ -3149,10 +3165,58 @@ export async function fetchDmSubtitleLanguages(dailymotionVideoId, fetchImpl = f
  * (Rumble يعيد 410 للفيديو المحذوف، كما في Shrouding 150)، وأي خطأ
  * شبكي أو حالة أخرى تُبقي المشغل (fail-open — قد يكون الحجب مؤقتاً).
  */
-const GENERIC_IFRAME_PLAYER_TYPES = ["okru", "rumble", "share4max", "odysee"];
+const GENERIC_IFRAME_PLAYER_TYPES = ["okru", "rumble", "odysee", "embed", "videa"];
 
 export function isGenericIframePlayerType(playerType) {
   return GENERIC_IFRAME_PLAYER_TYPES.includes(playerType);
+}
+
+/**
+ * مشغل محظور نهائياً بأمر المالك (2026-12-14): Share4Max (صفحة
+ * مصادر داخلية بايظة تخطف النقرة لإعلانات) وMp4upload (يمنع
+ * التضمين). لا يُستخرج ولا يُحلّ ولا يُعرض من أي مصدر — الحظر في
+ * الاستخراج نفسه، لا في الدمج وحده، حتى لا يستهلك خانة حلّ سيرفر
+ * في Shahiid/Anime4Up ويزاحم Ok.ru/Videa (فحص حي 2026-12-17).
+ */
+export function isBannedPlayer(player) {
+  if (!player || typeof player !== "object") return true;
+  const hay = [
+    player.playerType,
+    player.label,
+    player.serverName,
+    player.sourceServerName,
+    player.embedUrl,
+  ].join(" ").toLowerCase();
+  return /share4max|mp4upload/.test(hay);
+}
+
+/**
+ * مشغل لا يصلح افتراضياً على هاتف المالك أبداً: Mega/MegaMax لا
+ * يعملان أصلاً، وسيرفرات Anime4Up الخاصة (anime4up1/2/3 على
+ * .shop) محجوبة بالتضمين، وOk.ru غير Shahiid محظور من المؤلف،
+ * وأي مشغل ثبت حجبه بفحص التضمين (blocked). تبقى كلها اختيارات
+ * يدوية لاحقة فقط — الصفحة لا تفتح عليها تلقائياً (2026-12-15/17:
+ * Tensei S3 ep12 وConan 1201 فتحا على MegaMax افتراضياً).
+ */
+export function isBadDefaultPlayer(player) {
+  if (!player || typeof player !== "object") return true;
+  if (isBannedPlayer(player)) return true;
+  if (player.blocked === true) return true;
+  const server = String(player.serverName || "").trim().toLowerCase();
+  const label = String(player.label || "").trim().toLowerCase();
+  const embed = String(player.embedUrl || "").toLowerCase();
+  if (/megamax/.test(server + " " + label + " " + embed)) return true;
+  if (embed.includes("mega" + ".nz") || /^mega(\s*\d*)?$/.test(server) || label === "mega") return true;
+  if (/^anime4up[123]$/.test(server) || label === "anime4up") return true;
+  try {
+    if (/^[a-z0-9-]+\.[a-z0-9-]+\.shop$/i.test(new URL(player.embedUrl).hostname)) return true;
+  } catch { /* بلا رابط صالح يُحكم بالاسم وحده */ }
+  if (
+    player.playerType === "okru" &&
+    player.sourceProviderId !== "shahiid" &&
+    !/Shahiid/i.test(player.sourceProviderName || "")
+  ) return true;
+  return false;
 }
 
 const DROPPED_REASON_LABELS = {
@@ -3223,27 +3287,38 @@ async function probeGenericEmbed(embedUrl, fetchImpl, player = null) {
   // سيرفرات Anime4Up الخاصة (.shop) ترد على فحص الـ Worker بـ
   // 404/تحدٍّ بينما تعمل في متصفح المالك (Psyren/Conan
   // 2026-12-14) — لا تُسقط بأي نتيجة فحص سيرفر.
-  const ownServer = /^anime4up[123]$/.test(String((player && player.serverName) || "").toLowerCase());
-  if (status === 404) return ownServer ? { keep: true, verified: false } : { keep: false, reason: "deleted" };
-  if (status === 410) return ownServer ? { keep: true, verified: false } : { keep: false, reason: "gone" };
+  const ownServer = /^anime4up[123]$/.test(String((player && player.serverName) || "").toLowerCase()) ||
+    String((player && player.label) || "").toLowerCase() === "anime4up";
+  // مشغلات embed العامة (Voe/Uqload/Dood/Sendvid...) لم تكن تُفحص
+  // أصلاً فكانت تفتح افتراضياً وهي 404/تحدي Cloudflare (Voe في
+  // One Piece 1180 وDood في Tensei — فحص حي 2026-12-17). تُفحص
+  // الآن، لكن نتيجتها السلبية لا تحذفها: قد تعمل في متصفح الهاتف
+  // رغم حجب فحص السيرفر، فتبقى اختياراً يدوياً أخيراً موسوماً
+  // blocked ولا تكون افتراضية أبداً. Ok.ru/Rumble/Odysee المحظورة
+  // تُسقط كما كانت — حظرها مثبت على الهاتف نفسه.
+  const keepBlocked = player && player.playerType === "embed";
+  const blockedDecision = (reason) => keepBlocked
+    ? { keep: true, verified: false, blocked: true, reason }
+    : { keep: false, reason };
+  if (status === 404) return ownServer ? { keep: true, verified: false } : blockedDecision("deleted");
+  if (status === 410) return ownServer ? { keep: true, verified: false } : blockedDecision("gone");
   // تضمين محظور يعيد 200 بجسم يحمل علامة الحظر — فحص الحالة وحده
   // كان يمرّره "متحقَّقاً" فيُعرض أول مشغل بلا فيديو (Cyberpunk ep 1
   // على Ok.ru: "Video has been blocked due to author's rights").
   const xfo = String(response.headers && response.headers.get ? response.headers.get("x-frame-options") || "" : "").toLowerCase();
   const csp = String(response.headers && response.headers.get ? response.headers.get("content-security-policy") || "" : "").toLowerCase();
   if (xfo.includes("deny") || xfo.includes("sameorigin") || /frame-ancestors\s+(?:'none'|'self')/.test(csp)) {
-    return { keep: false, reason: "blocked" };
+    return ownServer ? { keep: true, verified: false } : blockedDecision("blocked");
   }
   const body = await readBoundedBody(response);
-  if (GENERIC_EMBED_BLOCK_MARKERS.some((m) => body.includes(m))) return { keep: false, reason: "blocked" };
+  if (GENERIC_EMBED_BLOCK_MARKERS.some((m) => body.includes(m))) return blockedDecision("blocked");
   if (GENERIC_EMBED_CHALLENGE_MARKERS.some((m) => body.includes(m))) {
     // سيرفرات Anime4Up الخاصة (anime4up1/2/3 على .shop): تحدي
     // Cloudflare يضرب فحص GET من مخرج الـ Worker بينما المشغل
     // يعمل في متصفح المالك — إسقاطها كان يخلي Psyren 8 بلا
     // مشغلات Anime4Up أصلاً (2026-12-14). تُبقى غير متحقَّقة.
-    const server = String((player && player.serverName) || "").toLowerCase();
-    if (/^anime4up[123]$/.test(server)) return { keep: true, verified: false };
-    return { keep: false, reason: "blocked" };
+    if (ownServer) return { keep: true, verified: false };
+    return blockedDecision("blocked");
   }
   if (response.ok) return { keep: true, verified: true };
   // 403 على رابط تضمين عام ليست دليل حذف — غالباً جدار بوت يمنع
@@ -3296,6 +3371,7 @@ export async function validatePlayersDetailed(players, fetchImpl = fetch) {
   const checked = await Promise.all(
     (Array.isArray(players) ? players : []).map(async (player) => {
       if (!player || typeof player !== "object") return null;
+      if (isBannedPlayer(player)) return drop(player, "blocked");
       if (player.playerType === "dailymotion" && player.dailymotionVideoId) {
         const [oembed, languages, dmAccess] = await Promise.all([
           (async () => {
@@ -3349,7 +3425,18 @@ export async function validatePlayersDetailed(players, fetchImpl = fetch) {
       if (isGenericIframePlayerType(player.playerType) && player.embedUrl) {
         const decision = await probeGenericEmbed(player.embedUrl, fetchImpl, player);
         if (!decision.keep) return drop(player, decision.reason);
-        return { ...player, verified: decision.verified === true, subtitleLanguages: [], hasArabicTrack: false };
+        return {
+          ...player,
+          // Mega/anime4up يردان 200 على فحص السيرفر لكنهما لا
+          // يعملان/محجوبان على الهاتف — لا علامة تحقق مضللة.
+          verified: decision.verified === true &&
+            !/megamax|mega\.nz/i.test(String(player.serverName || "") + " " + String(player.label || "") + " " + String(player.embedUrl || "")) &&
+            !/^anime4up[123]$/i.test(String(player.serverName || "")) &&
+            String(player.label || "").toLowerCase() !== "anime4up",
+          blocked: decision.blocked === true,
+          subtitleLanguages: [],
+          hasArabicTrack: false,
+        };
       }
       if (player.playerType === "yandex" && player.embedUrl) {
         // يُعرض فقط عند نجاح فحص Range في resolveYandexPlayer؛ هنا
@@ -3359,8 +3446,7 @@ export async function validatePlayersDetailed(players, fetchImpl = fetch) {
         }
         return drop(player, "gone");
       }
-      // Videa بلا نقطة تحقق عامة: يُقبل كما هو، غير متحقَّق منه.
-      return { ...player, verified: false, subtitleLanguages: [], hasArabicTrack: false };
+      return { ...player, verified: false, blocked: false, subtitleLanguages: [], hasArabicTrack: false };
     })
   );
   const kept = checked.filter(Boolean);
@@ -3373,12 +3459,13 @@ export async function validatePlayersDetailed(players, fetchImpl = fetch) {
     videa: 1,
     yandex: 1,
     dailymotion: 2,
-    rumble: 3,
-    odysee: 4,
-    share4max: 5,
+    embed: 3,
+    rumble: 4,
+    odysee: 5,
   };
   kept.sort(
     (a, b) =>
+      (a.blocked === true ? 1 : 0) - (b.blocked === true ? 1 : 0) ||
       (b.verified === true ? 1 : 0) - (a.verified === true ? 1 : 0) ||
       (b.hasArabicTrack ? 1 : 0) - (a.hasArabicTrack ? 1 : 0) ||
       (PLAYER_TYPE_RANK[a.playerType] ?? 5) - (PLAYER_TYPE_RANK[b.playerType] ?? 5)
@@ -3428,6 +3515,10 @@ function decodeMirrorOptionValue(rawValue) {
  */
 export function playerVideoKey(player) {
   if (!player || typeof player !== "object") return "";
+  // MegaMax يعرض الفيديو نفسه بصيغتين (/iframe/<id> و/e/<id>) —
+  // مفتاح واحد بالمعرّف حتى لا يظهر شيبان لنفس المشغل البايظ.
+  const embedUrl = String(player.embedUrl || "");
+  const megamax = embedUrl.match(/^https:\/\/megamax\.me\/(?:iframe|e)\/([A-Za-z0-9_-]+)/i);
   return (
     player.playerType +
     ":" +
@@ -3435,10 +3526,10 @@ export function playerVideoKey(player) {
       player.videaVideoId ||
       player.okruVideoId ||
       player.rumbleVideoId ||
-      player.share4maxVideoId ||
       player.odyseeVideoId ||
       player.yandexVideoId ||
-      player.embedUrl ||
+      (megamax ? "megamax:" + megamax[1] : "") ||
+      embedUrl ||
       "")
   );
 }
@@ -3477,12 +3568,10 @@ function playerFromEmbedUrl(src, finalUrl, playerIdFallback) {
     }
     return null;
   }
-  if (embed.hostname === "share4max.com" || embed.hostname === "share4max.org" ||
-      embed.hostname.endsWith(".share4max.com") || embed.hostname.endsWith(".share4max.org")) {
-    const shareMatch = embed.pathname.match(/^\/iframe\/([A-Za-z0-9_-]{4,})$/);
-    if (shareMatch) {
-      return { playerType: "share4max", share4maxVideoId: shareMatch[1], embedUrl: embed.toString(), label: "Share4Max" };
-    }
+  // Share4Max/Mp4upload محظوران نهائياً (2026-12-14): لا مشغل
+  // يُبنى منهما أصلاً، بما فيه صيغة /e/<id> خلف سيرفر Leech.
+  if (/(^|\.)share4max\.(?:com|org)$/.test(embed.hostname) ||
+      /(^|\.)mp4upload\.com$/.test(embed.hostname)) {
     return null;
   }
   // Odysee: تضمين فيديو حقيقي بصيغة https://odysee.com/$/embed/<claim>
@@ -3521,10 +3610,18 @@ function playerFromEmbedUrl(src, finalUrl, playerIdFallback) {
     ["megamax.me", "MegaMax"],
     ["uqload.vc", "Uqload"],
     ["uqload.io", "Uqload"],
+    // مضيفات مرصودة حياً 2026-12-17 وكانت تُسقط "unsupported
+    // host" فتضيع بدائل نفس الحلقة — كلها في CSP frame-src أيضاً.
+    ["uqload.is", "Uqload"],
     ["vkvideo.ru", "VK"],
     ["voe.sx", "Voe"],
     ["doodstream.com", "Doodstream"],
     ["dood.la", "Doodstream"],
+    ["dood.to", "Doodstream"],
+    ["playmogo.com", "Doodstream"],
+    ["sendvid.com", "Sendvid"],
+    ["vidmoly.net", "Vidmoly"],
+    ["rubyvidhub.com", "Streamruby"],
     ["mixdrop.co", "Mixdrop"],
     ["mixdrop.ag", "Mixdrop"],
     ["lulustream.com", "Lulustream"],
@@ -3651,19 +3748,28 @@ export function parseShahiidServers(html) {
   return servers;
 }
 
-const SHAHIID_RESOLVE_MAX_SERVERS = 4;
+const SHAHIID_RESOLVE_MAX_SERVERS = 8;
 const SHAHIID_RESOLVE_TIMEOUT_MS = 15000;
 
-/**
- * حلّ خوادم Shahiid مع تشخيص كامل لكل محاولة (نسخة مفصّلة): تُرجع
- * { players, attempts } حيث attempts سجل لكل خادم { name, error }.
- * يُحلّ أول 4 خوادم من الصفحة (بالترتيب الظاهر فيها)؛ كل خادم يُحلّ
- * إلى iframe واحد مدعوم (ok.ru / Videa / Odysee / Rumble /
- * Dailymotion / Share4Max) أو يُسجَّل سبب فشله. النسخة المختصرة
- * resolveShahiidServerPlayers تُرجع المشغلات فقط.
- */
+// أولوية تبويبات Shahiid بالاسم: Okru/Videa الشغالان أولاً،
+// وMegamax/Leech (غلاف Share4Max) آخراً. حدّ أول 4 تبويبات
+// بالترتيب الظاهر كان يقطع Videa/Okru حين يكونان 5/6 فيبقى
+// Share4Max وحده ويُحذف في الدمج (Tensei S3 ep12 حياً).
+function shahiidServerRank(name) {
+  const n = String(name || "").toLowerCase();
+  if (/okru|ok\.ru/.test(n)) return 0;
+  if (/videa/.test(n)) return 1;
+  if (/dood|sendvid|uqload|voe|vidmoly|stream|mixdrop|filemoon|vidhide/.test(n)) return 2;
+  if (/megamax|mega|leech|share4max|mp4upload/.test(n)) return 4;
+  return 3;
+}
+
 export async function resolveShahiidServerPlayersDetailed(html, finalUrl, fetchImpl = fetch, options = {}) {
-  const servers = parseShahiidServers(html);
+  const servers = parseShahiidServers(html)
+    .map((server, index) => ({ ...server, order: index }))
+    .filter((server) => !/share4max|mp4upload/i.test(server.name))
+    .sort((a, b) => shahiidServerRank(a.name) - shahiidServerRank(b.name) || a.order - b.order)
+    .slice(0, SHAHIID_RESOLVE_MAX_SERVERS);
   const players = [];
   const attempts = [];
   let origin = "";
@@ -3671,7 +3777,9 @@ export async function resolveShahiidServerPlayersDetailed(html, finalUrl, fetchI
   const ajaxBase = origin + "/wp-admin/admin-ajax.php";
   const seen = new Set();
   const playerIdFallback = (options && options.playerIdFallback) || "xhojl";
-  for (const server of servers.slice(0, SHAHIID_RESOLVE_MAX_SERVERS)) {
+  // الحل بالتوازي مع حفظ ترتيب الأولوية في النتيجة: الحل التسلسلي
+  // بمهلة 15 ثانية لكل تبويب كان قد يعلّق الصفحة دقيقة كاملة.
+  const settled = await Promise.all(servers.map(async (server) => {
     try {
       const params = new URLSearchParams({
         action: "codecanal_ajax_request",
@@ -3685,27 +3793,28 @@ export async function resolveShahiidServerPlayersDetailed(html, finalUrl, fetchI
         signal: AbortSignal.timeout(SHAHIID_RESOLVE_TIMEOUT_MS),
         headers: { ...CATALOG_HEADERS, Referer: finalUrl },
       });
-      if (!response.ok) {
-        attempts.push({ name: server.name, error: "HTTP " + response.status });
-        continue;
-      }
+      if (!response.ok) return { server, players: [], error: "HTTP " + response.status };
       const body = await response.text();
+      const found = [];
       const iframePattern = /<iframe\b[^>]*?src\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>/gi;
-      let found = 0;
       let iframeMatch;
       while ((iframeMatch = iframePattern.exec(body))) {
         const src = decodeEntities(iframeMatch[1] || iframeMatch[2] || iframeMatch[3] || "").trim();
         const player = playerFromEmbedUrl(src, finalUrl, playerIdFallback);
-        if (!player) continue;
-        const videoKey = playerVideoKey(player);
-        if (seen.has(videoKey)) continue;
-        seen.add(videoKey);
-        players.push({ ...player, sourceServerName: server.name });
-        found++;
+        if (player) found.push({ ...player, sourceServerName: server.name });
       }
-      if (!found) attempts.push({ name: server.name, error: "no supported embed" });
+      return { server, players: found, error: found.length ? "" : "no supported embed" };
     } catch (error) {
-      attempts.push({ name: server.name, error: error && error.name === "TimeoutError" ? "timeout" : "unreachable" });
+      return { server, players: [], error: error && error.name === "TimeoutError" ? "timeout" : "unreachable" };
+    }
+  }));
+  for (const result of settled) {
+    if (result.error) attempts.push({ name: result.server.name, error: result.error });
+    for (const player of result.players) {
+      const videoKey = playerVideoKey(player);
+      if (seen.has(videoKey)) continue;
+      seen.add(videoKey);
+      players.push(player);
     }
   }
   return { players, attempts };
@@ -3725,12 +3834,19 @@ export async function resolveShahiidServerPlayers(html, finalUrl, fetchImpl = fe
  * (Videa وDailymotion)؛ بقية الخوادم (voe, Dood, mp4upload…) لا
  * مشغّل لها في AniDoa فتُتجاهل بعد حلّها.
  */
-// سيرفرات anime4up1/2/3 محجوبة بالتضمين على هاتف المالك
-// (2026-12-15: Psyren 8 "This content is blocked") فتُحلّ أخيراً
-// حتى لا تزاحم المشغلات الشغالة في حد المحاولات/المشغلات.
-const ANIME4UP_SERVER_PREFERENCE = ["videa", "megamax", "megamax 2", "mega", "okru"];
-const ANIME4UP_RESOLVE_ATTEMPTS = 10;
-const ANIME4UP_RESOLVE_MAX_PLAYERS = 6;
+// أولوية حلّ سيرفرات Anime4Up: الشغال أولاً (Videa/Ok.ru/Uqload/
+// Voe/VK/Dood/Sendvid/Vidmoly/Streamruby)، ثم المحجوب بالتضمين
+// anime4up1/2/3، وMega/MegaMax آخراً — ترتيبهما أولاً مع حدّ 6
+// مشغلات كان يزاحم Uqload/Dood/VK خارج القائمة أصلاً (Psyren 8
+// وOne Piece 1180 حياً). Mp4upload/Share4Max لا يُحلّان أبداً.
+const ANIME4UP_SERVER_PREFERENCE = [
+  "videa", "ok.ru", "okru", "uqload", "voe.sx", "voe", "vk",
+  "doodstream", "dood", "sendvid", "vidmoly", "streamruby",
+  "mixdrop", "filemoon", "vidhide", "lulustream", "streamtape",
+  "anime4up1", "anime4up2", "anime4up3", "vik1ngfile",
+];
+const ANIME4UP_RESOLVE_ATTEMPTS = 12;
+const ANIME4UP_RESOLVE_MAX_PLAYERS = 8;
 // مهلة حلّ A4SL أطول من مهلة الجلب العامة: الـ POST قد يتبع إعادة
 // توجيه قبل أن يرد، والمهلة القصيرة كانت تُسقطه صامتاً.
 const ANIME4UP_RESOLVE_TIMEOUT_MS = 15000;
@@ -3753,9 +3869,7 @@ export function parseAnime4UpServers(html) {
 
 function anime4UpServerRank(name) {
   const normalized = String(name || "").trim().toLowerCase();
-  // المحجوبة على هاتف المالك تُحلّ بعد كل ما عداها، حتى الخوادم
-  // غير المعروفة الاسم — فقد تكون شغالة.
-  if (/^anime4up[123]$/.test(normalized)) return 99;
+  if (/^mega/.test(normalized)) return ANIME4UP_SERVER_PREFERENCE.length + 1;
   const rank = ANIME4UP_SERVER_PREFERENCE.findIndex(
     (preferred) => preferred.toLowerCase() === normalized
   );
@@ -3781,6 +3895,7 @@ export async function resolveAnime4UpServerPlayersDetailed(html, finalUrl, fetch
   const playerIdFallback = playerIdMatch ? playerIdMatch[1] : "xhojl";
   const ordered = servers
     .map((server, index) => ({ ...server, order: index }))
+    .filter((server) => !/share4max|mp4upload/i.test(server.name))
     .sort((a, b) => anime4UpServerRank(a.name) - anime4UpServerRank(b.name) || a.order - b.order)
     .slice(0, ANIME4UP_RESOLVE_ATTEMPTS);
   let resolveUrl;
@@ -4038,7 +4153,7 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
       // (التحقق اللاحق يقدّم المتحقَّق منه أولاً مع الحفاظ على هذا
       // الترتيب داخل كل مجموعة، فلا يُكسر الترتيب هنا.)
       if (providerId === "shahiid" && players.length > 1) {
-        const rank = { okru: 0, videa: 1, odysee: 2, rumble: 3, dailymotion: 4, share4max: 5, yandex: 6 };
+        const rank = { okru: 0, videa: 1, embed: 2, odysee: 3, rumble: 4, dailymotion: 5, yandex: 6 };
         players.sort((a, b) => (rank[a.playerType] ?? 9) - (rank[b.playerType] ?? 9));
       }
       if (players.length) {
@@ -4093,11 +4208,9 @@ export function mergePlayerLists(primaryPlayers, alternativePlayers, episodeNumb
   const merged = [];
   for (const player of [...(primaryPlayers || []), ...(alternativePlayers || [])]) {
     if (!player || typeof player !== "object") continue;
-    // Share4Max ليس مشغلاً بل صفحة مصادر داخلية كلها بايظة عند
-    // المالك (2026-12-14) — يُحذف نهائياً من القائمة.
-    if (player.playerType === "share4max") continue;
-    // Mp4upload محذوف بأمر المالك (يمنع التضمين) — لا يعود من أي مصدر.
-    if (player.playerType === "mp4upload" || /mp4upload/i.test(String(player.label || "") + " " + String(player.serverName || "") + " " + String(player.embedUrl || ""))) continue;
+    // Share4Max/Mp4upload محظوران نهائياً — لا يعودان من أي مصدر
+    // ولا من كاش قديم.
+    if (isBannedPlayer(player)) continue;
     if (typeof episodeNumber === "number") {
       const hay = [player.label, player.mirrorLabel, player.title, player.embedUrl].join(" ");
       const m = hay.match(/(?:\bEP\s*|episode\s+|الحلقة\s*)(\d{1,4})\b/i);
@@ -4113,36 +4226,32 @@ export function mergePlayerLists(primaryPlayers, alternativePlayers, episodeNumb
     const lang = /indonesia/i.test(mirror) ? " (إندونيسي)" : /english/i.test(mirror) ? " (إنجليزي)" : "";
     merged.push(lang && !String(player.label || "").includes(lang) ? { ...player, label: String(player.label || "") + lang } : player);
   }
-  // ترتيب المالك (2026-12-13): سيرفرات Anime4Up الخاصة
-  // (anime4up1/2/3 — كل الجودات) أولاً، ثم Ok.ru (جودة قابلة
-  // للتحكم)، ثم الباقي، وShare4Max آخر حاجة دائماً.
+  // ترتيب المالك (2026-12-15/17): الافتراضي أول مشغل شغال
+  // فعلاً — Daily العربي للدونغهوا، ثم WIT السليم، ثم Shahiid،
+  // ثم باقي الشغال، والمحجوب/المكسور آخراً كاختيارات يدوية فقط:
+  // anime4up1/2/3 المحجوبة بالتضمين، Mega/MegaMax اللذان لا
+  // يعملان على الهاتف، Ok.ru غير Shahiid المحظور من المؤلف،
+  // وأي embed ثبت حجبه بفحص التضمين. "سليم" يعني متحقَّقاً منه
+  // بفحص التضمين أو Videa/Dailymotion؛ embed غير متحقَّق منه
+  // من WIT/Shahiid ينزل تحت الشغال المثبت من المصدر الآخر.
   const rank = (player) => {
-    const server = String(player.serverName || "").toLowerCase();
-    const label = String(player.label || "").toLowerCase();
+    const server = String(player.serverName || "").trim().toLowerCase();
+    const label = String(player.label || "").trim().toLowerCase();
     const embed = String(player.embedUrl || "").toLowerCase();
-    // Daily MultiSub العربي أولاً للدونغهوا (AnimXin) فقط.
     if (player.playerType === "dailymotion" && player.hasArabicTrack && player.sourceProviderId === "animxin") return -1;
-    if (player.playerType === "share4max") return 9; // يُسقَط أصلاً في الدمج
+    if (player.blocked === true) return 9;
     const fromWit = player.sourceProviderId === "witanime" || /WIT/i.test(player.sourceProviderName || "");
     const fromShahiid = player.sourceProviderId === "shahiid" || /Shahiid/i.test(player.sourceProviderName || "");
-    // Mega/MegaMax لا يعملان على هاتف المالك أصلاً (2026-12-15)
-    // فلا يكونان افتراضيين أبداً؛ يبقيان اختياراً أخيراً فقط.
     const isMega = /megamax/.test(server + " " + label + " " + embed) || embed.includes("mega" + ".nz") || /^mega(\s*\d*)?$/.test(server) || label === "mega";
     if (isMega) return 7;
-    // سيرفرات Anime4Up الخاصة محجوبة بالتضمين على هاتف المالك
-    // (Psyren 8 "This content is blocked") فلا تكون افتراضية.
-    if (server === "anime4up1") return 6;
+    if (server === "anime4up1" || label === "anime4up") return 6;
     if (server === "anime4up2") return 6.1;
     if (server === "anime4up3") return 6.2;
-    if (player.label === "Anime4Up") return 6;
-    // ترتيب المالك (2026-12-15): الافتراضي أول مشغل شغال فعلاً —
-    // WIT السليم أولاً، ثم Shahiid (Ok.ru بتاعه اشتغل عنده)، ثم
-    // باقي السيرفرات، والمحجوب/البايظ آخر كاختيارات بس.
-    // Ok.ru غير Shahiid محظور من المؤلف على هاتفه — آخر حاجة.
     if (player.playerType === "okru") return fromShahiid ? 2 : 8;
-    if (fromWit) return 1;
-    if (fromShahiid) return 2;
-    return 3;
+    const healthy = player.verified === true || player.playerType === "videa" || player.playerType === "dailymotion" || player.playerType === "yandex";
+    if (fromWit) return healthy ? 1 : 2.5;
+    if (fromShahiid) return healthy ? 2 : 2.8;
+    return healthy ? 3 : 4;
   };
   return merged
     .map((player, index) => ({ player, index }))
@@ -4202,7 +4311,17 @@ export async function fetchEpisodeAlternatives({
   }
   const budget = Number.isFinite(deadlineMs) ? deadlineMs : EPISODE_ALTERNATIVES_DEADLINE_MS;
   const deadline = Date.now() + budget;
-  const attempts = PROVIDERS.filter((provider) => provider.id !== excludeProviderId).map(
+  // بدائل نفس الحلقة من مصادر النوع نفسه فقط: بحث مصادر الأنمي
+  // عن دونغهوا (والعكس) كان يضيّع 7 ثوانٍ ويخاطر بمطابقة عمل
+  // آخر بنفس الاسم. الدونغهوا مصدرها الوحيد AnimXin فلا بديل.
+  const excluded = PROVIDERS.find((provider) => provider.id === excludeProviderId);
+  const candidates = PROVIDERS.filter(
+    (provider) => provider.id !== excludeProviderId && (!excluded || provider.kind === excluded.kind)
+  );
+  if (!candidates.length) {
+    return { players: [], sources, reason: "no-alternative-provider" };
+  }
+  const attempts = candidates.map(
     async (provider) => {
       const status = { providerId: provider.id, providerName: provider.name, status: "pending", players: 0, detail: "" };
       const attempt = (async () => {
@@ -4257,12 +4376,14 @@ export async function fetchEpisodeAlternatives({
         } catch (error) {
           return { ...status, status: "no-players", detail: error && error.message ? error.message : "episode fetch failed" };
         }
-        const players = (episodeResult.players || []).map((player) => ({
-          ...player,
-          sourceProviderId: provider.id,
-          sourceProviderName: provider.name,
-          alternative: true,
-        }));
+        const players = (episodeResult.players || [])
+          .filter((player) => !isBannedPlayer(player))
+          .map((player) => ({
+            ...player,
+            sourceProviderId: provider.id,
+            sourceProviderName: provider.name,
+            alternative: true,
+          }));
         return {
           ...status,
           status: players.length ? "ok" : "no-players",

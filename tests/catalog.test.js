@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, normalizeProviderSeriesUrl, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isSynopsisBoilerplate, isPreviewLink, isArchiveOrNavLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks, shahiidSeasonLinkScore, shahiidSeasonSlugCandidates, stripSlugGibberishSuffix, humanizeSlug, fixBareEpisodeTitles, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries, isGenericPlaceholderImage, extractSeriesBodyPoster, ensureExactTitleFromIndex, cleanLatestEpisodeTitle, filterIrrelevantLiveResults, deriveSeriesUrlFromEpisode } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, normalizeProviderSeriesUrl, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isSynopsisBoilerplate, isPreviewLink, isArchiveOrNavLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, isBadDefaultPlayer, isBannedPlayer, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks, shahiidSeasonLinkScore, shahiidSeasonSlugCandidates, stripSlugGibberishSuffix, humanizeSlug, fixBareEpisodeTitles, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries, isGenericPlaceholderImage, extractSeriesBodyPoster, ensureExactTitleFromIndex, cleanLatestEpisodeTitle, filterIrrelevantLiveResults, deriveSeriesUrlFromEpisode } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -356,8 +356,8 @@ describe("provider catalog parsing", () => {
       new Response(html, { status: 200 })
     );
     assert.equal(result.players.length, 2);
-    assert.deepEqual(result.players.map((player) => player.playerType), ["dailymotion", "videa"]);
-    assert.equal(result.playerType, "dailymotion");
+    assert.deepEqual(result.players.map((player) => player.playerType), ["videa", "dailymotion"]);
+    assert.equal(result.playerType, "videa");
   });
 
   it("retries the same episode path on configured WIT mirrors after a 403", async () => {
@@ -368,6 +368,7 @@ describe("provider catalog parsing", () => {
       async (url) => {
         calls.push(url);
         if (url.includes("witanime.net")) return new Response("blocked", { status: 403 });
+        if (url.includes("videa.hu")) return new Response("<html>player</html>", { status: 200 });
         if (url.includes("witanime.site")) {
           return new Response(
             '<iframe src="https://videa.hu/player?v=AbCdEf1234567890"></iframe>',
@@ -378,10 +379,11 @@ describe("provider catalog parsing", () => {
       }
     );
     // Mirror order: witanime.onl is tried before witanime.site now.
-    assert.equal(calls.length, 3);
+    assert.equal(calls.length, 4);
     assert.equal(calls[0], "https://witanime.net/anime/episode-1/");
     assert.equal(calls[1], "https://witanime.onl/anime/episode-1/");
     assert.equal(calls[2], "https://witanime.site/anime/episode-1/");
+    assert.equal(calls[3], "https://videa.hu/player?v=AbCdEf1234567890");
     assert.equal(player.playerType, "videa");
     assert.equal(player.episodeUrl, "https://witanime.site/anime/episode-1/");
     assert.equal(player.players.length, 1);
@@ -415,9 +417,8 @@ describe("provider catalog parsing", () => {
       return new Response("{}", { status: 200 });
     });
     assert.equal(validated.length, 3);
-    assert.equal(validated[0].dailymotionVideoId, "live45678");
-    assert.equal(validated[0].verified, true);
-    assert.ok(validated.some((player) => player.playerType === "videa" && player.verified === false));
+    assert.ok(validated.some((player) => player.dailymotionVideoId === "live45678" && player.verified === true));
+    assert.ok(validated.some((player) => player.playerType === "videa" && player.verified === true), "Videa probe 200 verifies (fake id 404s live)");
     assert.ok(validated.some((player) => player.dailymotionVideoId === "flaky99999" && player.verified === false));
   });
 
@@ -1655,7 +1656,7 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
       [
         { playerType: "embed", embedUrl: "https://mega" + ".nz/embed/wit1", label: "Mega", sourceProviderId: "witanime", sourceProviderName: "WIT" },
         { playerType: "okru", okruVideoId: "111", label: "Ok.ru", sourceProviderId: "witanime", sourceProviderName: "WIT" },
-        { playerType: "embed", embedUrl: "https://voe.sx/e/wit2", label: "Voe", sourceProviderId: "witanime", sourceProviderName: "WIT" },
+        { playerType: "embed", embedUrl: "https://voe.sx/e/wit2", label: "Voe", verified: true, sourceProviderId: "witanime", sourceProviderName: "WIT" },
       ],
       [
         { playerType: "okru", okruVideoId: "222", label: "Ok.ru", sourceProviderId: "shahiid", sourceProviderName: "Shahiid Anime", alternative: true },
@@ -1748,13 +1749,13 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
         return new Response('<a href="https://animee4up.com/episode/one-piece-1158/">One Piece الحلقة 1158</a>', { status: 200 });
       }
       if (u.includes("animee4up.com/episode/")) return new Response(A4SL_HTML, { status: 200 });
-      if (u.includes("witanime")) return new Response("<html></html>", { status: 200 });
+      if (u.includes("videa.hu")) return new Response("<html>player</html>", { status: 200 });
       return new Response("<html></html>", { status: 404 });
     };
     const alternatives = await fetchEpisodeAlternatives({
       seriesTitle: "جميع حلقات انمي One Piece مترجمة اونلاين",
       episodeNumber: 1158,
-      excludeProviderId: "animxin",
+      excludeProviderId: "witanime",
       fetchImpl,
     });
     assert.equal(alternatives.players.length, 1);
@@ -1763,8 +1764,8 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
     assert.equal(alternatives.players[0].sourceProviderName, "Anime4Up");
     const a4 = alternatives.sources.find((s) => s.providerId === "anime4up");
     assert.equal(a4.status, "ok");
-    const wit = alternatives.sources.find((s) => s.providerId === "witanime");
-    assert.equal(wit.status, "no-episode");
+    assert.ok(!alternatives.sources.some((s) => s.providerId === "animxin"), "donghua source never searched for anime alternatives");
+    assert.ok(!alternatives.sources.some((s) => s.providerId === "witanime"), "primary source excluded");
   });
 
   it("fetchEpisodeAlternatives returns a reason instead of searching without an episode number", async () => {
@@ -2054,7 +2055,9 @@ describe("Batch 3: Ok.ru / Rumble players restore AnimXin playback (2026-12-08)"
     assert.equal(isGenericIframePlayerType("okru"), true);
     assert.equal(isGenericIframePlayerType("rumble"), true);
     assert.equal(isGenericIframePlayerType("dailymotion"), false);
-    assert.equal(isGenericIframePlayerType("videa"), false);
+    assert.equal(isGenericIframePlayerType("videa"), true);
+    assert.equal(isGenericIframePlayerType("embed"), true);
+    assert.equal(isGenericIframePlayerType("share4max"), false);
   });
 
   it("fetchProviderEpisode plays an AnimXin episode via Ok.ru when its Dailymotion videos are private", async () => {
@@ -2149,17 +2152,16 @@ describe("Batch 3: Ok.ru / Rumble players restore AnimXin playback (2026-12-08)"
 });
 
 describe("Batch 3.2: Shahiid Anime provider (2026-12-08)", () => {
-  it("extracts a Share4Max iframe player from a Shahiid episode page", async () => {
+  it("never extracts a Share4Max iframe player from a Shahiid episode page (banned 2026-12-14)", async () => {
     const html = '<iframe src="https://share4max.com/iframe/PFytzTz74TR4g"></iframe>';
-    const episode = await fetchProviderEpisode(
-      "shahiid",
-      "https://shahiid-anime.net/episodes/black-clover-2nd-season-ep-2/",
-      async () => new Response(html, { status: 200 })
+    await assert.rejects(
+      fetchProviderEpisode(
+        "shahiid",
+        "https://shahiid-anime.net/episodes/black-clover-2nd-season-ep-2/",
+        async () => new Response(html, { status: 200 })
+      ),
+      /no supported public embed/
     );
-    assert.equal(episode.players.length, 1);
-    assert.equal(episode.players[0].playerType, "share4max");
-    assert.equal(episode.players[0].share4maxVideoId, "PFytzTz74TR4g");
-    assert.equal(episode.players[0].verified, true);
   });
 
   it("derives Shahiid series URLs and slugs from episode and series URLs", () => {
@@ -2315,18 +2317,18 @@ describe("Batch 3.2 fix: poster-card duplicate links keep the real title (2026-1
 });
 
 describe("Batch 4: Share4Max .org + Odysee players (2026-12-08)", () => {
-  it("extracts a Share4Max iframe player from a .org embed (phone check: CSP blocked .org)", async () => {
-    const html = '<iframe src="https://share4max.org/iframe/VnjFsoOYPadOD"></iframe>';
-    const episode = await fetchProviderEpisode(
-      "shahiid",
-      "https://shahiid-anime.net/episodes/cyberpunk-edgerunners-ep-1/",
-      async () => new Response(html, { status: 200 })
-    );
-    assert.equal(episode.players.length, 1);
-    assert.equal(episode.players[0].playerType, "share4max");
-    assert.equal(episode.players[0].share4maxVideoId, "VnjFsoOYPadOD");
-    assert.equal(episode.players[0].verified, true);
-    assert.ok(isGenericIframePlayerType("share4max"));
+  it("never extracts a Share4Max .org or /e/ embed (banned 2026-12-14)", async () => {
+    for (const src of ["https://share4max.org/iframe/VnjFsoOYPadOD", "https://share4max.com/e/VnjFsoOYPadOD"]) {
+      await assert.rejects(
+        fetchProviderEpisode(
+          "shahiid",
+          "https://shahiid-anime.net/episodes/cyberpunk-edgerunners-ep-1/",
+          async () => new Response('<iframe src="' + src + '"></iframe>', { status: 200 })
+        ),
+        /no supported public embed/
+      );
+    }
+    assert.ok(!isGenericIframePlayerType("share4max"));
   });
 
   it("extracts an Odysee embed player from an AnimXin episode page (Shrouding 193)", async () => {
@@ -2498,8 +2500,9 @@ describe("Batch 5: Shahiid all-servers resolution + entity titles + seasons post
       return new Response("not found", { status: 404 });
     };
     const players = await resolveShahiidServerPlayers(SHAHIID_EPISODE_HTML, "https://shahiid-anime.net/episodes/cyberpunk-edgerunners-ep-1/", fetchImpl);
-    assert.equal(players.length, 3);
-    assert.deepEqual(players.map((p) => p.playerType), ["okru", "share4max", "videa"]);
+    assert.equal(players.length, 2);
+    assert.deepEqual(players.map((p) => p.playerType), ["okru", "videa"], "Share4Max tab is never resolved (banned)");
+    assert.ok(!seen.some((u) => u.includes("server_id=41364")), "banned tab must not even be called");
     assert.ok(seen.every((u) => u.includes("action=codecanal_ajax_request") && u.includes("post=99002")), "ajax must carry the action and post id");
     assert.ok(seen.some((u) => u.includes("serv=_server_movie_41363")), "ajax must carry the serv value");
   });
@@ -2512,13 +2515,13 @@ describe("Batch 5: Shahiid all-servers resolution + entity titles + seasons post
       return new Response('<iframe src="https://share4max.com/iframe/VnjFsoOYPadOD"></iframe>', { status: 200 });
     };
     const detailed = await resolveShahiidServerPlayersDetailed(SHAHIID_EPISODE_HTML, "https://shahiid-anime.net/episodes/cyberpunk-edgerunners-ep-1/", fetchImpl);
-    assert.equal(detailed.players.length, 2);
+    assert.equal(detailed.players.length, 1);
     assert.equal(detailed.attempts.length, 1);
     assert.equal(detailed.attempts[0].name, "ok.ru");
     assert.equal(detailed.attempts[0].error, "HTTP 500");
   });
 
-  it("fetchProviderEpisode puts a resolved Ok.ru player before the default Share4Max iframe (Shahiid, 2026-12-08)", async () => {
+  it("fetchProviderEpisode puts a resolved Ok.ru player first and never shows Share4Max (Shahiid)", async () => {
     const fetchImpl = async (input) => {
       const url = String(input);
       if (url.includes("admin-ajax.php")) {
@@ -2527,16 +2530,15 @@ describe("Batch 5: Shahiid all-servers resolution + entity titles + seasons post
         if (url.includes("server_id=41365")) return new Response('<iframe src="https://videa.hu/player?v=AbCdEf1234567890"></iframe>', { status: 200 });
         return new Response("no embed", { status: 200 });
       }
-      if (url.startsWith("https://ok.ru/") || url.startsWith("https://share4max.")) {
+      if (url.startsWith("https://ok.ru/") || url.includes("videa.hu")) {
         return new Response("", { status: 200 });
       }
       if (url.includes("shahiid-anime.net")) return new Response(SHAHIID_EPISODE_HTML, { status: 200 });
       return new Response("not found", { status: 404 });
     };
     const result = await fetchProviderEpisode("shahiid", "https://shahiid-anime.net/episodes/cyberpunk-edgerunners-ep-1/", fetchImpl);
-    assert.deepEqual(result.players.map((p) => p.playerType).sort(), ["okru", "share4max", "videa"], "must offer the resolved alternatives plus the default");
-    assert.equal(result.players[0].playerType, "okru", "Ok.ru must be the default player, Share4Max last");
-    assert.ok(result.players.findIndex((p) => p.playerType === "share4max") > 0, "Share4Max must be demoted below the working alternative");
+    assert.deepEqual(result.players.map((p) => p.playerType).sort(), ["okru", "videa"], "resolved alternatives only; Share4Max banned");
+    assert.equal(result.players[0].playerType, "okru", "Ok.ru must be the default player");
   });
 
   it("cleanCatalogTitle decodes literal HTML entities (Demons&#039; Crest, 2026-12-08)", () => {
@@ -2912,6 +2914,7 @@ describe("Batch C Push 3: Shahiid wrong-series + blocked embeds + player order +
       { playerType: "okru", okruVideoId: "19012139289159", embedUrl: "https://ok.ru/videoembed/19012139289159", label: "Ok.ru 1" },
       { playerType: "rumble", rumbleVideoId: "v7h0zxo", embedUrl: "https://rumble.com/embed/v7h0zxo/?pub=4qfz5q", label: "Rumble 1" },
       { playerType: "share4max", embedUrl: "https://share4max.example/iframe/VnjFsoOYPadOD", label: "Share4Max" },
+      { playerType: "videa", videaVideoId: "AbCdEf1234567890", embedUrl: "https://videa.hu/player?v=AbCdEf1234567890", label: "Videa" },
     ];
     const detailed = await validatePlayersDetailed(players, async (url) => {
       const target = String(url);
@@ -2924,10 +2927,10 @@ describe("Batch C Push 3: Shahiid wrong-series + blocked embeds + player order +
       return new Response("<html><body>player</body></html>", { status: 200, headers: { "Content-Type": "text/html" } });
     });
     assert.equal(detailed.players.length, 1);
-    assert.equal(detailed.players[0].playerType, "share4max", "the only playable first player survives");
+    assert.equal(detailed.players[0].playerType, "videa", "the only playable player survives; Share4Max banned");
     assert.deepEqual(
       detailed.dropped.map((entry) => entry.playerType + ":" + entry.reason).sort(),
-      ["okru:blocked", "rumble:blocked"]
+      ["okru:blocked", "rumble:blocked", "share4max:blocked"]
     );
     assert.ok(detailed.dropped.every((entry) => entry.reasonLabel));
   });
@@ -2961,12 +2964,12 @@ describe("Batch C Push 3: Shahiid wrong-series + blocked embeds + player order +
   it("validatePlayersDetailed orders verified players by type reliability: ok.ru above Rumble above Odysee", async () => {
     const players = [
       { playerType: "odysee", embedUrl: "https://odysee.com/$/embed/x:1", label: "Odysee 1" },
-      { playerType: "share4max", embedUrl: "https://share4max.example/iframe/a", label: "Share4Max" },
+      { playerType: "embed", embedUrl: "https://voe.sx/e/abc", label: "Voe" },
       { playerType: "rumble", embedUrl: "https://rumble.com/embed/v1/", label: "Rumble 1" },
       { playerType: "okru", embedUrl: "https://ok.ru/videoembed/1", label: "Ok.ru 1" },
     ];
     const detailed = await validatePlayersDetailed(players, async () => new Response("<html>player</html>", { status: 200 }));
-    assert.deepEqual(detailed.players.map((p) => p.playerType), ["okru", "rumble", "odysee", "share4max"]);
+    assert.deepEqual(detailed.players.map((p) => p.playerType), ["okru", "embed", "rumble", "odysee"]);
   });
 
   it("stripSlugGibberishSuffix drops a vowel-less random slug suffix and keeps real words", () => {
@@ -3171,5 +3174,126 @@ describe("mergePlayerLists owner ordering + banned servers (2026-12-14)", () => 
     );
     assert.deepEqual(merged.map((p) => p.serverName || p.sourceProviderId), ["shahiid", "anime4up1", "anime4up2", "witanime"], "Shahiid Ok.ru default, blocked anime4up private after, WIT Ok.ru last");
     assert.ok(!merged.some((p) => /share4max|mp4upload/i.test(p.label || "")), "banned servers never appear");
+  });
+});
+
+
+describe("servers sample fixes (2026-12-17 live sample)", () => {
+  it("isBadDefaultPlayer: Mega/anime4up123/blocked Ok.ru/blocked embed never default; WIT/Shahiid healthy are", () => {
+    assert.equal(isBadDefaultPlayer({ playerType: "embed", serverName: "megamax", label: "MegaMax", embedUrl: "https://megamax.me/e/x" }), true);
+    assert.equal(isBadDefaultPlayer({ playerType: "embed", serverName: "mega", label: "Mega", embedUrl: "https://mega" + ".nz/embed/x" }), true);
+    assert.equal(isBadDefaultPlayer({ playerType: "embed", serverName: "anime4up1", label: "Anime4Up", embedUrl: "https://x.y.shop/a" }), true);
+    assert.equal(isBadDefaultPlayer({ playerType: "okru", label: "Ok.ru", sourceProviderId: "witanime" }), true);
+    assert.equal(isBadDefaultPlayer({ playerType: "okru", label: "Ok.ru", sourceProviderId: "shahiid" }), false);
+    assert.equal(isBadDefaultPlayer({ playerType: "embed", label: "Voe", blocked: true, embedUrl: "https://voe.sx/e/x" }), true);
+    assert.equal(isBadDefaultPlayer({ playerType: "embed", label: "Uqload", verified: true, sourceProviderId: "witanime", embedUrl: "https://uqload.is/e/x" }), false);
+    assert.equal(isBannedPlayer({ playerType: "embed", label: "Mp4upload", embedUrl: "https://mp4upload.com/embed-x" }), true);
+    assert.equal(isBannedPlayer({ playerType: "embed", label: "Leech", embedUrl: "https://share4max.com/e/x" }), true);
+  });
+
+  it("mergePlayerLists: unverified WIT embed below healthy Shahiid; Mega never tops a working player; megamax deduped", () => {
+    const merged = mergePlayerLists(
+      [
+        { playerType: "embed", embedUrl: "https://megamax.me/iframe/abc", label: "MegaMax", serverName: "megamax", sourceProviderId: "anime4up" },
+        { playerType: "embed", embedUrl: "https://megamax.me/e/abc", label: "MegaMax", serverName: "megamax 2", sourceProviderId: "anime4up" },
+        { playerType: "embed", embedUrl: "https://voe.sx/e/wit", label: "Voe", sourceProviderId: "witanime" },
+      ],
+      [
+        { playerType: "okru", okruVideoId: "222", label: "Ok.ru", verified: true, sourceProviderId: "shahiid" },
+      ]
+    );
+    assert.equal(merged[0].okruVideoId, "222", "healthy Shahiid above unverified WIT embed");
+    assert.equal(merged.filter((p) => /megamax/i.test(p.label)).length, 1, "same MegaMax video once");
+    assert.ok(isBadDefaultPlayer(merged[merged.length - 1]));
+  });
+
+  it("resolveShahiidServerPlayers reaches Okru/Videa tabs beyond the first four (Tensei S3 ep12)", async () => {
+    const tabs = [["Megamax متعدد", "1"], ["Dood", "2"], ["Leech", "3"], ["Sendvid", "4"], ["Videa FHD", "5"], ["Okru.FHD", "6"]]
+      .map(([name, id]) => '<li><a class="buttosn" data-serv="_server_movie_' + id + '" data-server-id="' + id + '" data-post="69826">' + name + "</a></li>")
+      .join("");
+    const html = "<ul>" + tabs + "</ul>";
+    const embeds = {
+      1: "https://share4max.com/iframe/nsZy",
+      2: "https://dood.to/e/cjy",
+      3: "https://share4max.com/e/nsZy",
+      4: "https://sendvid.com/embed/7ni",
+      5: "https://videa.hu/player?v=VisiwEgAp37ucpUU",
+      6: "https://ok.ru/videoembed/7375765375592",
+    };
+    const players = await resolveShahiidServerPlayers(html, "https://shahiid-anime.net/episodes/x-ep-12/", async (url) => {
+      const id = new URL(String(url)).searchParams.get("server_id");
+      return new Response('<iframe src="' + embeds[id] + '"></iframe>', { status: 200 });
+    });
+    assert.deepEqual(players.map((p) => p.label), ["Ok.ru", "Videa", "Doodstream", "Sendvid"]);
+    assert.ok(!players.some((p) => /share4max/i.test(p.embedUrl || "")), "Share4Max wrappers dropped");
+  });
+
+  it("Anime4Up resolve: working servers before anime4up/Mega, Mp4upload never resolved, new hosts supported", async () => {
+    const names = ["megamax", "anime4up1", "Mp4upload", "uqload", "DoodStream", "Sendvid", "vidmoly", "mega"];
+    const html = "<script>const episodeId = 161056;</script>" + names.map((name, i) =>
+      '<li data-watch="' + String(i).repeat(64) + '"><bdi class="watch-server-name">' + name + "</bdi></li>").join("");
+    const plays = {
+      megamax: "https://megamax.me/iframe/abc",
+      anime4up1: "https://4q.tjucnpr.shop/Anime4up-S1/mal/1/8/sub/",
+      uqload: "https://uqload.is/e/abc",
+      DoodStream: "https://playmogo.com/e/abc",
+      Sendvid: "https://sendvid.com/embed/abc",
+      vidmoly: "https://vidmoly.net/embed-abc.html",
+      mega: "https://mega" + ".nz/embed/abc#key",
+    };
+    const called = [];
+    const detailed = await resolveAnime4UpServerPlayersDetailed(html, "https://animee4up.com/episode/psyren-8/", async (url, init) => {
+      const id = new URLSearchParams(String(init.body)).get("id");
+      const name = names[Number(id[0])];
+      called.push(name);
+      return new Response(JSON.stringify({ play: plays[name] }), { status: 200 });
+    });
+    assert.ok(!called.includes("Mp4upload"), "banned server never resolved");
+    assert.deepEqual(detailed.players.map((p) => p.serverName),
+      ["uqload", "DoodStream", "Sendvid", "vidmoly", "anime4up1", "megamax", "mega"]);
+    assert.deepEqual(detailed.unsupported, []);
+  });
+
+  it("validatePlayersDetailed probes embed players: 404/challenge kept as blocked last choices, clean 200 verified", async () => {
+    const players = [
+      { playerType: "embed", label: "Voe", serverName: "voe.sx", embedUrl: "https://voe.sx/e/dead" },
+      { playerType: "embed", label: "Doodstream", serverName: "DoodStream", embedUrl: "https://playmogo.com/e/challenged" },
+      { playerType: "embed", label: "Uqload", serverName: "uqload", embedUrl: "https://uqload.is/e/live" },
+    ];
+    const detailed = await validatePlayersDetailed(players, async (url) => {
+      const u = String(url);
+      if (u.includes("voe.sx")) return new Response("not found", { status: 404 });
+      if (u.includes("playmogo")) return new Response("<title>Just a moment...</title>", { status: 403 });
+      return new Response("<html>player</html>", { status: 200 });
+    });
+    assert.equal(detailed.players.length, 3, "blocked embeds stay as manual choices, page does not break");
+    assert.equal(detailed.players[0].label, "Uqload");
+    assert.equal(detailed.players[0].verified, true);
+    assert.ok(detailed.players.slice(1).every((p) => p.blocked === true && isBadDefaultPlayer(p)));
+  });
+
+  it("extractSeriesEpisodes drops Anime4Up movie pages from episode lists (One Piece 1203/1204)", () => {
+    const html =
+      '<a href="https://animee4up.com/episode/one-piece-1180/">الحلقة 1180</a>' +
+      '<a href="https://animee4up.com/anime/one-piece-movie-08-episode-of-alabasta/">One Piece Movie 08: Episode of Alabasta</a>' +
+      '<a href="https://animee4up.com/anime/one-piece-movie-09-episode-of-chopper-plus/">One Piece Movie 09: Episode of Chopper Plus</a>';
+    const episodes = extractSeriesEpisodes(html, "https://animee4up.com/anime/one-piece-gfjgfh/", "anime4up");
+    assert.deepEqual(episodes.map((e) => e.episodeNumber), [1180]);
+    const cleaned = sanitizeStoredEpisodes([
+      { videoId: "DM_a", title: "الحلقة 1180", sourceUrl: "https://animee4up.com/episode/one-piece-1180/", episodeNumber: 1180 },
+      { videoId: "DM_b", title: "One Piece Movie 09: Episode of Chopper Plus", sourceUrl: "https://animee4up.com/anime/one-piece-movie-09-episode-of-chopper-plus/", episodeNumber: null },
+    ]);
+    assert.deepEqual(cleaned.map((e) => e.episodeNumber), [1180]);
+  });
+
+  it("fetchEpisodeAlternatives never searches anime sources for donghua", async () => {
+    const alternatives = await fetchEpisodeAlternatives({
+      seriesTitle: "Battle Through the Heavens",
+      episodeNumber: 1,
+      excludeProviderId: "animxin",
+      fetchImpl: async () => { throw new Error("must not fetch"); },
+    });
+    assert.equal(alternatives.players.length, 0);
+    assert.equal(alternatives.reason, "no-alternative-provider");
   });
 });

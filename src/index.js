@@ -40,7 +40,7 @@
 
 import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT, createSubtitleDebug, filterGarbageCues, fetchDmArabicCues, fetchDmSubtitleCues, computeCaptionOffset, SUB_CACHE_VERSION, normalizeCueTimings } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
-import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, normalizeProviderSeriesUrl, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists, latestEpisodeSeriesTitle, cleanCatalogTitle, seriesSearchQuery, stripSlugGibberishSuffix, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries, ensureExactTitleFromIndex, filterIrrelevantLiveResults, deriveSeriesUrlFromEpisode } from "./catalog.js";
+import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, normalizeProviderSeriesUrl, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists, isBadDefaultPlayer, latestEpisodeSeriesTitle, cleanCatalogTitle, seriesSearchQuery, stripSlugGibberishSuffix, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries, ensureExactTitleFromIndex, filterIrrelevantLiveResults, deriveSeriesUrlFromEpisode } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
 import { GENRE_SEED } from "./genre-seed.js";
 import {
@@ -451,13 +451,13 @@ function yandexKvCache(env) {
  */
 const PRIMARY_PLAYERS_CACHE_TTL_SECONDS = 15 * 60;
 function primaryPlayersCacheKey(playlistId, videoId) {
-  return "watchplayers:v1:" + playlistId + ":" + videoId;
+  return "watchplayers:v2:" + playlistId + ":" + videoId;
 }
 const PUBLIC_PLAYER_FIELDS = [
   "playerType", "label", "serverName", "sourceServerName", "mirrorLabel",
   "embedUrl", "playerId", "dailymotionVideoId", "videaVideoId",
   "okruVideoId", "rumbleVideoId", "odyseeVideoId", "yandexVideoId",
-  "verified", "hasArabicTrack", "allSub", "alternative",
+  "verified", "blocked", "hasArabicTrack", "allSub", "alternative",
   "sourceProviderId", "sourceProviderName",
 ];
 function publicPlayer(player) {
@@ -477,24 +477,6 @@ async function cachePrimaryPlayers(env, playlistId, videoId, players) {
     );
   } catch { /* الكاش تحسين فقط */ }
 }
-/**
- * مشغل لا يصلح افتراضياً على هاتف المالك: Mega/MegaMax لا يعملان
- * أصلاً، وسيرفرات Anime4Up الخاصة محجوبة بالتضمين، وOk.ru غير
- * Shahiid محظور من المؤلف (2026-12-15). لو الأساسي كله كده،
- * تُجلب البدائل فوراً بدل فتح الصفحة على مشغل بايظ.
- */
-function isBadDefaultPlayer(player) {
-  if (!player) return true;
-  const server = String(player.serverName || "").toLowerCase();
-  const label = String(player.label || "").toLowerCase();
-  const embed = String(player.embedUrl || "").toLowerCase();
-  if (/megamax/.test(server + " " + label + " " + embed)) return true;
-  if (embed.includes("mega" + ".nz") || /^mega(\s*\d*)?$/.test(server) || label === "mega") return true;
-  if (/^anime4up[123]$/.test(server) || player.label === "Anime4Up") return true;
-  if (player.playerType === "okru" && player.sourceProviderId !== "shahiid" && !/Shahiid/i.test(player.sourceProviderName || "")) return true;
-  return false;
-}
-
 async function loadCachedPrimaryPlayers(env, playlistId, videoId) {
   const cached = await kvGetJson(env, primaryPlayersCacheKey(playlistId, videoId));
   if (!cached || !Array.isArray(cached.players) || !cached.players.length) return null;
@@ -3200,7 +3182,7 @@ async function handleWatchAlternatives(env, url) {
   const mergedForWatch = await mergeLatestEpisodesIntoSeries(env, series.providerId, series.title, series.episodes);
   const episode = (mergedForWatch.episodes || []).find((ep) => ep.videoId === videoId) || null;
   if (!episode) return errorResponse("الحلقة غير موجودة.", 404);
-  const altCacheKey = "watchalt:v2:" + playlistId + ":" + videoId;
+  const altCacheKey = "watchalt:v3:" + playlistId + ":" + videoId;
   const cachedAlt = await kvGetJson(env, altCacheKey);
   if (cachedAlt && Array.isArray(cachedAlt.players) && cachedAlt.players.length &&
       typeof cachedAlt.at === "number" && Date.now() - cachedAlt.at <= PRIMARY_PLAYERS_CACHE_TTL_SECONDS * 1000) {
@@ -3361,9 +3343,11 @@ async function handleWatch(env, url, user, ctx) {
     const playerParam = url.searchParams.get("player");
     // أزرار ما قبل وصول البدائل تشير لقائمة الأساسي وحدها.
     const primaryOnly = url.searchParams.get("primary") === "1";
-    const alternativesUrlFor = (candidate) =>
-      "/api/watch-alternatives?playlist=" + encodeURIComponent(series.playlistId) +
-      "&episode=" + encodeURIComponent(candidate.videoId);
+    // الدونغهوا مصدرها الوحيد AnimXin — لا بدائل من نوع آخر.
+    const alternativesUrlFor = (candidate) => providerId === "animxin"
+      ? ""
+      : "/api/watch-alternatives?playlist=" + encodeURIComponent(series.playlistId) +
+        "&episode=" + encodeURIComponent(candidate.videoId);
     const rememberPrimaryPlayers = (candidate, primary) => {
       if (!primary || !primary.ok) return;
       const players = (primary.player.players || []).map((item) => ({
@@ -3396,15 +3380,28 @@ async function handleWatch(env, url, user, ctx) {
         : [];
       const merged = mergePlayerLists(primaryPlayers, (alternatives && alternatives.players) || [], episodeNumberOf(candidate));
       if (!merged.length) return null;
-      const playerIndex = Number.isInteger(requestedPlayer)
+      // اختيار صريح (?player=N) يُحترم كما هو ولو كان Mega —
+      // المستخدم اختاره بنفسه. بلا اختيار: الافتراضي أول شغال
+      // فعلاً؛ إن كان كل المتاح محجوباً/بايظاً فلا افتراضي أصلاً
+      // (-1) بدل فتح الصفحة على MegaMax (Tensei/Conan حياً).
+      const explicitPlayer = !!playerParam;
+      const playerIndex = explicitPlayer && Number.isInteger(requestedPlayer)
         ? Math.max(0, Math.min(requestedPlayer, merged.length - 1))
-        : 0;
-      const selectedPlayer = merged[playerIndex] || merged[0];
+        : isBadDefaultPlayer(merged[0]) ? -1 : 0;
+      const selectedPlayer = playerIndex >= 0 ? merged[playerIndex] : {};
+      // مشغل أساسي من غير WIT/Shahiid والبدائل في الطريق: لا يُحمَّل
+      // iframe حتى تصل البدائل، فلا يهدر بيانات الهاتف على سيرفر
+      // قد يُستبدل فوراً بـ WIT السليم/Shahiid (Psyren 8 حياً).
+      const deferPlayer = !!alternativesUrl && !explicitPlayer && playerIndex >= 0 &&
+        selectedPlayer.sourceProviderId !== "witanime" &&
+        selectedPlayer.sourceProviderId !== "shahiid" &&
+        !(selectedPlayer.playerType === "dailymotion" && selectedPlayer.hasArabicTrack);
       return htmlResponse(renderExternalWatchPage(series, candidate, episodes, {
         ...(primary && primary.player ? primary.player : {}),
         ...selectedPlayer,
         players: merged,
         selectedPlayerIndex: playerIndex,
+        deferPlayer,
         primaryUnavailable: !(primary && primary.ok),
         primaryProviderName: providerName,
         alternativeSources: (alternatives && alternatives.sources) || [],
@@ -3433,7 +3430,7 @@ async function handleWatch(env, url, user, ctx) {
         // بدائل مكاشة من زيارة قريبة: تُدمج فوراً حتى يكون
         // الافتراضي WIT السليم/Shahiid من أول رندر، لا مشغل
         // "باقي السيرفرات" الأساسي (2026-12-15).
-        const cachedAlt = await kvGetJson(env, "watchalt:v2:" + series.playlistId + ":" + candidate.videoId).catch(() => null);
+        const cachedAlt = await kvGetJson(env, "watchalt:v3:" + series.playlistId + ":" + candidate.videoId).catch(() => null);
         if (cachedAlt && Array.isArray(cachedAlt.players) && cachedAlt.players.length &&
             typeof cachedAlt.at === "number" && Date.now() - cachedAlt.at <= PRIMARY_PLAYERS_CACHE_TTL_SECONDS * 1000) {
           const rendered = renderMergedWatch(candidate, primary, { players: cachedAlt.players, sources: cachedAlt.sources || [] });
@@ -3465,6 +3462,34 @@ async function handleWatch(env, url, user, ctx) {
       typeof candidate.episodeNumber === "number"
         ? candidate.episodeNumber
         : parseEpisodeNumber(candidate.title, candidate.sourceUrl);
+    // لا مشغل شغال في أي مصدر: صفحة المشاهدة نفسها تفتح (200)
+    // برسالة صادقة وشبكة الحلقات والتنقل، بدل صفحة خطأ 502
+    // تكسر التجربة كلها (Battle Through ep1: فيديوها الوحيدان
+    // محذوفان عند المصدر — فحص حي 2026-12-17).
+    const renderNoPlayerWatch = (candidate, alternatives, detail) => {
+      const currentIndex = Math.max(0, episodes.findIndex((ep) => ep.videoId === candidate.videoId));
+      const totalRanges = Math.max(1, Math.ceil(episodes.length / 100));
+      const selectedRange = requestedRange && requestedRange >= 1 && requestedRange <= totalRanges
+        ? requestedRange
+        : Math.floor(currentIndex / 100) + 1;
+      return htmlResponse(renderExternalWatchPage(series, candidate, episodes, {
+        players: [],
+        selectedPlayerIndex: -1,
+        primaryUnavailable: true,
+        primaryProviderName: providerName,
+        alternativeSources: (alternatives && alternatives.sources) || [],
+        noPlayerMessage: "لا يوجد سيرفر شغال لهذه الحلقة حالياً — المصدر مش بيرد أو مشغلات الحلقة محذوفة/محجوبة عنده." +
+          alternativesNote(alternatives) +
+          " جرّب حلقة تانية من الشبكة أسفل، أو أعد المحاولة بعد شوية." +
+          (detail ? " (" + detail + ")" : ""),
+      }, {
+        range: selectedRange,
+        rangeBaseUrl: "/watch?playlist=" + encodeURIComponent(series.playlistId) +
+          "&episode=" + encodeURIComponent(candidate.videoId),
+        user: user || null,
+        alternativesUrl: "",
+      }));
+    };
     if (videoId) {
       // مسار سريع (2026-12-14): بلا اختيار مشغل صريح تُرندر الصفحة
       // بالمشغل الأساسي فوراً والبدائل تصل async — الانتظار المتزامن
@@ -3512,10 +3537,7 @@ async function handleWatch(env, url, user, ctx) {
         }
         const retryRendered = renderMergedWatch(episode, retryPrimary, alternatives);
         if (retryRendered) return retryRendered;
-        return htmlResponse(renderErrorPage(
-          "تعذر تشغيل الحلقة داخل AniDoa",
-          "المصدر مش بيرد دلوقتي أو مشغل الحلقة دي مش متاح للتضمين داخل الموقع. دوس «إعادة المحاولة» بعد شوية، أو جرّب حلقة تانية." + alternativesNote(alternatives)
-        ), 502);
+        return renderNoPlayerWatch(episode, alternatives);
       }
       const [primary, alternatives] = await Promise.all([
         fetchProviderEpisode(providerId, episode.sourceUrl, fetch, yandexKvCache(env))
@@ -3535,10 +3557,7 @@ async function handleWatch(env, url, user, ctx) {
         .catch((error) => ({ ok: false, error }));
       const retryRendered = renderMergedWatch(episode, retryPrimary, alternatives);
       if (retryRendered) return retryRendered;
-      return htmlResponse(renderErrorPage(
-        "تعذر تشغيل الحلقة داخل AniDoa",
-        "المصدر مش بيرد دلوقتي أو مشغل الحلقة دي مش متاح للتضمين داخل الموقع. دوس «إعادة المحاولة» بعد شوية، أو جرّب حلقة تانية." + alternativesNote(alternatives)
-      ), 502);
+      return renderNoPlayerWatch(episode, alternatives);
     }
     // بلا حلقة محددة: جرّب أحدث الحلقات الحقيقية أولاً — روابط الحلقات
     // القديمة المخزّنة قد تكون 404 (سلَغ قديمة ميتة) بينما الأحدث حيّ،
@@ -3576,7 +3595,7 @@ async function handleWatch(env, url, user, ctx) {
     }).catch(() => ({ players: [], sources: [] }));
     const fallbackRendered = renderMergedWatch(newest, { ok: false, error: lastError }, fallbackAlternatives);
     if (fallbackRendered) return fallbackRendered;
-    return htmlResponse(renderErrorPage("تعذر تشغيل الحلقة داخل AniDoa", (lastError && lastError.message ? lastError.message : "المشغل غير مدعوم.") + " لم نتمكن من إيجاد مشغل يسمح بالتضمين داخل الموقع لهذه الحلقة. الروابط التي جُرّبت: " + attempted.join(" ؛ ") + alternativesNote(fallbackAlternatives)), 502);
+    return renderNoPlayerWatch(newest, fallbackAlternatives);
   }
   // مسلسلات يوتيوب القديمة (إن وُجدت في KV) غير مدعومة بعد الآن:
   // التشغيل داخل AniDoa من كتالوج المصادر فقط.

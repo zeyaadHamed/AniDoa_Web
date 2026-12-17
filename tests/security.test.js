@@ -112,6 +112,11 @@ describe("securityHeaders", () => {
       "https://witanime.onl",
       // Batch E: Jetpack Photon يخدم og:image صفحات Shahiid.
       "https://*.wp.com",
+      // 2026-12-14: blob rescue path + Anime4Up .shop + AniList/Jikan covers.
+      "blob:",
+      "https://*.shop",
+      "https://s4.anilist.co",
+      "https://cdn.myanimelist.net",
     ]) {
       assert.ok(imgSrc.includes(host), `img-src must allow poster host ${host}`);
     }
@@ -181,7 +186,7 @@ describe("Content-Security-Policy frame sources (Batch 3)", () => {
     const csp = securityHeaders()["Content-Security-Policy"];
     const frameSrc = csp.split(";").map((part) => part.trim()).find((part) => part.startsWith("frame-src"));
     assert.ok(frameSrc, "frame-src directive missing");
-    for (const host of ["https://ok.ru", "https://rumble.com", "https://odysee.com"]) {
+    for (const host of ["https://ok.ru", "https://rumble.com", "https://odysee.com", "https://uqload.is", "https://dood.to", "https://playmogo.com", "https://sendvid.com", "https://vidmoly.net", "https://rubyvidhub.com"]) {
       assert.ok(frameSrc.includes(host), "frame-src must allow " + host);
     }
     assert.ok(!frameSrc.includes("share4max"), "Share4Max must stay banned");
@@ -208,5 +213,9 @@ describe("Poster proxy hosts: Jetpack Photon (Batch E, 2026-12-08)", () => {
     assert.equal(isPosterHost("i3.wp.com"), true, "wp.com subdomains must be poster hosts");
     assert.equal(isPosterHost("evil.example"), false, "unrelated hosts must stay out");
     assert.equal(isPosterHost("notwp.com"), false, "lookalike suffixes must stay out");
+    for (const host of ["media.kitsu.app", "s4.anilist.co", "cdn.myanimelist.net"]) {
+      assert.ok(POSTER_PROXY_HOSTS.includes(host), `${host} must be proxied`);
+      assert.equal(isPosterHost(host), true);
+    }
   });
 });

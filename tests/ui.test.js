@@ -1181,3 +1181,115 @@ describe("Batch E: poster retry race + Jetpack posters (2026-12-08)", () => {
     assert.ok(html.includes("__anidoaPosterDiagReviveCount"), "revive beacons must use their own cap so they never crowd out failure beacons");
   });
 });
+
+describe("calm navy UI + working controls (2026-12-17)", () => {
+  it("home: no rainbow genre tiles, bottom nav marks the current page, arrows get disabled state", () => {
+    const html = renderHome([SAMPLE_SERIES]);
+    for (const c of ["#E11D48", "#EC4899", "#8B5CF6", "#2563EB", "#0891B2"]) {
+      assert.ok(!html.includes("genre-tile\" style=\"background:" + c), "rainbow genre tile must be gone: " + c);
+    }
+    assert.ok(html.includes('class="genre-tile" href="/library/anime?genre=Action"'), "genre tile link must still work");
+    assert.ok(html.includes('<a href="/" class="active" aria-current="page"><span>⌂</span>الرئيسية</a>'), "bottom nav must mark home active");
+    assert.ok(html.includes("swiperArrowsState"), "swiper arrows must reflect scroll position (disabled at the ends)");
+    assert.ok(html.includes('name="theme-color"'), "theme-color missing");
+    assert.ok(html.includes(":focus-visible"), "visible keyboard focus missing");
+    assert.ok(html.includes("prefers-reduced-motion"), "reduced-motion support missing");
+  });
+
+  it("library: genres collapse into details, reset link, honest filtered-empty, pager first/last, search clear", async () => {
+    const { renderLibraryPage } = await import("../src/ui.js");
+    const plain = renderLibraryPage("anime", [], { pageItems: [], totalCount: 0, totalPages: 1, page: 1 });
+    assert.ok(plain.includes('<details class="filter-details">'), "35 genre chips must start collapsed on mobile");
+    assert.ok(!plain.includes("مسح الفلاتر"), "no reset link without active filters");
+    assert.ok(plain.includes('id="librarySearchClear"'), "search clear button missing");
+    const filtered = renderLibraryPage("anime", [], {
+      pageItems: [], totalCount: 0, totalPages: 1, page: 1,
+      filters: { genre: ["Action"], source: "", order: "" },
+    });
+    assert.ok(filtered.includes('<details class="filter-details" open>'), "selected genres must start expanded");
+    assert.ok(filtered.includes("التصنيفات (1 مختار)"), "selected genre count missing");
+    assert.ok(filtered.includes("مسح الفلاتر"), "reset-filters link missing");
+    assert.ok(filtered.includes("لا توجد نتائج مطابقة للفلاتر"), "filtered-empty must not blame the sources");
+    assert.ok(filtered.includes("حتى 4 تصنيفات"), "genre limit hint missing (server caps at 4)");
+    const item = { providerId: "anime4up", providerName: "Anime4Up", title: "One Piece", url: "https://animee4up.com/anime/one-piece/", thumbnail: "", kind: "series" };
+    const mid = renderLibraryPage("anime", [{ providerId: "anime4up", providerName: "Anime4Up", series: [item], error: null }],
+      { page: 20, totalPages: 42, totalCount: 2459, pageItems: [item], basePath: "/library/anime" });
+    assert.ok(mid.includes('href="/library/anime?page=1"'), "pager first-page link missing");
+    assert.ok(mid.includes('href="/library/anime?page=42"'), "pager last-page link missing");
+    assert.ok(mid.includes('aria-current="page">20<'), "pager must mark current page");
+  });
+
+  it("series: genre chips stay in the series' own library, tabs toggle active, relations fallback is called", async () => {
+    const { renderSeriesPage } = await import("../src/ui.js");
+    const donghua = renderSeriesPage(
+      { playlistId: SAMPLE_SERIES.playlistId, providerId: "animxin", sourceType: "provider", sourceUrl: "https://animexin.dev/x/", title: "X", thumbnail: "" },
+      SAMPLE_EPISODES, { inLibrary: false });
+    assert.ok(donghua.includes("PROVIDER_ID === 'animxin' ? '/library/donghua' : '/library/anime'"), "donghua genre chips must open the donghua library");
+    assert.ok(donghua.includes("if(!recsShown)loadRelationsFallback();"), "recommendations fallback must actually run");
+    assert.ok(donghua.includes("querySelectorAll('.app-tabs a')"), "series tabs must move the active state on tap");
+  });
+
+  it("watch: markWatchedEpisode is defined on the watch page (its absence killed player boot)", () => {
+    const html = renderExternalWatchPage(
+      { playlistId: SAMPLE_SERIES.playlistId, title: "X", providerId: "animxin" },
+      { videoId: "DM_" + "b".repeat(24), title: "E1" },
+      [{ videoId: "DM_" + "b".repeat(24), title: "E1" }],
+      { playerId: "xhojl", dailymotionVideoId: "k3bfVnc1ZofnF7Nb81E" });
+    assert.ok(html.includes("function markWatchedEpisode()"), "watch page must define markWatchedEpisode before calling it");
+    assert.ok(html.indexOf("function markWatchedEpisode()") < html.indexOf("markWatchedEpisode();"), "definition must precede the call");
+    const script = (html.match(/<script>([\s\S]*?)<\/script>/) || [null, ""])[1];
+    assert.doesNotThrow(() => new Function(script), "watch script must still parse");
+  });
+});
+
+
+describe("watch page servers: no bad default / no player / deferred (2026-12-17)", () => {
+  const series = { playlistId: "SRC_" + "a".repeat(24), title: "Psyren", providerId: "anime4up" };
+  const episodes = [
+    { videoId: "DM_" + "b".repeat(24), title: "الحلقة 8", episodeNumber: 8, position: 0 },
+    { videoId: "DM_" + "c".repeat(24), title: "الحلقة 9", episodeNumber: 9, position: 1 },
+  ];
+
+  it("selectedPlayerIndex -1 renders chips and episode grid without loading any iframe", () => {
+    const html = renderExternalWatchPage(series, episodes[0], episodes, {
+      players: [
+        { playerType: "embed", label: "MegaMax", serverName: "megamax", embedUrl: "https://megamax.me/iframe/abc", sourceProviderId: "anime4up" },
+        { playerType: "okru", label: "Ok.ru", okruVideoId: "123", embedUrl: "https://ok.ru/videoembed/123", sourceProviderId: "anime4up" },
+      ],
+      selectedPlayerIndex: -1,
+    });
+    assert.ok(html.includes('id="noPlayerBox"'));
+    assert.ok(html.includes("لم نشغّل أيّاً منها تلقائياً"));
+    assert.ok(!html.includes('id="generic_player_iframe"'), "no bad-default iframe loaded");
+    assert.ok(html.includes("player=0"), "manual chip choice still offered");
+    assert.ok(html.includes("الحلقة 9"), "episode grid intact");
+    assert.ok(html.includes("CURRENT_PLAYER_INDEX = -1"));
+  });
+
+  it("empty players renders the watch shell with an honest message, not a broken page", () => {
+    const html = renderExternalWatchPage(series, episodes[0], episodes, {
+      players: [],
+      selectedPlayerIndex: -1,
+      noPlayerMessage: "لا يوجد سيرفر شغال لهذه الحلقة حالياً.",
+    });
+    assert.ok(html.includes('id="noPlayerBox"'));
+    assert.ok(html.includes("لا يوجد سيرفر شغال"));
+    assert.ok(html.includes("الحلقة 9"));
+    assert.ok(!html.includes('id="generic_player_iframe"'));
+  });
+
+  it("deferPlayer withholds iframe src until alternatives resolve", () => {
+    const html = renderExternalWatchPage(series, episodes[0], episodes, {
+      players: [
+        { playerType: "embed", label: "Uqload", serverName: "uqload", embedUrl: "https://uqload.is/e/abc", verified: true, sourceProviderId: "anime4up" },
+      ],
+      selectedPlayerIndex: 0,
+      deferPlayer: true,
+    }, { alternativesUrl: "/api/watch-alternatives?playlist=x&episode=y" });
+    assert.ok(html.includes('data-src="https://uqload.is/e/abc"'), "iframe src deferred");
+    assert.ok(!html.includes('<iframe id="generic_player_iframe" src='), "no eager iframe load");
+    assert.ok(html.includes("PLAYER_DEFERRED = true"));
+    assert.ok(html.includes("activateDeferredPlayer"));
+    assert.ok(html.includes("isBadDefaultJs"));
+  });
+});

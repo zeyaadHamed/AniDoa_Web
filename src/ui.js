@@ -156,7 +156,7 @@ export function logoSVG(size) {
 
 const BASE_CSS = `
 *{box-sizing:border-box}
-:root{--bg:#0A111C;--bg2:#0D1626;--card:#121E2E;--card2:#16263C;--primary:#FF7A1A;--primary-soft:#FF9A4D;--primary-deep:#E65F00;--secondary:#FFB020;--secondary-soft:#FFC24D;--success:#22C55E;--success-soft:#4ADE80;--cyan:#38BDF8;--text:#F2F5F9;--muted:#8B98A9;--faint:#64748B;--border:#24344A;--border-soft:rgba(255,122,26,.35);--danger:#F87171;--radius:10px}
+:root{--bg:#0A111C;--bg2:#0D1626;--card:#121E2E;--card2:#16263C;--primary:#FF7A1A;--primary-soft:#FF9A4D;--primary-deep:#E65F00;--secondary:#FFB020;--secondary-soft:#FFC24D;--success:#22C55E;--success-soft:#4ADE80;--cyan:#38BDF8;--text:#E9EEF5;--muted:#A9B7C8;--faint:#8698AD;--border:#24344A;--border-soft:rgba(255,122,26,.35);--danger:#F87171;--radius:10px}
 html{direction:rtl;overflow-x:clip}
 body{margin:0;font-family:'Cairo',system-ui,-apple-system,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;line-height:1.7;overflow-x:clip}
 a{color:inherit;text-decoration:none}
@@ -427,18 +427,96 @@ footer{border-color:rgba(72,96,128,.25)}
 .genre-tiles{margin:28px 0}.genre-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}@media(min-width:700px){.genre-grid{grid-template-columns:repeat(4,1fr)}}.genre-tile{display:flex;align-items:flex-end;min-height:72px;padding:14px;border-radius:16px;color:#fff;font-weight:800;font-size:18px;text-decoration:none}.app-tabs{display:flex;gap:8px;overflow-x:auto;margin:18px 0}.app-tabs a{padding:10px 18px;border-radius:12px;background:var(--card);color:var(--text);text-decoration:none;font-weight:700;white-space:nowrap}.app-tabs a.active{background:var(--primary);color:#fff}.stats-card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:16px;margin:16px 0}.stats-card h2{margin-top:0}.bottom-nav{position:fixed;bottom:0;inset-inline:0;z-index:50;display:flex;justify-content:space-around;background:rgba(10,17,28,.96);border-top:1px solid var(--border);padding:8px 0 calc(8px + env(safe-area-inset-bottom))}.bottom-nav a{color:var(--muted);text-decoration:none;font-size:12px;font-weight:700;text-align:center}.bottom-nav a span{display:block;font-size:20px}body{padding-bottom:76px}
 .swiper-empty{flex:1;padding:22px;text-align:center;color:var(--muted);background:rgba(18,30,46,.7);border:1px dashed rgba(72,96,128,.4);border-radius:12px}
 .swiper-note{font-size:13px;color:var(--muted);margin:8px 0 0}
+
+/* ===== Calm navy pass (2026-12-17): زياد قال الشكل مش مريح عينه —
+   كحلي غامق هادي، لون مميز واحد، بلا توهّج/تدرّجات صارخة،
+   تباين مريح، مسافات أوسع، أهداف لمس ≥40px، موبايل أولاً. ===== */
+body{background:var(--bg);font-size:16px}
+.container{padding:0 16px 40px}
+header.site{background:rgba(10,17,28,.94);box-shadow:none}
+h1{font-size:26px;line-height:1.45}
+h2{font-size:20px;line-height:1.5}
+.subtitle{color:var(--muted);line-height:1.85}
+.btn{background:#D95D0F;box-shadow:none;min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn:hover{filter:brightness(1.08);box-shadow:none}
+.btn.secondary{background:#E8A33D;color:#241703;box-shadow:none}
+.btn.ghost{background:#101B2B;border:1px solid var(--border)}
+.btn.small{min-height:40px;padding:8px 14px}
+.btn.danger{color:#F0A3A3;border-color:rgba(240,163,163,.45)}
+.nav a{min-height:40px;display:inline-flex;align-items:center;background:transparent;border-color:transparent;color:var(--muted)}
+.nav a:hover{background:#101B2B;border-color:var(--border);color:var(--text)}
+.nav a.active{background:#16263C;border-color:var(--border);color:var(--text)}
+.card,.swiper-card,.rel-card,.trend-card,.ep-item{background:#101B2B;border:1px solid #1E2D44;box-shadow:none}
+.card:hover,.swiper-card:hover{transform:translateY(-2px);border-color:#33507A;box-shadow:0 10px 26px rgba(0,0,0,.35)}
+.card-body{padding:12px 14px 14px}
+.card-title{font-size:15px;line-height:1.65}
+.card-meta{color:var(--muted)}
+.card-actions{flex-wrap:wrap}
+.badge,.badge.green,.score-badge{background:rgba(22,38,60,.85);color:#C9D6E6;border:1px solid #2A3F5E;font-weight:700}
+.episode-badge,.rank-badge,.airing-badge{background:rgba(10,17,28,.9);color:#FFC24D;border:1px solid rgba(255,194,77,.45);font-weight:800}
+.panel,.controls,.stats-card,.auth-wrap,.account-hero,.series-hero{background:#101B2B;border:1px solid #1E2D44;box-shadow:none}
+.chip,.range-tab{min-height:40px;display:inline-flex;align-items:center;background:#0D1726;border-color:#24344A}
+.chip.active,.range-tab.active,.genre-chip input:checked+span{background:#D95D0F;color:#fff;border-color:transparent;box-shadow:none}
+.genre-chip span{min-height:40px;display:inline-flex;align-items:center;background:#0D1726}
+.app-tabs a{min-height:44px;display:inline-flex;align-items:center;background:#101B2B;border:1px solid #1E2D44}
+.app-tabs a.active{background:#D95D0F;color:#fff;border-color:transparent}
+.home-hero{background:#0D1726;border:1px solid #1E2D44;box-shadow:none;min-height:0;padding:32px 36px}
+.home-hero:before,.home-hero:after{display:none}
+.hero-title span{background:none;-webkit-background-clip:initial;background-clip:initial;color:#FFB020;text-shadow:none}
+.hero-kicker,.section-kicker{color:var(--muted);letter-spacing:1.5px}
+.hero-kicker:before{background:#FFB020;box-shadow:none}
+.hero-metrics strong{color:var(--text)}
+.hero-seal{border-color:#2A3F5E;color:#C9D6E6;background:none;box-shadow:none}
+.hero-seal:before,.hero-seal:after{border-color:#22344F}
+.hero-seal span{text-shadow:none}
+.genre-tile{background:#101B2B;border:1px solid #1E2D44;color:var(--text);min-height:64px;align-items:center;font-size:16px}
+.genre-tile:hover{border-color:#D95D0F}
+.player-wrap{border-color:#24344A;box-shadow:0 16px 44px rgba(0,0,0,.45)}
+.ep-num-btn{background:#101B2B;border-color:#24344A;min-height:48px;display:flex;align-items:center;justify-content:center}
+.ep-num-btn.current{background:#D95D0F;color:#fff;box-shadow:none}
+.season-group-head{color:var(--text)}
+.searchbar input,.filter-bar input,.lib-filters select,.auth-wrap input,.field input,.field textarea{background:#0D1726}
+.bottom-nav{background:rgba(10,17,28,.97);padding:6px 0 calc(6px + env(safe-area-inset-bottom))}
+.bottom-nav a{flex:1;min-height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border-radius:10px}
+.bottom-nav a span{font-size:19px;line-height:1.2}
+.bottom-nav a.active{color:#FFB020}
+.avatar-circle{background:#D95D0F}
+.account-stats .stat{background:#0D1726}
+.swiper-arrow{width:42px;height:42px;background:#101B2B}
+.swiper-head h2{font-size:20px}
+:focus-visible{outline:2px solid #FFB020;outline-offset:2px;border-radius:6px}
+#details,#episodes,#related,#library{scroll-margin-top:84px}
+.filter-details{grid-column:1/-1;background:#0D1726;border:1px solid #1E2D44;border-radius:12px;padding:4px 14px 14px}
+.filter-details summary{cursor:pointer;font-weight:800;min-height:44px;display:flex;align-items:center;gap:8px;list-style:none}
+.filter-details summary::-webkit-details-marker{display:none}
+.filter-details summary:after{content:"▾";margin-inline-start:auto;color:var(--muted)}
+.filter-details[open ] summary:after{content:"▴"}
+.filter-hint{color:var(--muted);font-size:13px;margin:0 0 10px}
+.pager .chip{min-width:44px;justify-content:center}
+@media(max-width:720px){
+ .nav{display:none}
+ .header-inner{flex-wrap:nowrap;padding:10px 16px}
+ .home-hero{padding:26px 20px}
+ .hero-seal{display:none}
+ .grid{gap:12px}
+ .container{padding:0 14px 36px}
+ .controls-label{min-width:0;flex-basis:100%}
+ .series-page-actions .btn{flex:1 1 44%}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}.card:hover,.swiper-card:hover{transform:none}}
 `;
 
 function layout(title, bodyHtml, extraScript, activeNav, user) {
   const nav = activeNav || "";
   const navLink = (href, label, key) =>
-    '<a href="' + href + '"' + (nav === key ? ' class="active"' : "") + ">" + label + "</a>";
+    '<a href="' + href + '"' + (nav === key ? ' class="active" aria-current="page"' : "") + ">" + label + "</a>";
   return (
     "<!DOCTYPE html>\n" +
     '<html lang="ar" dir="rtl">\n' +
     "<head>\n" +
     '<meta charset="utf-8">\n' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
+    '<meta name="theme-color" content="#0A111C">\n' +
     "<title>" + escapeHtml(cleanCatalogTitle(title)) + " | AniDoa</title>\n" +
     '<meta name="description" content="AniDoa — مشاهدة الدونغهوا (الأنمي الصيني) بترجمة عربية احترافية بالذكاء الاصطناعي.">\n' +
     '<link rel="icon" href="/favicon.svg" type="image/svg+xml">\n' +
@@ -457,7 +535,11 @@ function layout(title, bodyHtml, extraScript, activeNav, user) {
       : '<div class="account-bar"><a class="btn small ghost" href="/login">تسجيل الدخول</a><a class="btn small" href="/register">حساب جديد</a></div>') +
     "</div></header>\n" +
     '<main class="container">' + bodyHtml + "</main>\n" +
-    '<nav class="bottom-nav"><a href="/"><span>⌂</span>الرئيسية</a><a href="/library/anime"><span>▦</span>الأنمي</a><a href="/library/donghua"><span>▤</span>الدونغهوا</a><a href="' + (user ? "/account" : "/login") + '"><span>◉</span>حسابي</a></nav>' +
+    '<nav class="bottom-nav" aria-label="التنقل الرئيسي">' +
+    '<a href="/"' + (nav === "home" ? ' class="active" aria-current="page"' : "") + '><span>⌂</span>الرئيسية</a>' +
+    '<a href="/library/anime"' + (nav === "anime" ? ' class="active" aria-current="page"' : "") + '><span>▦</span>الأنمي</a>' +
+    '<a href="/library/donghua"' + (nav === "donghua" ? ' class="active" aria-current="page"' : "") + '><span>▤</span>الدونغهوا</a>' +
+    '<a href="' + (user ? "/account" : "/login") + '"><span>◉</span>حسابي</a></nav>' +
     "<footer>صُنع بحب لمحبي الدونغهوا — AniDoa &copy; " + new Date().getFullYear() + " — الترجمة تتم بالذكاء الاصطناعي وقد تحتوي على أخطاء بسيطة.</footer>\n" +
     (extraScript || "") +
     (user ? "<script>var lb=document.getElementById('logoutBtn');if(lb){lb.addEventListener('click',function(){fetch('/api/auth/logout',{method:'POST'}).then(function(){window.location.href='/';});});}</" + "script>" : "") +
@@ -675,7 +757,7 @@ export function renderHome(seriesList, opts) {
     swiperSectionHtml("swiperTopRated", "أعلى تقييم", "تقييمات AnimXin نفسها (من 10) — مرتبة من الأعلى للأقل.", "/library/donghua?order=episodes") +
     "</div>" +
     '<section class="genre-tiles"><h2>الأنواع الشائعة</h2><div class="genre-grid">' +
-    [["أكشن","Action","#E11D48"],["مغامرة","Adventure","#F59E0B"],["كوميديا","Comedy","#EAB308"],["رومانسي","Romance","#EC4899"],["خيال","Fantasy","#8B5CF6"],["فنون قتالية","Martial Arts","#DC2626"],["شونين","Shounen","#2563EB"],["دراما","Drama","#0891B2"]].map(([ar,en,c])=>'<a class="genre-tile" style="background:'+c+'" href="/library/anime?genre='+encodeURIComponent(en)+'">'+ar+'</a>').join("") +
+    [["أكشن","Action"],["مغامرة","Adventure"],["كوميديا","Comedy"],["رومانسي","Romance"],["خيال","Fantasy"],["فنون قتالية","Martial Arts"],["شونين","Shounen"],["دراما","Drama"]].map(([ar,en])=>'<a class="genre-tile" href="/library/anime?genre='+encodeURIComponent(en)+'">'+ar+'</a>').join("") +
     "</div></section>" +
     '<div class="section-kicker">YOUR LIBRARY</div><h1 id="library">مكتبة العوالم</h1>' +
     '<p class="subtitle">' + (user ? "مسلسلاتك المحفوظة في حسابك — تابع المشاهدة من حيث توقفت." : "مسلسلاتك المحفوظة — سجّل دخولك لحفظ مكتبتك ومفضلتك في حسابك.") + "</p>" +
@@ -705,8 +787,8 @@ export function renderHome(seriesList, opts) {
     "function renderSwiper(trackId,cards,emptyText){\n" +
     "  var track=document.getElementById(trackId);\n" +
     "  if(!track)return;\n" +
-    "  if(!cards||!cards.length){track.innerHTML='<div class=\"swiper-empty\">'+catalogEscape(emptyText)+'</div>';return;}\n" +
-    "  track.innerHTML=cards.map(function(c,i){return swiperCardHtml(c,i);}).join('');\n" +"  if(typeof anidoaPosterWatchdog==='function'){setTimeout(anidoaPosterWatchdog,300);setTimeout(anidoaPosterWatchdog,5000);}\n" +
+    "  if(!cards||!cards.length){track.innerHTML='<div class=\"swiper-empty\">'+catalogEscape(emptyText)+'</div>';if(typeof swiperArrowsState==='function')swiperArrowsState(trackId);return;}\n" +
+    "  track.innerHTML=cards.map(function(c,i){return swiperCardHtml(c,i);}).join('');\n" +"  if(typeof swiperArrowsState==='function')swiperArrowsState(trackId);\n" +"  if(typeof anidoaPosterWatchdog==='function'){setTimeout(anidoaPosterWatchdog,300);setTimeout(anidoaPosterWatchdog,5000);}\n" +
     "}\n" +
     "function swiperNav(trackId,dir){\n" +
     "  var track=document.getElementById(trackId);\n" +
@@ -720,7 +802,9 @@ export function renderHome(seriesList, opts) {
     "  var target=Math.min(cards.length-1,Math.max(0,firstVisible+dir*perPage));\n" +
     "  cards[target].scrollIntoView({behavior:'smooth',inline:'start',block:'nearest'});\n" +
     "}\n" +
+    "function swiperArrowsState(trackId){var track=document.getElementById(trackId);if(!track)return;var max=track.scrollWidth-track.clientWidth;var atStart=Math.abs(track.scrollLeft)<=4;var atEnd=max<=4||Math.abs(track.scrollLeft)>=max-4;document.querySelectorAll('.swiper-arrow').forEach(function(b){if(b.getAttribute('data-swiper')!==trackId)return;var d=parseInt(b.getAttribute('data-dir'),10)||1;b.disabled=(d<0?atStart:atEnd);});}\n" +
     "document.querySelectorAll('.swiper-arrow').forEach(function(btn){btn.addEventListener('click',function(){swiperNav(btn.getAttribute('data-swiper'),parseInt(btn.getAttribute('data-dir'),10)||1);});});\n" +
+    "['swiperAnime','swiperDonghua','swiperPopular','swiperTopRated'].forEach(function(id){var t=document.getElementById(id);if(t){t.addEventListener('scroll',function(){swiperArrowsState(id);},{passive:true});swiperArrowsState(id);}});\n" +
     "function fetchLatest(attempt){fetch(\"/api/catalog/latest\").then(function (r) { if(!r.ok)throw new Error('latest '+r.status); return r.json(); }).then(function (data) {\n  var syncEl = document.getElementById('syncStatus');\n  if (syncEl) {\n    if (data.sync && data.sync.ranAt) {\n      var syncDate = new Date(data.sync.ranAt);\n      var failed = (data.sync.catalog || []).filter(function (c) { return c.error; }).length;\n      syncEl.textContent = 'آخر تحديث: ' + syncDate.toLocaleString('ar-EG') + (failed ? ' — بعض المصادر غير متاحة حالياً' : ' — كل المصادر بخير');\n    } else { syncEl.textContent = 'لم يحدث تحديث مجدول بعد — جرّب زر «تحديث الآن».'; }\n  }\n  var animeByProvider = [];\n  var donghua = [];\n  (data.providers || []).forEach(function (provider) {\n    var cards = [];\n    (provider.episodes || []).forEach(function (episode) {\n      var card = { title: episode.title, thumbnail: episode.thumbnail || (episode.seriesUrl ? '/poster-series?provider=' + encodeURIComponent(provider.providerId) + '&url=' + encodeURIComponent(episode.seriesUrl) : ''), href: '/series?provider=' + encodeURIComponent(provider.providerId) + (episode.seriesUrl ? '&url=' + encodeURIComponent(episode.seriesUrl) + '&episodeUrl=' + encodeURIComponent(episode.url) : '&episodeUrl=' + encodeURIComponent(episode.url)), episodeLabel: (typeof episode.episodeNumber === 'number' ? 'الحلقة ' + episode.episodeNumber : ''), source: provider.providerName };\n      if (provider.providerId === 'animxin') donghua.push(card); else cards.push(card);\n    });\n    if (cards.length) animeByProvider.push(cards);\n  });\n  // تناوب المصادر بالتناوب: تجميعها متتابعة ثم قص 30 كان يجعل\n  // السويبر كله Anime4Up فلا تظهر WIT/Shahiid أبداً (فحص 2026-12-13).\n  var anime = [];\n  // ترتيب المصدر الأساسي أولاً (Anime4Up): التناوب كان يدفن كونان\n  // وون بيس بعيداً رغم نزولهما (شكوى زياد 2026-12-14).\n  animeByProvider.forEach(function(cards){ cards.forEach(function(c){ if(anime.length<30) anime.push(c); }); });\n  renderSwiper('swiperAnime', anime.slice(0, 30), 'لا توجد حلقات أنمي بعد — جرّب زر «تحديث الآن».');\n  renderSwiper('swiperDonghua', donghua.slice(0, 30), 'لا توجد حلقات دونغهوا بعد — جرّب زر «تحديث الآن».');\n  if (!anime.length && !donghua.length) {\n    var autoTried = null;\n    try { autoTried = sessionStorage.getItem('anidoa_auto_refresh'); } catch (e) {}\n    if (!autoTried && !(data.sync && data.sync.ranAt)) {\n      try { sessionStorage.setItem('anidoa_auto_refresh', '1'); } catch (e) {}\n      fetch('/api/catalog/refresh-latest', { method: 'POST' }).then(function () { window.location.reload(); }).catch(function () {});\n      return;\n    }\n  }\n}).catch(function () {\n  if(attempt<1){setTimeout(function(){fetchLatest(attempt+1);},1000);return;}\n  renderSwiper('swiperAnime', [], 'تعذّر تحميل أحدث الحلقات — جرّب زر «تحديث الآن».');\n  renderSwiper('swiperDonghua', [], 'تعذّر تحميل أحدث الحلقات — جرّب زر «تحديث الآن».');\n});}\nfetchLatest(0);\n" +
     "fetch('/api/catalog/popular?provider=animxin').then(function (r) { return r.json(); }).then(function (data) {\n  var entries = (data && data.entries) || [];\n  var popular = entries.map(function (e, i) {\n    return { title: e.title, thumbnail: e.thumbnail || '', href: '/series?provider=animxin&url=' + encodeURIComponent(e.url), rank: e.rank || i + 1, source: 'AnimXin' };\n  });\n  renderSwiper('swiperPopular', popular, 'قائمة الرواج غير متاحة حالياً.');\n  var topRated = entries.filter(function (e) { return typeof e.rating === 'number'; }).sort(function (a, b) { return b.rating - a.rating; }).map(function (e) {\n    return { title: e.title, thumbnail: e.thumbnail || '', href: '/series?provider=animxin&url=' + encodeURIComponent(e.url), rating: e.rating, source: 'AnimXin' };\n  });\n  renderSwiper('swiperTopRated', topRated, 'لا توجد تقييمات متاحة حالياً.');\n}).catch(function () {\n  renderSwiper('swiperPopular', [], 'قائمة الرواج غير متاحة حالياً.');\n  renderSwiper('swiperTopRated', [], 'لا توجد تقييمات متاحة حالياً.');\n});\n" +
     "document.getElementById('refreshLatestBtn').addEventListener('click', async function () {\n  var btn = this; btn.disabled = true; btn.textContent = 'جارٍ التحديث...';\n  var syncEl = document.getElementById('syncStatus');\n  try {\n    var res = await fetch('/api/catalog/refresh-latest', { method: 'POST' });\n    var data = await res.json();\n    if (!res.ok) throw new Error((data && data.error) || 'فشل التحديث.');\n    window.location.reload();\n  } catch (err) {\n    if (syncEl) syncEl.textContent = 'فشل التحديث — جرّب لاحقاً.';\n    btn.disabled = false; btn.textContent = 'تحديث الآن';\n  }\n});\n" +
@@ -869,7 +953,8 @@ function relationsLoaderScript() {
     "    if(data.recommendations&&data.recommendations.length){renderRelSection('relRecsSection','relRecs',data.recommendations);recsShown=true;}\n" +
     "    renderRelSection('relRelatedSection','relRelated',data.related);\n" +
     "    }\n" +
-    "  }).catch(function(){});\n" +
+    "    if(!recsShown)loadRelationsFallback();\n" +
+    "  }).catch(function(){loadRelationsFallback();});\n" +
     "}\n" +
     "function markWatchedEpisode(){\n" +
     "  try{\n" +
@@ -1066,28 +1151,34 @@ export function renderLibraryPage(kind, browseResults, opts) {
     for (let p = from; p <= to; p++) {
       pageLinks.push(
         p === page
-          ? '<span class="chip active">' + p + "</span>"
+          ? '<span class="chip active" aria-current="page">' + p + "</span>"
           : '<a class="chip" href="' + basePath + "?page=" + p + filterQuery + '">' + p + "</a>"
       );
     }
     pagerHtml =
-      '<div class="pager" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center;margin:24px 0 8px">' +
+      '<nav class="pager" aria-label="صفحات المكتبة" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center;margin:24px 0 8px">' +
       (page > 1 ? '<a class="chip" href="' + basePath + "?page=" + (page - 1) + filterQuery + '">‹ السابقة</a>' : "") +
+      (from > 1 ? '<a class="chip" href="' + basePath + "?page=1" + filterQuery + '" aria-label="الصفحة الأولى">1</a><span aria-hidden="true">…</span>' : "") +
       pageLinks.join("") +
+      (to < totalPages ? '<span aria-hidden="true">…</span><a class="chip" href="' + basePath + "?page=" + totalPages + filterQuery + '" aria-label="الصفحة الأخيرة">' + totalPages + "</a>" : "") +
       (page < totalPages ? '<a class="chip" href="' + basePath + "?page=" + (page + 1) + filterQuery + '">التالية ›</a>' : "") +
-      "</div>";
+      "</nav>";
   }
+  const hasActiveFilters = selectedGenres.length > 0 || !!filters.source || !!filters.order;
   const body =
     '<section class="lib-hero"><div class="section-kicker">' + (isDonghua ? "DONGHUA LIBRARY" : "ANIME LIBRARY") + "</div>" +
     "<h1>" + title + "</h1>" +
     '<p class="subtitle">' + subtitle + "</p></section>" +
-    '<form id="librarySearch" class="searchbar"><input id="libraryQuery" type="search" minlength="2" placeholder="' + (isDonghua ? "ابحث عن دونغهوا في مصادر الدونغهوا..." : "ابحث عن أنمي في مصادر الأنمي...") + '" aria-label="بحث في المكتبة" required><button class="btn" id="librarySearchBtn" type="submit">بحث</button></form>' +
+    '<form id="librarySearch" class="searchbar"><input id="libraryQuery" type="search" minlength="2" placeholder="' + (isDonghua ? "ابحث عن دونغهوا في مصادر الدونغهوا..." : "ابحث عن أنمي في مصادر الأنمي...") + '" aria-label="بحث في المكتبة" required><button class="btn" id="librarySearchBtn" type="submit">بحث</button><button class="btn ghost" id="librarySearchClear" type="button" style="display:none">مسح</button></form>' +
     '<div id="librarySearchAlert" class="alert"></div><div id="librarySearchResults" class="catalog-results"></div>' +
-    '<form class="lib-filters" method="get" action="' + basePath + '">' +
+    '<form class="lib-filters" id="libraryFilters" method="get" action="' + basePath + '">' +
+    '<details class="filter-details"' + (selectedGenres.length ? " open" : "") + '><summary>التصنيفات' +
+    (selectedGenres.length ? " (" + selectedGenres.length + " مختار)" : "") + "</summary>" +
+    '<p class="filter-hint">اختر حتى 4 تصنيفات — العمل لازم ينتمي لها كلها، وبعدين دوس «تصفية».</p>' +
     '<div class="genre-chips" role="group" aria-label="التصنيفات — اختر أكثر من تصنيف">' +
     [["Action","أكشن"],["Adventure","مغامرات"],["Comedy","كوميديا"],["Drama","دراما"],["Fantasy","فانتازيا"],["Isekai","إيسيكاي"],["Harem","حريم"],["Martial Arts","فنون قتالية"],["Magic","سحر"],["Super Power","قوى خارقة"],["Romance","رومانسي"],["Horror","رعب"],["Mystery","غموض"],["Psychological","نفسي"],["Sci-Fi","خيال علمي"],["Mecha","ميكا"],["Slice of Life","شريحة من الحياة"],["School","مدرسي"],["Sports","رياضة"],["Supernatural","خارق للطبيعة"],["Thriller","إثارة"],["Historical","تاريخي"],["Military","عسكري"],["Space","فضاء"],["Demons","شياطين"],["Vampires","مصاصو دماء"],["Game","ألعاب"],["Music","موسيقى"],["Parody","محاكاة ساخرة"],["Police","بوليسي"],["Samurai","ساموراي"],["Shounen","شونين"],["Shoujo","شوجو"],["Seinen","سينين"],["Josei","جوسي"]]
       .map(([v, label]) => '<label class="genre-chip"><input type="checkbox" name="genre" value="' + v + '"' + (selectedGenres.includes(v) ? " checked" : "") + "><span>" + label + "</span></label>").join("") +
-    "</div>" +
+    "</div></details>" +
     (isDonghua
       ? '<select name="source" aria-label="المصدر"><option value="">المصدر: AnimXin</option></select>'
       : '<select name="source" aria-label="المصدر"><option value="">المصدر: الكل</option>' +
@@ -1097,7 +1188,9 @@ export function renderLibraryPage(kind, browseResults, opts) {
     '<select name="order" aria-label="الترتيب"><option value="">الترتيب: الافتراضي</option>' +
     '<option value="alpha"' + (filters.order === "alpha" ? " selected" : "") + ">أبجدي</option>" +
     '<option value="episodes"' + (filters.order === "episodes" ? " selected" : "") + ">الأكثر حلقات</option></select>" +
-    '<button class="btn" type="submit">تصفية</button></form>' +
+    '<button class="btn" type="submit">تصفية</button>' +
+    (hasActiveFilters ? '<a class="btn ghost" href="' + basePath + '">مسح الفلاتر</a>' : "") +
+    "</form>" +
     (totalCount !== null
       ? '<p class="subtitle">المكتبة: ' + totalCount + " عمل — الصفحة " + page + " من " + totalPages + "</p>"
       : "") +
@@ -1106,7 +1199,9 @@ export function renderLibraryPage(kind, browseResults, opts) {
       : "") +
     (cards.length
       ? '<div class="grid" id="libraryGrid">' + cardsHtml + "</div>" + pagerHtml
-      : '<div class="empty"><b>لا توجد مسلسلات بعد</b>تعذّر جلب قوائم المصادر الآن. حدّث الصفحة بعد قليل.</div>') +
+      : hasActiveFilters
+        ? '<div class="empty"><b>لا توجد نتائج مطابقة للفلاتر</b>جرّب تصنيفات أقل أو <a href="' + basePath + '">امسح الفلاتر</a>.</div>'
+        : '<div class="empty"><b>لا توجد مسلسلات بعد</b>تعذّر جلب قوائم المصادر الآن. حدّث الصفحة بعد قليل.</div>') +
     '<div id="noLibraryResults" class="empty" style="display:none"><b>لا توجد نتائج مطابقة</b>جرّب كلمة بحث أخرى.</div>';
   const script =
     "<script>\n" +
@@ -1122,6 +1217,7 @@ export function renderLibraryPage(kind, browseResults, opts) {
     "  btn.disabled = true; btn.textContent = 'جارٍ البحث...';\n" +
     "  alert.className = 'alert show info'; alert.textContent = 'جارٍ البحث في ' + (SEARCH_SCOPE === 'donghua' ? 'مصادر الدونغهوا' : 'مصادر الأنمي') + '...';\n" +
     "  results.innerHTML = '';\n" +
+    "  document.getElementById('librarySearchClear').style.display = '';\n" +
     "  try {\n" +
     "    var data = null; var lastErr = null;\n" +
     "    for (var attempt = 0; attempt < 2; attempt++) {\n" +
@@ -1156,8 +1252,11 @@ export function renderLibraryPage(kind, browseResults, opts) {
     "    var data = await res.json();\n" +
     "    if (!res.ok) throw new Error(data.error || 'تعذّرت الإضافة.');\n" +
     "    btn.textContent = 'في المكتبة ✓';\n" +
-    "  } catch (err) { btn.disabled = false; btn.textContent = 'إضافة للمكتبة'; }\n" +
+    "  } catch (err) { btn.disabled = false; btn.textContent = 'إضافة للمكتبة'; var a = document.getElementById('librarySearchAlert'); a.className = 'alert show error'; a.textContent = (err && err.message) || 'تعذّرت الإضافة — حاول مجدداً.'; }\n" +
     "});\n" +
+    "document.getElementById('librarySearchClear').addEventListener('click', function () { document.getElementById('libraryQuery').value = ''; document.getElementById('librarySearchResults').innerHTML = ''; var a = document.getElementById('librarySearchAlert'); a.className = 'alert'; a.textContent = ''; this.style.display = 'none'; document.getElementById('libraryQuery').focus(); });\n" +
+    "document.querySelectorAll('#libraryFilters select').forEach(function (sel) { sel.addEventListener('change', function () { document.getElementById('libraryFilters').submit(); }); });\n" +
+    "document.querySelectorAll('#libraryFilters input[name=genre]').forEach(function (box) { box.addEventListener('change', function () { var checked = document.querySelectorAll('#libraryFilters input[name=genre]:checked'); if (checked.length > 4) { box.checked = false; var a = document.getElementById('librarySearchAlert'); a.className = 'alert show info'; a.textContent = 'تقدر تختار حتى 4 تصنيفات بس.'; } }); });\n" +
     "try{var initialQ=new URLSearchParams(location.search).get('q');if(initialQ){document.getElementById('libraryQuery').value=initialQ;document.getElementById('librarySearch').dispatchEvent(new Event('submit',{cancelable:true}));}}catch(e){}\n" +
     "</script>";
   return layout(title, body, script, isDonghua ? "donghua" : "anime", options.user || null);
@@ -1257,7 +1356,7 @@ export function renderSeriesPage(series, episodes, options) {
     '<div id="seriesTrailer"></div>' +
     '<div id="seriesAlert" class="alert"></div>' +
     "</div></section>" +
-    '<nav class="app-tabs"><a class="active" href="#details">التفاصيل</a><a href="#episodes">الحلقات</a><a href="#related">أعمال ذات صلة</a></nav>' +
+    '<nav class="app-tabs" aria-label="أقسام صفحة المسلسل"><a class="active" aria-current="true" href="#details">التفاصيل</a><a href="#episodes">الحلقات</a><a href="#related">أعمال ذات صلة</a></nav>' +
     '<section class="stats-card" id="details"><h2>الإحصائيات</h2><div id="seriesStats">جارٍ تحميل بيانات العمل…</div></section>' +
     seasonsHtml +
     '<div id="episodes"></div>' +
@@ -1285,7 +1384,7 @@ export function renderSeriesPage(series, episodes, options) {
     "  if (bits.length && extra) { extra.innerHTML = bits.join(' · '); extra.style.display = ''; var cd2 = document.getElementById('nextEpCountdown'); if (cd2) { var tick2 = function(){ var ms = Number(cd2.getAttribute('data-at')) - Date.now(); if (ms <= 0) { cd2.textContent = '(نزلت أو على وشك النزول)'; return; } var s = Math.floor(ms/1000), d = Math.floor(s/86400), h = Math.floor(s%86400/3600), m = Math.floor(s%3600/60), sec = s%60; cd2.textContent = '(متبقي ' + (d ? d + ' يوم و' : '') + h + ' ساعة و' + m + ' دقيقة و' + sec + ' ثانية)'; }; tick2(); setInterval(tick2, 1000); } }\n" +
     "  var stats=document.getElementById('seriesStats'); if(stats){var rows=[]; if(meta.score)rows.push('⭐ التقييم: '+(meta.score/10).toFixed(1)+'/10'); if(meta.year)rows.push('📅 السنة: '+meta.year); if(meta.status)rows.push('📺 الحالة: '+(/FINISHED|finished/i.test(meta.status)?'مكتملة':'يعرض حالياً')); if(meta.genres&&meta.genres.length)rows.push('🏷️ الأنواع: '+meta.genres.join('، ')); stats.textContent=rows.length?rows.join(' · '):'لا توجد بيانات إضافية.';}\n" +
     "  var genres = document.getElementById('seriesGenres');\n" +
-    "  if (genres && meta.genres && meta.genres.length) genres.innerHTML = meta.genres.map(function (g) { return '<a class=\"chip\" href=\"/library/anime?genre=' + encodeURIComponent(g) + '\">' + g.replace(/</g, '&lt;') + '</a>'; }).join('');\n" +
+    "  if (genres && meta.genres && meta.genres.length) genres.innerHTML = meta.genres.map(function (g) { return '<a class=\"chip\" href=\"' + (PROVIDER_ID === 'animxin' ? '/library/donghua' : '/library/anime') + '?genre=' + encodeURIComponent(g) + '\">' + g.replace(/</g, '&lt;') + '</a>'; }).join('');\n" +
     "  var syn = document.getElementById('seriesSynopsis');\n" +
     "  if (syn && !syn.textContent.trim() && meta.description) syn.textContent = meta.description;\n" +
     "  if (meta.trailerId && /^[A-Za-z0-9_-]{6,20}$/.test(meta.trailerId)) {\n" +
@@ -1312,6 +1411,7 @@ export function renderSeriesPage(series, episodes, options) {
     "toggleList(document.getElementById('laterBtn'), 'watchLater', '🕐 في مشاهدة لاحقاً', 'مشاهدة لاحقاً');\n" +
     relationsLoaderScript() +
     "loadRelations();\n" +
+    "document.querySelectorAll('.app-tabs a').forEach(function (tab) { tab.addEventListener('click', function () { document.querySelectorAll('.app-tabs a').forEach(function (t) { t.classList.remove('active'); t.removeAttribute('aria-current'); }); tab.classList.add('active'); tab.setAttribute('aria-current', 'true'); }); });\n" +
     "function importSeries() {\n" +
     "  return fetch('/api/catalog/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ providerId: PROVIDER_ID, url: SOURCE_URL, expectedTitle: SERIES_TITLE }) }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); });\n" +
     "}\n" +
@@ -1329,14 +1429,24 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
   const eps = Array.isArray(episodes) ? episodes : [];
   const index = eps.findIndex((item) => item.videoId === episode.videoId);
   const current = index >= 0 ? index : 0;
-  const players = Array.isArray(playerConfig.players) && playerConfig.players.length
+  const players = Array.isArray(playerConfig.players)
     ? playerConfig.players
     : [{ ...playerConfig }];
+  // selectedPlayerIndex = -1 يعني لا افتراضي: كل المشغلات محجوبة/
+  // بايظة على الهاتف (Mega/anime4up/Ok.ru محظور) أو لا مشغل
+  // أصلاً — الصفحة تفتح بالشبكة والأزرار دون تحميل iframe بايظ،
+  // والمستخدم يختار سيرفراً بنفسه (2026-12-17).
   const selectedIndex = Number.isInteger(playerConfig.selectedPlayerIndex)
-    ? Math.max(0, Math.min(playerConfig.selectedPlayerIndex, players.length - 1))
-    : 0;
-  const selected = players[selectedIndex] || players[0];
+    ? Math.max(-1, Math.min(playerConfig.selectedPlayerIndex, players.length - 1))
+    : (players.length ? 0 : -1);
+  const selected = selectedIndex >= 0 ? players[selectedIndex] : null;
   if (selected && !selected.playerType && selected.dailymotionVideoId) selected.playerType = "dailymotion";
+  const deferPlayer = !!playerConfig.deferPlayer && !!selected;
+  const noPlayerMessage = typeof playerConfig.noPlayerMessage === "string" && playerConfig.noPlayerMessage
+    ? playerConfig.noPlayerMessage
+    : players.length
+      ? "كل السيرفرات المتاحة لهذه الحلقة محجوبة أو لا تعمل على الهاتف عادةً، فلم نشغّل أيّاً منها تلقائياً. اختر سيرفراً من الأزرار أسفل المشغل لتجربته بنفسك."
+      : "لا يوجد سيرفر شغال لهذه الحلقة عند المصدر حالياً. جرّب حلقة أخرى من الشبكة أسفل، أو أعد المحاولة لاحقاً.";
   // سقوط المصدر الأساسي: يُقال بصراحة في الصفحة — لا يُعرض البديل
   // وكأنه المصدر الأصلي.
   const primaryUnavailable = !!playerConfig.primaryUnavailable;
@@ -1345,27 +1455,35 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
   const primaryNotice = primaryUnavailable
     ? '<div class="alert show error" style="margin-top:12px">المصدر الأساسي' + (primaryName ? " (" + escapeHtml(primaryName) + ")" : "") + " غير متاح — جرّب البديل" + (playingSource ? ": يُعرض الآن مشغل من " + escapeHtml(playingSource) : "") + ".</div>"
     : "";
-  let playerEmbedUrl = selected.embedUrl || "";
-  if (selected.playerType === "videa" && playerConfig.apiKey) {
+  let playerEmbedUrl = (selected && selected.embedUrl) || "";
+  if (selected && selected.playerType === "videa" && playerConfig.apiKey) {
     const embed = new URL(playerEmbedUrl);
     embed.searchParams.set("enableJsApi", "1");
     embed.searchParams.set("apiKey", playerConfig.apiKey);
     playerEmbedUrl = embed.toString();
   }
-  const isGenericIframe = selected.playerType === "okru" || selected.playerType === "rumble" || selected.playerType === "share4max" || selected.playerType === "odysee" || selected.playerType === "embed" || selected.playerType === "dailymotion";
-  if (selected.playerType === "dailymotion" && !playerEmbedUrl && selected.dailymotionVideoId) {
+  const isGenericIframe = !!selected && (selected.playerType === "okru" || selected.playerType === "rumble" || selected.playerType === "odysee" || selected.playerType === "embed" || selected.playerType === "dailymotion");
+  if (selected && selected.playerType === "dailymotion" && !playerEmbedUrl && selected.dailymotionVideoId) {
     playerEmbedUrl = "https://geo.dailymotion.com/player/" + (selected.playerId || "xhojl") + ".html?video=" + selected.dailymotionVideoId;
   }
-  if (selected.playerType === "dailymotion" && selected.hasArabicTrack && playerEmbedUrl && !playerEmbedUrl.includes("subtitles=")) {
+  if (selected && selected.playerType === "dailymotion" && selected.hasArabicTrack && playerEmbedUrl && !playerEmbedUrl.includes("subtitles=")) {
     playerEmbedUrl += (playerEmbedUrl.includes("?") ? "&" : "?") + "subtitles=ar";
   }
-  const isDirectVideo = selected.playerType === "yandex";
-  const playerMarkup = selected.playerType === "videa"
-    ? '<iframe id="videa_player_iframe" src="' + escapeHtml(playerEmbedUrl) + '" title="Videa player" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen style="width:100%;aspect-ratio:16/9;border:0;background:#000"></iframe>'
+  const isDirectVideo = !!selected && selected.playerType === "yandex";
+  // تأجيل تحميل iframe حتى تصل بدائل WIT/Shahiid: فتح الصفحة على
+  // سيرفر Anime4Up غير مثبت ثم إعادة التوجيه كان يهدر بيانات
+  // الهاتف ويعرض مشغلاً قد يكون محجوباً (Psyren 8 حياً).
+  const iframeSrcAttr = deferPlayer
+    ? 'data-src="' + escapeHtml(playerEmbedUrl) + '"'
+    : 'src="' + escapeHtml(playerEmbedUrl) + '"';
+  const playerMarkup = !selected
+    ? '<div id="noPlayerBox" style="width:100%;aspect-ratio:16/9;background:#000;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px"><p style="margin:0;max-width:560px">' + escapeHtml(noPlayerMessage) + "</p></div>"
+    : selected.playerType === "videa"
+    ? '<iframe id="videa_player_iframe" ' + iframeSrcAttr + ' title="Videa player" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen style="width:100%;aspect-ratio:16/9;border:0;background:#000"></iframe>'
     : isDirectVideo
       ? '<video id="yandex_player" controls preload="metadata" src="' + escapeHtml(playerEmbedUrl) + '" style="width:100%;aspect-ratio:16/9;background:#000"></video>'
       : isGenericIframe
-      ? '<iframe id="generic_player_iframe" src="' + escapeHtml(playerEmbedUrl) + '" title="' + escapeHtml(selected.label || selected.playerType) + ' player" sandbox="allow-scripts allow-same-origin allow-forms allow-presentation" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen style="width:100%;aspect-ratio:16/9;border:0;background:#000"></iframe>'
+      ? '<iframe id="generic_player_iframe" ' + iframeSrcAttr + ' title="' + escapeHtml(selected.label || selected.playerType) + ' player" sandbox="allow-scripts allow-same-origin allow-forms allow-presentation" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen style="width:100%;aspect-ratio:16/9;border:0;background:#000"></iframe>'
       : '<div id="dm-player" style="width:100%;aspect-ratio:16/9;background:#000"></div>';
   const alternativesUrl = typeof watchOpts.alternativesUrl === "string" ? watchOpts.alternativesUrl : "";
   const playerChoices =
@@ -1385,20 +1503,26 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
       ? '<span class="chip" id="altPlayersPending" aria-live="polite">جارٍ جلب سيرفرات بديلة…</span>'
       : "") +
     "</div>" +
-    '<p class="player-note" id="playerNote">المشغل الحالي: ' + escapeHtml(selected.label || selected.playerType) + (selected.sourceProviderName ? " من " + escapeHtml(selected.sourceProviderName) : "") + ". إن لم يعمل، جرّب المشغل التالي من الأزرار أعلاه.</p></div>";
-  const dailymotionBootstrap = 'function startPlayer(){var tag=document.createElement("script");tag.src="https://geo.dailymotion.com/libs/player/' + escapeHtml(selected.playerId) + '.js";tag.onload=function(){if(!window.dailymotion||!window.dailymotion.createPlayer){tryNextPlayer("تعذر تحميل مشغل Dailymotion.");return;}var playerWatchdog=setTimeout(function(){tryNextPlayer("تعذر تشغيل الفيديو داخل AniDoa.");},20000);window.dailymotion.createPlayer("dm-player",{video:' + safeJsonForHtml(selected.dailymotionVideoId || "") + '}).then(function(player){clearTimeout(playerWatchdog);currentPlayer=player;showStatus("المشغل جاهز. جارٍ فحص مسارات الترجمة...","success");player.getState().then(function(state){syncArabicFromTracks(state&&state.videoSubtitlesList||[]);updateSubtitleSourceUI();}).catch(function(){updateSubtitleSourceUI();});setInterval(function(){if(!currentPlayer||stateBusy)return;stateBusy=true;currentPlayer.getState().then(function(state){if(state&&typeof state.videoTime==="number")renderCue(state.videoTime);if(state&&state.videoSubtitlesList){syncArabicFromTracks(state.videoSubtitlesList);}tickCount++;if(tickCount%10===0&&subtitleSource){applySubtitleSource(subtitleSource);}}).catch(function(){}).finally(function(){stateBusy=false;});},300);setTimeout(function(){if(subtitleSource)applySubtitleSource(subtitleSource);},1000);setTimeout(function(){if(subtitleSource)applySubtitleSource(subtitleSource);},3000);}).catch(function(){clearTimeout(playerWatchdog);tryNextPlayer("تعذر تشغيل الفيديو داخل AniDoa.");});};tag.onerror=function(){tryNextPlayer("تعذر تحميل مكتبة المشغل.");};document.head.appendChild(tag);}';
+    '<p class="player-note" id="playerNote">' + (selected
+      ? "المشغل الحالي: " + escapeHtml(selected.serverName || selected.label || selected.playerType) + (selected.sourceProviderName ? " من " + escapeHtml(selected.sourceProviderName) : "") + ". إن لم يعمل، جرّب المشغل التالي من الأزرار أعلاه."
+      : players.length
+        ? "لم يُشغَّل أي سيرفر تلقائياً لأن المتاح محجوب/بايظ على الهاتف عادةً — اختر سيرفراً من الأزرار أعلاه."
+        : "لا سيرفرات متاحة لهذه الحلقة حالياً.") + "</p></div>";
+  const dailymotionBootstrap = 'function startPlayer(){var tag=document.createElement("script");tag.src="https://geo.dailymotion.com/libs/player/' + escapeHtml((selected && selected.playerId) || "xhojl") + '.js";tag.onload=function(){if(!window.dailymotion||!window.dailymotion.createPlayer){tryNextPlayer("تعذر تحميل مشغل Dailymotion.");return;}var playerWatchdog=setTimeout(function(){tryNextPlayer("تعذر تشغيل الفيديو داخل AniDoa.");},20000);window.dailymotion.createPlayer("dm-player",{video:' + safeJsonForHtml((selected && selected.dailymotionVideoId) || "") + '}).then(function(player){clearTimeout(playerWatchdog);currentPlayer=player;showStatus("المشغل جاهز. جارٍ فحص مسارات الترجمة...","success");player.getState().then(function(state){syncArabicFromTracks(state&&state.videoSubtitlesList||[]);updateSubtitleSourceUI();}).catch(function(){updateSubtitleSourceUI();});setInterval(function(){if(!currentPlayer||stateBusy)return;stateBusy=true;currentPlayer.getState().then(function(state){if(state&&typeof state.videoTime==="number")renderCue(state.videoTime);if(state&&state.videoSubtitlesList){syncArabicFromTracks(state.videoSubtitlesList);}tickCount++;if(tickCount%10===0&&subtitleSource){applySubtitleSource(subtitleSource);}}).catch(function(){}).finally(function(){stateBusy=false;});},300);setTimeout(function(){if(subtitleSource)applySubtitleSource(subtitleSource);},1000);setTimeout(function(){if(subtitleSource)applySubtitleSource(subtitleSource);},3000);}).catch(function(){clearTimeout(playerWatchdog);tryNextPlayer("تعذر تشغيل الفيديو داخل AniDoa.");});};tag.onerror=function(){tryNextPlayer("تعذر تحميل مكتبة المشغل.");};document.head.appendChild(tag);}';
   const videaBootstrap = 'function startPlayer(){var key=' + safeJsonForHtml(playerConfig.apiKey || "") + ';if(!key){showStatus("مشغل Videa ظاهر، لكن مزامنة الترجمة تحتاج مفتاح PlayerAPI مجاني من Videa مع السماح بدومين موقعك.","info");var mb=document.getElementById("manualBtn");if(mb)mb.disabled=true;return;}var videaWatchdog=setTimeout(function(){tryNextPlayer("تعذر تشغيل الفيديو داخل AniDoa.");},20000);window.videaPlayerAPILoaded=function(){try{currentPlayer=new VIDEA.VideaPlayer({iframeID:"videa_player_iframe",events:{onReady:function(){clearTimeout(videaWatchdog);showStatus("مشغل Videa جاهز والترجمة متزامنة.","success");updateSubtitleSourceUI();setInterval(function(){if(!currentPlayer||stateBusy)return;stateBusy=true;try{var time=currentPlayer.getCurrentTime();if(typeof time==="number")renderCue(time);}catch(e){}finally{stateBusy=false;}},300);},onKeyError:function(){tryNextPlayer("مفتاح Videa غير صحيح أو الدومين غير مسموح به.");var mb=document.getElementById("manualBtn");if(mb)mb.disabled=true;}}});}catch(e){tryNextPlayer("تعذر تهيئة Videa PlayerAPI.");}};var api=document.createElement("script");api.src="https://videa.hu/static/api/player_api_v1.0.3.js?key="+encodeURIComponent(key)+"&callback=videaPlayerAPILoaded";api.onerror=function(){tryNextPlayer("تعذر تحميل Videa PlayerAPI.");};document.head.appendChild(api);}';
   // "المشغل جاهز" تُقال فقط لمشغل متحقَّق منه فعلاً (فحص HEAD/GET ناجح)
   // — مشغل غير متحقَّق منه يُعرض بنص صريح أنه قد لا يعمل، حتى لا
   // يطمئن المستخدم لمشغل لا يشتغل (Share4Max كان يقول "جاهز" ثم
   // يخطف التبويب كله إلى إعلان خارجي).
-  const genericBootstrap = selected.verified
+  const genericBootstrap = !selected
+    ? 'function startPlayer(){showStatus(' + safeJsonForHtml(noPlayerMessage) + ',"error");updateSubtitleSourceUI();}'
+    : selected.verified
     ? 'function startPlayer(){showStatus("المشغل جاهز — يُعرض فيديو المصدر داخل AniDoa.","success");updateSubtitleSourceUI();startGenericTimerTicker();}'
     : 'function startPlayer(){showStatus("هذا المشغل لم يُتحقَّق منه — إن لم يعمل، جرّب المشغل التالي من الأزرار أعلاه.","info");updateSubtitleSourceUI();startGenericTimerTicker();}';
   // Yandex: عنصر <video> أصلي — يوفّر currentTime، فترجمة AniDoa
   // المتزامنة تعمل عليه (لا مسار Dailymotion هنا).
   const yandexBootstrap = 'function startPlayer(){var v=document.getElementById("yandex_player");if(!v){tryNextPlayer("تعذر تحميل مشغل Yandex.");return;}v.addEventListener("error",function(){tryNextPlayer("تعذر تشغيل الفيديو داخل AniDoa.");});v.addEventListener("loadedmetadata",function(){showStatus("مشغل Yandex جاهز — الترجمة المتزامنة من AniDoa تعمل عليه.","success");updateSubtitleSourceUI();});setInterval(function(){if(!v||stateBusy)return;stateBusy=true;try{if(typeof v.currentTime==="number")renderCue(v.currentTime);}catch(e){}finally{stateBusy=false;}},300);if(subtitleSource)applySubtitleSource(subtitleSource);}';
-  const playerBootstrap = selected.playerType === "videa" ? videaBootstrap : isDirectVideo ? yandexBootstrap : genericBootstrap;
+  const playerBootstrap = selected && selected.playerType === "videa" ? videaBootstrap : isDirectVideo ? yandexBootstrap : genericBootstrap;
   const showSubtitleTools = (series.providerId || episode.providerId || "") === "animxin";
   const body =
     '<a class="btn small ghost" href="/series?playlist=' + encodeURIComponent(series.playlistId) + '" style="margin-top:16px;display:inline-block">← العودة إلى صفحة المسلسل</a>' +
@@ -1407,7 +1531,7 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
     '<div class="player-wrap">' + playerMarkup +
     '<div class="subtitle-overlay" id="subtitleOverlay" aria-live="off"><span id="subtitleText" style="display:none"></span></div></div>' +
     playerChoices +
-    '<div id="subStatus" class="alert info show" style="margin-top:12px">جارٍ تشغيل مشغل المصدر...</div>' +
+    '<div id="subStatus" class="alert info show" style="margin-top:12px">' + (deferPlayer ? "جارٍ جلب سيرفرات WIT وShahiid البديلة قبل التشغيل…" : selected ? "جارٍ تشغيل مشغل المصدر..." : escapeHtml(noPlayerMessage)) + "</div>" +
     (showSubtitleTools ? '<div class="controls">' +
     '<div class="controls-row"><span class="controls-label">مصدر الترجمة</span><button class="chip" id="srcDmBtn" type="button" disabled>التلقائية من Dailymotion</button><button class="chip" id="srcAiBtn" type="button">ترجمة AniDoa</button><span id="srcNote" class="subtitle"></span></div>' +
     '<div class="controls-row"><span class="controls-label">الترجمة العربية</span><button class="chip" id="fontDown" type="button">− تصغير</button><button class="chip" id="fontUp" type="button">+ تكبير</button><button class="chip" id="syncMinus" type="button">− 0.5 ثانية</button><span id="syncLabel" class="sync-value">0.0s</span><button class="chip" id="syncPlus" type="button">+ 0.5 ثانية</button><button class="chip" id="timerPlayBtn" type="button" style="display:none">▶ تشغيل الترجمة</button><button class="chip" id="timerResetBtn" type="button" style="display:none">↺ من البداية</button><button class="chip" id="timerStallBtn" type="button" style="display:none">⏸ الفيديو واقف؟ أوقف المؤقّت</button><span id="timerElapsed" class="sync-value" style="display:none">الوقت: 0:00</span></div>' +
@@ -1447,8 +1571,11 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
     "function showStatus(message, kind) { var el=document.getElementById(\"subStatus\"); el.textContent=message; el.className=\"alert show \"+(kind||\"info\"); }\n" +
     "function onEl(id,ev,fn){var el=document.getElementById(id);if(el)el.addEventListener(ev,fn);}\n" +
     "var ALTERNATIVES_URL = " + safeJsonForHtml(alternativesUrl) + "; var ALTERNATIVES_LOADED = false;\n" +
-    "function playerKeyOf(p){if(!p)return '';return p.playerType+':'+(p.dailymotionVideoId||p.videaVideoId||p.okruVideoId||p.rumbleVideoId||p.share4maxVideoId||p.odyseeVideoId||p.yandexVideoId||p.embedUrl||'');}\n" +
-    "function loadAlternativePlayers(){if(!ALTERNATIVES_URL)return;var pending=document.getElementById('altPlayersPending');fetch(ALTERNATIVES_URL).then(function(r){return r.json().then(function(d){return {ok:r.ok,data:d};});}).then(function(result){if(!result.ok||!result.data||!Array.isArray(result.data.players)||!result.data.players.length)throw new Error('no alternatives');var currentKey=playerKeyOf(PLAYERS[CURRENT_PLAYER_INDEX]);var merged=result.data.players;var newIndex=-1;for(var i=0;i<merged.length;i++){if(playerKeyOf(merged[i])===currentKey){newIndex=i;break;}}var cur=PLAYERS[CURRENT_PLAYER_INDEX];var curBad=!cur||/megamax/i.test((cur.serverName||'')+' '+(cur.label||'')+' '+(cur.embedUrl||''))||String(cur.embedUrl||'').indexOf('mega'+'.nz')>=0||/^anime4up[123]$/i.test(cur.serverName||'')||(cur.playerType==='okru'&&cur.sourceProviderId!=='shahiid');PLAYERS=merged;ALTERNATIVES_LOADED=true;var curRest=cur&&cur.sourceProviderId!=='witanime'&&cur.sourceProviderId!=='shahiid'&&!(cur.playerType==='dailymotion'&&cur.hasArabicTrack);var topBetter=merged.length&&(merged[0].sourceProviderId==='witanime'||merged[0].sourceProviderId==='shahiid');if((curBad||(curRest&&topBetter))&&merged.length&&playerKeyOf(merged[0])!==currentKey){window.location.href='/watch?playlist='+encodeURIComponent(PLAYLIST_ID)+'&episode='+encodeURIComponent(CURRENT_VIDEO_ID)+'&player=0';return;}if(newIndex>=0)CURRENT_PLAYER_INDEX=newIndex;var row=document.getElementById('playerChipsRow');if(!row)return;row.innerHTML='<span class=\"controls-label\">مصادر التشغيل</span>';merged.forEach(function(item,idx){var a=document.createElement('a');a.className='chip'+(idx===CURRENT_PLAYER_INDEX?' active':'');a.href='/watch?playlist='+encodeURIComponent(PLAYLIST_ID)+'&episode='+encodeURIComponent(CURRENT_VIDEO_ID)+'&player='+idx;a.textContent=(item.serverName||item.label||item.playerType)+' '+(idx+1)+(item.sourceProviderName?' • '+item.sourceProviderName:'')+(item.verified?' ✓':'')+(item.hasArabicTrack?' • عربي ✓':'');row.appendChild(a);});if(merged.length>1){var b=document.createElement('button');b.className='chip';b.id='nextPlayerBtn';b.type='button';b.textContent='جرّب المشغل التالي';b.addEventListener('click',function(){tryNextPlayer('');});row.appendChild(b);}var note=document.getElementById('playerNote');if(note&&newIndex>0)note.textContent='وصلت سيرفرات بديلة أعلى أولوية — المشغل الحالي شغال، ولو عايز الأفضل دوس أول زر فوق.';}).catch(function(){if(pending)pending.textContent='تعذر جلب سيرفرات بديلة إضافية — المشغلات الحالية متاحة.';});}\n" +
+    "function playerKeyOf(p){if(!p)return '';return p.playerType+':'+(p.dailymotionVideoId||p.videaVideoId||p.okruVideoId||p.rumbleVideoId||p.odyseeVideoId||p.yandexVideoId||p.embedUrl||'');}\n" +
+    "var PLAYER_DEFERRED = " + (deferPlayer ? "true" : "false") + ";\n" +
+    "function isBadDefaultJs(p){if(!p)return true;var hay=((p.serverName||'')+' '+(p.label||'')+' '+(p.embedUrl||'')).toLowerCase();if(p.blocked||/share4max|mp4upload|megamax/.test(hay))return true;if(hay.indexOf('mega'+'.nz')>=0||/^mega(\\s*\\d*)?$/.test(p.serverName||'')||p.label==='Mega'||p.label==='Anime4Up')return true;if(/^anime4up[123]$/i.test(p.serverName||''))return true;if(p.playerType==='okru'&&p.sourceProviderId!=='shahiid')return true;return false;}\n" +
+    "function activateDeferredPlayer(){if(!PLAYER_DEFERRED)return;PLAYER_DEFERRED=false;var f=document.getElementById('generic_player_iframe')||document.getElementById('videa_player_iframe');if(f&&f.getAttribute('data-src')){f.src=f.getAttribute('data-src');f.removeAttribute('data-src');}if(typeof startPlayer==='function')startPlayer();}\n" +
+    "function loadAlternativePlayers(){if(!ALTERNATIVES_URL){activateDeferredPlayer();return;}var pending=document.getElementById('altPlayersPending');fetch(ALTERNATIVES_URL).then(function(r){return r.json().then(function(d){return {ok:r.ok,data:d};});}).then(function(result){if(!result.ok||!result.data||!Array.isArray(result.data.players)||!result.data.players.length)throw new Error('no alternatives');var cur=PLAYERS[CURRENT_PLAYER_INDEX];var currentKey=playerKeyOf(cur);var merged=result.data.players;var newIndex=-1;for(var i=0;i<merged.length;i++){if(playerKeyOf(merged[i])===currentKey){newIndex=i;break;}}var curBad=isBadDefaultJs(cur);PLAYERS=merged;ALTERNATIVES_LOADED=true;var curRest=cur&&cur.sourceProviderId!=='witanime'&&cur.sourceProviderId!=='shahiid'&&!(cur.playerType==='dailymotion'&&cur.hasArabicTrack);var top=merged[0];var topBetter=top&&!isBadDefaultJs(top)&&(top.sourceProviderId==='witanime'||top.sourceProviderId==='shahiid'||curBad);if((curBad||(curRest&&topBetter))&&top&&!isBadDefaultJs(top)&&playerKeyOf(top)!==currentKey){window.location.href='/watch?playlist='+encodeURIComponent(PLAYLIST_ID)+'&episode='+encodeURIComponent(CURRENT_VIDEO_ID)+'&player=0';return;}if(newIndex>=0)CURRENT_PLAYER_INDEX=newIndex;var row=document.getElementById('playerChipsRow');if(row){row.innerHTML='<span class=\"controls-label\">مصادر التشغيل</span>';merged.forEach(function(item,idx){var a=document.createElement('a');a.className='chip'+(idx===CURRENT_PLAYER_INDEX?' active':'');a.href='/watch?playlist='+encodeURIComponent(PLAYLIST_ID)+'&episode='+encodeURIComponent(CURRENT_VIDEO_ID)+'&player='+idx;a.textContent=(item.serverName||item.label||item.playerType)+' '+(idx+1)+(item.sourceProviderName?' • '+item.sourceProviderName:'')+(item.verified?' ✓':'')+(item.hasArabicTrack?' • عربي ✓':'');row.appendChild(a);});if(merged.length>1){var b=document.createElement('button');b.className='chip';b.id='nextPlayerBtn';b.type='button';b.textContent='جرّب المشغل التالي';b.addEventListener('click',function(){tryNextPlayer('');});row.appendChild(b);}}var note=document.getElementById('playerNote');if(note&&CURRENT_PLAYER_INDEX<0&&top&&!isBadDefaultJs(top))note.textContent='وصلت سيرفرات بديلة شغالة — دوس أول زر فوق للتشغيل.';else if(note&&newIndex>0)note.textContent='وصلت سيرفرات بديلة أعلى أولوية — المشغل الحالي شغال، ولو عايز الأفضل دوس أول زر فوق.';activateDeferredPlayer();}).catch(function(){if(pending)pending.textContent='تعذر جلب سيرفرات بديلة إضافية — المشغلات الحالية متاحة.';activateDeferredPlayer();});}\n" +
     "function tryNextPlayer(message) {\n" +
     "  timerBase=0;timerRunning=false;updateTimerButtons();\n" +
     "  var next = CURRENT_PLAYER_INDEX + 1;\n" +
@@ -1465,7 +1592,7 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
     "function arabicDmVideoId(){for(var i=0;i<PLAYERS.length;i++){if(PLAYERS[i].hasArabicTrack&&PLAYERS[i].dailymotionVideoId)return PLAYERS[i].dailymotionVideoId;}return \"\";}\n" +
     "function loadCachedSubtitles(){var dmId=arabicDmVideoId();var subUrl=\"/api/subtitles?videoId=\"+encodeURIComponent(CURRENT_VIDEO_ID)+\"&playlist=\"+encodeURIComponent(PLAYLIST_ID)+(dmId?\"&dmVideoId=\"+encodeURIComponent(dmId):\"\");return fetch(subUrl).then(function(r){return r.json().then(function(d){return {ok:r.ok,data:d};});}).then(function(result){if(result.ok&&Array.isArray(result.data.subtitles)){subtitles=result.data.subtitles;if(typeof result.data.offset===\"number\"&&isFinite(result.data.offset)){offset=result.data.offset;updateSync();}var dlb=document.getElementById(\"downloadSrtBtn\");if(dlb)dlb.disabled=!subtitles.length;showStatus(\"تم تحميل الترجمة العربية المحفوظة (\"+subtitles.length+\" سطراً).\",\"success\");if(subtitleSource){applySubtitleSource(subtitleSource);}else{showStatus(result.data.error||\"لا توجد ترجمة محفوظة بعد. يمكنك رفع ملف SRT أو VTT.\",\"info\");}}}).catch(function(){showStatus(\"تعذر تحميل الترجمة المحفوظة.\",\"error\");});}\n" +
     "function syncArabicFromTracks(tracks){\n  tracks=tracks||[];\n  var before=playerHasArabic;\n  playerHasArabic=playerHasArabic||tracks.indexOf(\"ar\")!==-1;\n  if(tracks.length&&tracks.indexOf(\"ar\")===-1){playerHasArabic=false;}\n  if(playerHasArabic!==before){updateSubtitleSourceUI();}\n}\n" +
-    "function isGenericIframePlayer(){var p=PLAYERS[CURRENT_PLAYER_INDEX];return !!p&&(p.playerType===\"okru\"||p.playerType===\"rumble\"||p.playerType===\"share4max\"||p.playerType===\"odysee\"||p.playerType===\"embed\");}\n" +
+    "function isGenericIframePlayer(){var p=PLAYERS[CURRENT_PLAYER_INDEX];return !!p&&(p.playerType===\"okru\"||p.playerType===\"rumble\"||p.playerType===\"odysee\"||p.playerType===\"embed\");}\n" +
     "function timerNow(){return timerBase+(timerRunning?(Date.now()-timerStartedAt)/1000:0);}\n" +
     "function formatTimerElapsed(s){s=Math.max(0,Math.floor(s));var m=Math.floor(s/60);var ss=s%60;return m+\":\"+(ss<10?\"0\":\"\")+ss;}\n" +"function updateTimerElapsed(){var el=document.getElementById(\"timerElapsed\");if(el)el.textContent=\"الوقت: \"+formatTimerElapsed(timerNow());}\n" +"function startGenericTimerTicker(){if(timerInterval||!isGenericIframePlayer()||!genericPlayerLoaded)return;timerInterval=setInterval(function(){if(overlayEnabled)renderCue(timerNow());updateTimerElapsed();},300);}\n" +
     "function updateTimerButtons(){var play=document.getElementById(\"timerPlayBtn\"),reset=document.getElementById(\"timerResetBtn\"),stall=document.getElementById(\"timerStallBtn\"),elapsed=document.getElementById(\"timerElapsed\"),show=isGenericIframePlayer()&&subtitles.length>0&&subtitleSource===\"ai\";if(play)play.style.display=show?\"\":\"none\";if(reset)reset.style.display=show?\"\":\"none\";if(stall)stall.style.display=show?\"\":\"none\";if(elapsed)elapsed.style.display=show?\"\":\"none\";if(play)play.textContent=timerRunning?\"⏸ إيقاف الترجمة مؤقتاً\":\"▶ تشغيل الترجمة\";updateTimerElapsed();}\n" +
@@ -1527,10 +1654,11 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
     "var nextPlayerBtn=document.getElementById('nextPlayerBtn'); if(nextPlayerBtn){nextPlayerBtn.addEventListener('click',function(){tryNextPlayer('');});}\n" +
     "onEl('manualBtn','click',async function(){var btn=this;var alert=document.getElementById('manualAlert');var text=document.getElementById('srtText').value.trim();if(!text||text.length<10){alert.className='alert show error';alert.textContent='ارفع ملف SRT أو الصق الترجمة أولاً.';return;}btn.disabled=true;btn.textContent='جارٍ الترجمة...';try{var response=await fetch('/api/translate-manual',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({videoId:CURRENT_VIDEO_ID,playlistId:PLAYLIST_ID,srtText:text})});var data=await response.json();if(!response.ok)throw new Error(data.error||'فشلت الترجمة.');subtitles=Array.isArray(data.subtitles)?data.subtitles:[];var dlb2=document.getElementById('downloadSrtBtn');if(dlb2)dlb2.disabled=!subtitles.length;alert.className='alert show success';alert.textContent='تمت ترجمة الملف وحفظه ('+subtitles.length+' سطراً).';showStatus('الترجمة العربية جاهزة ومتزامنة مع الفيديو.','success');}catch(error){alert.className='alert show error';alert.textContent=error.message||'فشلت الترجمة.';}finally{btn.disabled=false;btn.textContent='ترجم الآن';}});\n" +
     "onEl('downloadSrtBtn','click',function(){if(!subtitles.length)return;var lines=[];function stamp(s){var ms=Math.max(0,Math.round(s*1000));var h=Math.floor(ms/3600000);var m=Math.floor((ms%3600000)/60000);var sec=Math.floor((ms%60000)/1000);var milli=ms%1000;return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(sec).padStart(2,'0')+','+String(milli).padStart(3,'0');}subtitles.forEach(function(cue,i){lines.push(String(i+1),stamp(cue.start+offset)+' --> '+stamp(cue.end+offset),cue.text,'');});var blob=new Blob(['\\uFEFF'+lines.join('\\n')],{type:'text/plain;charset=utf-8'});var url=URL.createObjectURL(blob);var a=document.createElement('a');a.href=url;a.download='AniDoa-'+CURRENT_VIDEO_ID+'.srt';a.click();URL.revokeObjectURL(url);});\n" +
+    "function markWatchedEpisode(){try{var last=localStorage.getItem('anidoa_last_'+PLAYLIST_ID);if(!last)return;var btn=document.querySelector('.ep-num-btn[data-video=\""+'"+last+"'+"\"]');if(btn)btn.classList.add('watched');}catch(e){}}\n" +
     "markWatchedEpisode();\n" +
     "try{updateSubtitleSourceUI();}catch(e){}\n" +
     "try{if(PROVIDER_ID==='animxin')loadCachedSubtitles();}catch(e){}\n" +
-    "if(typeof startPlayer===\"function\"){startPlayer();}else{showStatus(\"تعذر تهيئة المشغل.\",\"error\");}\n" +
+    "if(PLAYER_DEFERRED){showStatus(\"جارٍ جلب سيرفرات WIT وShahiid البديلة قبل التشغيل…\",\"info\");}else if(typeof startPlayer===\"function\"){startPlayer();}else{showStatus(\"تعذر تهيئة المشغل.\",\"error\");}\n" +
     "try{loadAlternativePlayers();}catch(e){}\n" +
     "</script>";
 
