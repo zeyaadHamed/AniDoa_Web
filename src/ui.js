@@ -735,7 +735,7 @@ export function witClientIngestScript(seriesUrl) {
   "doc.querySelectorAll('a[href]').forEach(function(a){var u;try{u=new URL(a.getAttribute('href'),TARGET);}catch(e){return;}if(u.hostname!=='witanime.site')return;\n" +
   "var sm=u.pathname.match(/^\\/anime\\/([^/]+)\\/?$/);var wm=u.pathname.match(/^\\/watch\\/([^/]+)\\/(\\d+)\\/?$/);\n" +
   "var text=(a.textContent||'').replace(/\\s+/g,' ').trim();\n" +
-  "var img=a.querySelector('img');var thumb=img?(img.getAttribute('src')||img.getAttribute('data-src')||''):'';\n" +
+  "var img=a.querySelector('img');var thumb=img?(img.getAttribute('src')||img.getAttribute('data-src')||img.getAttribute('data-lazy-src')||((img.getAttribute('srcset')||'').split(',')[0]||'').trim().split(' ')[0]||''):'';if(!thumb){var bg=(a.getAttribute('style')||'')+((a.querySelector('[style]')||{}).getAttribute?a.querySelector('[style]').getAttribute('style'):'');var bm=bg.match(/url\\(['\"]?([^'\")]+)/);if(bm)thumb=bm[1];}\n" +
   "try{thumb=thumb?new URL(thumb,TARGET).toString():'';}catch(e){thumb='';}\n" +
   "if(sm){var slug=decodeURIComponent(sm[1]);var title=text.replace(/\\s*(TV|فيلم|مستمر|مكتمل)\\b.*$/,'').trim();\n" +
   "if(title.length>=2&&!/^(شاهد الآن|الحلقة)/.test(title)&&!series[slug])series[slug]={url:'https://witanime.site/anime/'+encodeURIComponent(slug)+'/',title:title.slice(0,200),thumbnail:thumb};\n" +
@@ -749,7 +749,7 @@ export function witClientIngestScript(seriesUrl) {
   "if(!seriesList.length&&!latest.length)throw new Error('empty');\n" +
   "return fetch('/api/wit/ingest',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({series:seriesList,latest:latest})}).then(function(r){return r.json();});\n" +
   "}).then(function(res){if(res&&res.changed){var note=document.getElementById('witClientNote');if(note)note.textContent='اتحدّثت قاعدة WIT من متصفحك من الموقع الأصلي.';\n" +
-  "if(TARGET!=='https://witanime.site/'&&!sessionStorage.getItem('anidoa_wit_reloaded_'+TARGET)){try{sessionStorage.setItem('anidoa_wit_reloaded_'+TARGET,'1');}catch(e){}location.reload();}}}).catch(function(){\n" +
+  "if(!sessionStorage.getItem('anidoa_wit_reloaded_'+TARGET)){try{sessionStorage.setItem('anidoa_wit_reloaded_'+TARGET,'1');}catch(e){}location.reload();}}}).catch(function(){\n" +
   "var note=document.getElementById('witClientNote');if(note)note.textContent='تعذر قراءة WIT الأصلي من متصفحك (قد يكون CORS أو حجب من WIT) — المعروض من قاعدة الكتالوج المحفوظة، ومفيش مرآة بديلة.';});\n" +
   "}catch(e){}})();\n</script>";
 }

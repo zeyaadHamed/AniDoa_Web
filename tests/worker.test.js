@@ -2987,14 +2987,14 @@ test("GET /library/anime is WIT-only, excludes donghua titles, merges the catalo
     assert.ok(!/Anime4Up|Shahiid/.test(html1), "removed providers must not appear in the anime library");
     assert.match(html1, /One Piece/);
     assert.match(html1, /Naruto/);
-    assert.match(html1, /Index Anime 001/);
+    assert.match(html1, /Index Anime 065/);
     assert.match(html1, /href="\/library\/anime\?page=2"/);
 
     const page2 = await worker.fetch(new Request("https://anidoa.test/library/anime?page=2"), env);
     const html2 = await page2.text();
     assert.equal(page2.status, 200);
     assert.match(html2, /الصفحة 2 من 2/);
-    assert.match(html2, /Index Anime 065/);
+    assert.match(html2, /Index Anime 001/);
     assert.match(html2, /href="\/library\/anime\?page=1"/);
   } finally {
     globalThis.fetch = originalFetch;

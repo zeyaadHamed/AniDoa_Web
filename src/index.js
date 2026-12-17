@@ -2475,13 +2475,44 @@ async function fetchSeriesMeta(env, title) {
   return meta;
 }
 
+async function fillAnimePosters(env, items) {
+  const missing = items.filter((i) => i && !i.thumbnail && i.title);
+  for (let i = 0; i < missing.length; i += 10) {
+    await Promise.all(missing.slice(i, i + 10).map(async (item) => {
+      const clean = seriesSearchQuery(String(item.title).trim().slice(0, 200));
+      if (!clean) return;
+      const key = "poster:title:v1:" + (await stableSourceId("", clean.toLowerCase()));
+      const cached = await kvGetJson(env, key).catch(() => null);
+      if (cached && cached.url) { item.thumbnail = cached.url; return; }
+      if (cached && cached.url === "") return;
+      try {
+        const res = await fetch("https://kitsu.io/api/edge/anime?filter[text]=" + encodeURIComponent(clean) + "&page[limit]=5&fields[anime]=canonicalTitle,titles,posterImage", { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(5000) });
+        let url = "";
+        if (res.ok) {
+          const data = await res.json();
+          const wanted = normalizeSeriesName(clean);
+          for (const entry of (data.data || [])) {
+            const a = entry.attributes || {};
+            const names = [a.canonicalTitle, a.titles && a.titles.en_jp, a.titles && a.titles.en].filter(Boolean);
+            if (names.some((n) => normalizeSeriesName(n) === wanted)) {
+              url = (a.posterImage && (a.posterImage.large || a.posterImage.medium || a.posterImage.original)) || "";
+              break;
+            }
+          }
+        }
+        if (url) item.thumbnail = url;
+        await kvPutNonEssential(env, key, { url }, { expirationTtl: url ? 30*24*3600 : 24*3600 }).catch(() => {});
+      } catch {}
+    }));
+  }
+}
 async function handleLibrary(kind, env, page, user, filters) {
   // كاش HTML للمكتبة (شكوى بطء 2026-12-13: 6.8 ثانية): بناء
   // الصفحة يقرأ فهارس آلاف العناوين ويدمجها كل زيارة. الصفحة
   // نفسها لكل الزوار عدا أفاتار الهيدر، فتُكاشَج 30 دقيقة لكل
   // حالة مستخدم — قراءة KV واحدة بدل عشرات وحساب ثقيل.
   const cacheFilters = filters || {};
-  const cacheKey = "libpage:v5:" + kind + ":" + (page || 1) + ":" +
+  const cacheKey = "libpage:v6:" + kind + ":" + (page || 1) + ":" +
     (Array.isArray(cacheFilters.genre) ? cacheFilters.genre.join(",") : cacheFilters.genre || "") + ":" +
     (cacheFilters.source || "") + ":" + (cacheFilters.order || "") + ":" +
     (user ? user.username : "guest");
@@ -2533,7 +2564,8 @@ async function handleLibrary(kind, env, page, user, filters) {
   const indexed = deduped
     .filter((item) => item.fromIndex)
     .sort((a, b) => String(a.title).localeCompare(String(b.title)));
-  const ordered = [...scraped, ...indexed].map((item) => ({
+  const indexedByCount = [...indexed].sort((a,b)=>((b.latestEpisode||b.episodeCount||0)-(a.latestEpisode||a.episodeCount||0))||((b.year||0)-(a.year||0))||String(a.title).localeCompare(String(b.title)));
+  const ordered = [...scraped, ...indexedByCount].map((item) => ({
     ...item,
     providerName: providerNameById.get(item.providerId) || item.providerName || "",
   }));
@@ -2577,6 +2609,7 @@ async function handleLibrary(kind, env, page, user, filters) {
   const currentPage = Math.max(1, Math.min(Number.isInteger(page) ? page : 1, totalPages));
   const start = (currentPage - 1) * LIBRARY_PAGE_SIZE;
   const pageItems = filteredItems.slice(start, start + LIBRARY_PAGE_SIZE);
+  if (kind === "anime") await fillAnimePosters(env, pageItems).catch(() => {});
   const libraryHtml = renderLibraryPage(kind, results, {
     page: currentPage,
     totalPages,
