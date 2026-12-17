@@ -1285,7 +1285,7 @@ async function refreshProviderCatalog(env) {
           ...ep,
           url: normalizeWitOriginalUrl(ep.url || ""),
           seriesUrl: ep.seriesUrl ? normalizeWitOriginalUrl(ep.seriesUrl) : ep.seriesUrl,
-          thumbnail: /witanime\.onl/i.test(String(ep.thumbnail || "")) ? "" : ep.thumbnail,
+          thumbnail: String(ep.thumbnail || "").includes("witanime") && !/^https:\/\/(?:images\.)?witanime\.site\//i.test(String(ep.thumbnail || "")) ? "" : ep.thumbnail,
         }));
         continue;
       }
@@ -4138,6 +4138,7 @@ export default {
         // يُشتق الرقم وقت القراءة حتى تظهر شارة "الحلقة N" دائماً.
         for (const record of results) {
           if (!record || !Array.isArray(record.episodes)) continue;
+          if (record.providerId === ANIME_PROVIDER_ID) record.source = "https://witanime.site";
           record.episodes = record.episodes.map((episode) => {
             let out = record.providerId === ANIME_PROVIDER_ID
               ? { ...episode, url: normalizeWitOriginalUrl(episode.url || ""), seriesUrl: episode.seriesUrl ? normalizeWitOriginalUrl(episode.seriesUrl) : episode.seriesUrl, thumbnail: /^(?:https:\/\/(?:images\.)?witanime\.site\/|https:\/\/anidoa\.)/i.test(String(episode.thumbnail || "")) || !String(episode.thumbnail || "").includes("witanime") ? episode.thumbnail : "" }
@@ -4152,7 +4153,13 @@ export default {
             return out;
           });
         }
-        return jsonResponse({ providers: results.filter(Boolean), sync: syncState });
+        const cleanSync = syncState ? { ...syncState,
+          health: syncState.health && Array.isArray(syncState.health.providers)
+            ? { ...syncState.health, providers: syncState.health.providers.filter((p) => isActiveProviderId(p.id)) } : syncState.health,
+          index: Array.isArray(syncState.index)
+            ? syncState.index.filter((p) => isActiveProviderId(p.providerId)).map((p) => p.providerId === ANIME_PROVIDER_ID ? { ...p, error: null } : p) : syncState.index,
+        } : syncState;
+        return jsonResponse({ providers: results.filter(Boolean), sync: cleanSync });
       }
 
       if (path === "/api/catalog/refresh-latest" && method === "POST") {
