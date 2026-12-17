@@ -2029,7 +2029,7 @@ const GENRE_LIST = ["Action", "Adventure", "Comedy", "Drama", "Fantasy", "Horror
  */
 async function fetchGenreTitles(env, genre) {
   if (!GENRE_LIST.includes(genre)) return new Set();
-  const key = "genre:titles:v2:" + genre.toLowerCase().replace(/[^a-z]+/g, "-");
+  const key = "genre:titles:v3:" + genre.toLowerCase().replace(/[^a-z]+/g, "-");
   const cached = await kvGetJson(env, key);
   if (cached && Array.isArray(cached.titles) && cached.titles.length) return new Set(cached.titles);
   const titles = new Set();
