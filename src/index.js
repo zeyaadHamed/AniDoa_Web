@@ -2911,7 +2911,7 @@ async function findSeriesRefByPlaylistId(env, playlistId, user) {
   for (const providerId of ["animxin", "anime4up", "witanime", "shahiid"]) {
     try {
       const entries = await loadCatalogIndexWithRetry(env, providerId);
-      const seriesEntries = (entries || []).filter((e) => e && e.kind === "series" && e.url);
+      const seriesEntries = Object.values(entries || {}).filter((e) => e && e.kind === "series" && e.url);
       for (let i = 0; i < seriesEntries.length; i += 200) {
         const batch = seriesEntries.slice(i, i + 200);
         const ids = await Promise.all(batch.map((e) => canonicalSeriesId(providerId, e.url)));
