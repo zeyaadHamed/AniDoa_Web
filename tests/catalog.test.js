@@ -2305,3 +2305,33 @@ describe("WIT source status/year/type extraction", () => {
     );
   });
 });
+
+describe("WIT long-series REST episode completion", () => {
+  it("merges all mirror episodes when the series page truncates at 50", async () => {
+    const pageEpisodes = Array.from({ length: 50 }, (_, i) =>
+      '<a href="/episode/one-piece-' + (i + 1) + '/">One Piece الحلقة ' + (i + 1) + '</a>'
+    ).join("");
+    const page = "<title>One Piece</title><p>يعرض الآن النوع: مسلسل سنة العرض: 1999</p>" + pageEpisodes;
+    const fetched = [];
+    const series = await fetchProviderSeries("witanime", "https://witanime.onl/anime/one-piece/", async (url) => {
+      const target = String(url);
+      fetched.push(target);
+      if (target.includes("/wp-json/wp/v2/anime?slug=one-piece")) {
+        return Response.json([{ id: 10, count: 52, name: "One Piece", slug: "one-piece", link: "https://witanime.onl/anime/one-piece/" }]);
+      }
+      if (target.includes("/wp-json/wp/v2/episode?anime=10")) {
+        return Response.json([50, 51, 52].map((n) => ({
+          link: "https://witanime.onl/episode/one-piece-" + n + "/",
+          slug: "one-piece-" + n,
+          title: { rendered: "One Piece الحلقة " + n + " مترجمة" },
+        })));
+      }
+      return new Response(page, { status: 200 });
+    });
+    assert.equal(series.episodeCount, 52);
+    assert.deepEqual(series.episodes.slice(-3).map((e) => e.episodeNumber), [50, 51, 52]);
+    assert.equal(series.status, "airing");
+    assert.ok(fetched.some((u) => u.includes("/wp-json/wp/v2/episode?anime=10")), "WIT mirror REST episodes are used");
+    assert.ok(!fetched.some((u) => /anime4up|animee4up|shahiid/i.test(u)), "no removed provider is fetched");
+  });
+});

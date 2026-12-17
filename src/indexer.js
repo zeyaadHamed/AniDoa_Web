@@ -275,23 +275,29 @@ export async function recordCatalogSeries(env, providerId, found) {
     (max, ep) => typeof ep.episodeNumber === "number" ? Math.max(max, ep.episodeNumber) : max,
     0
   ) || null;
+  const prev = entries[key] || {};
+  const foundCount = typeof found.episodeCount === "number" ? found.episodeCount : episodes.length;
+  const prevLatest = typeof prev.latestEpisode === "number" ? prev.latestEpisode : null;
+  const mergedLatest = Math.max(prevLatest || 0, latestEpisode || 0) || null;
+  // صفحة مقتطعة (أول 50 حلقة) لا تخفض عدداً/أحدث حلقة معروفين
+  // من الفهرس؛ القائمة الأكمل وحدها تصحح العدد الفعلي.
+  const truncated = typeof latestEpisode === "number" && typeof prevLatest === "number" && latestEpisode < prevLatest;
   const next = {
-    ...(entries[key] || {}),
+    ...prev,
     providerId,
     slug: slugFromCatalogUrl(found.sourceUrl),
     title: found.title,
     url: normalizeProviderSeriesUrl(found.sourceUrl),
-    thumbnail: found.thumbnail || (entries[key] && entries[key].thumbnail) || "",
+    thumbnail: found.thumbnail || prev.thumbnail || "",
     kind: "series",
-    episodeCount: typeof found.episodeCount === "number" ? found.episodeCount : episodes.length,
-    latestEpisode,
-    status: found.status || null,
-    year: typeof found.year === "number" ? found.year : null,
-    type: found.type || null,
-    signature: catalogSignature(found),
+    episodeCount: truncated ? Math.max(prev.episodeCount || 0, foundCount) : foundCount,
+    latestEpisode: mergedLatest,
+    status: found.status || prev.status || null,
+    year: typeof found.year === "number" ? found.year : (typeof prev.year === "number" ? prev.year : null),
+    type: found.type || prev.type || null,
+    signature: truncated && prev.signature ? prev.signature : catalogSignature(found),
     fromIndex: true,
   };
-  const prev = entries[key] || {};
   const fields = ["providerId", "slug", "title", "url", "thumbnail", "kind", "episodeCount", "latestEpisode", "status", "year", "type", "signature"];
   if (fields.every((field) => prev[field] === next[field])) return false;
   const now = new Date().toISOString();

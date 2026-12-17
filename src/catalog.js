@@ -1151,6 +1151,55 @@ export function extractProviderSeriesMeta(html, providerId) {
   };
 }
 
+
+/**
+ * مرآة WIT تعرض أول 50 حلقة فقط في صفحة العمل (One Piece مثالاً:
+ * الصفحة 1-50 بينما الحلقات المنشورة 355 متفرقة حتى 1175).
+ * WordPress REST العام على المرآة نفسها يعطي كل حلقات العمل
+ * بتصنيف anime، فيُدمج عند بلوغ حد الخمسين بدل اختراع روابط
+ * أو الرجوع لمصدر آخر. أي فشل يبقي حلقات الصفحة كما هي.
+ */
+async function fetchWitRestEpisodes(finalUrl, fetchImpl) {
+  let parsed;
+  try { parsed = new URL(finalUrl); } catch { return []; }
+  if (parsed.hostname !== "witanime.onl") return [];
+  const slug = seriesSlugFromUrl("witanime", finalUrl);
+  if (!slug) return [];
+  const termUrl = parsed.origin + "/wp-json/wp/v2/anime?slug=" + encodeURIComponent(slug) + "&_fields=id,count,name,slug,link";
+  const termResponse = await fetchImpl(termUrl, catalogFetchOptions());
+  if (!termResponse || !termResponse.ok) return [];
+  const terms = await termResponse.json().catch(() => null);
+  const term = Array.isArray(terms)
+    ? terms.find((item) => item && String(item.slug || "").toLowerCase() === String(slug).toLowerCase())
+    : null;
+  if (!term || !Number.isInteger(term.id)) return [];
+  const total = typeof term.count === "number" && term.count > 0 ? term.count : 100;
+  const pages = Math.min(20, Math.max(1, Math.ceil(total / 100)));
+  const episodes = [];
+  for (let page = 1; page <= pages; page++) {
+    const url = parsed.origin + "/wp-json/wp/v2/episode?anime=" + term.id +
+      "&per_page=100&page=" + page + "&_fields=link,slug,title,date";
+    const response = await fetchImpl(url, catalogFetchOptions());
+    if (!response || !response.ok) continue;
+    const items = await response.json().catch(() => null);
+    if (!Array.isArray(items)) continue;
+    for (const item of items) {
+      const link = String((item && item.link) || "");
+      if (!link || !/\/episode\//i.test(link)) continue;
+      const rawTitle = item.title && typeof item.title === "object" ? item.title.rendered : item.title;
+      const title = cleanCatalogTitle(stripTags(rawTitle || "")) || humanizeSlug(item.slug || "");
+      episodes.push({
+        url: link,
+        title,
+        episodeNumber: parseEpisodeNumber(title, link),
+        position: episodes.length,
+        kind: "episode",
+      });
+    }
+  }
+  return episodes;
+}
+
 export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fetch, allowCanonicalize = true, options = {}) {
   const provider = safeProvider(providerId);
   if (!provider) throw new Error("مصدر المسلسل غير معروف.");
@@ -1399,6 +1448,24 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
     }
   } catch {
     // تُتجاهل — حلقات الصفحة الأولى كافية.
+  }
+  if (providerId === "witanime" && episodes.length >= 50) {
+    try {
+      const restEpisodes = await fetchWitRestEpisodes(finalUrl, fetchImpl);
+      if (restEpisodes.length) {
+        const seenUrls = new Set(episodes.map((item) => item.url));
+        for (const item of restEpisodes) {
+          if (!seenUrls.has(item.url)) {
+            seenUrls.add(item.url);
+            episodes.push(item);
+          }
+        }
+        episodes.sort(compareSeasonedEpisodes);
+        episodes.forEach((item, index) => { item.position = index; });
+      }
+    } catch {
+      // REST تحسين لاكتمال القائمة — فشله لا يسقط صفحة العمل.
+    }
   }
   const sourceMeta = extractProviderSeriesMeta(html, providerId);
   const synopsis = extractProviderSynopsis(html);

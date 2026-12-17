@@ -1979,7 +1979,7 @@ test("series page caches the provider fetch for 10 minutes (2026-12-08)", async 
 
 test("series page serves a stale cached copy when the provider fails (2026-12-08)", async () => {
   const { createHash } = await import("node:crypto");
-  const key = "seriespage:v2:" + createHash("sha256").update("animxin:https://animxin.asia/anime/stale-test/").digest("hex").slice(0, 24);
+  const key = "seriespage:v3:" + createHash("sha256").update("animxin:https://animxin.asia/anime/stale-test/").digest("hex").slice(0, 24);
   const kv = makeKv({
     "series:index": JSON.stringify([]),
     [key]: JSON.stringify({
@@ -2019,7 +2019,7 @@ test("series page serves a stale cached copy when the provider fails (2026-12-08
 
 test("D1: an empty series parse never overwrites a good cached entry", async () => {
   const { createHash } = await import("node:crypto");
-  const key = "seriespage:v2:" + createHash("sha256").update("animxin:https://animxin.asia/anime/stale-test/").digest("hex").slice(0, 24);
+  const key = "seriespage:v3:" + createHash("sha256").update("animxin:https://animxin.asia/anime/stale-test/").digest("hex").slice(0, 24);
   const kv = makeKv({
     "series:index": JSON.stringify([]),
     [key]: JSON.stringify({

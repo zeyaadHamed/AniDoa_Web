@@ -372,3 +372,40 @@ test("catalog database latest comparison only updates genuinely newer episodes",
     { title: "One Piece الحلقة 12", seriesTitle: "One Piece", episodeNumber: 12 },
   ]), []);
 });
+
+test("recordCatalogSeries does not let a truncated page lower known count/latest/status", async () => {
+  const env = {
+    ANIDOA_KV: makeKv({
+      [INDEX_KEY("witanime")]: JSON.stringify({
+        version: 1,
+        entries: {
+          "one piece": {
+            providerId: "witanime", slug: "one-piece", title: "One Piece",
+            url: "https://witanime.onl/anime/one-piece/", thumbnail: "", kind: "series",
+            episodeCount: 355, latestEpisode: 1175, status: "airing", year: 1999, type: "مسلسل",
+            signature: "known", fromIndex: true,
+          },
+        },
+      }),
+    }),
+  };
+  await recordCatalogSeries(env, "witanime", {
+    title: "One Piece",
+    sourceUrl: "https://witanime.onl/anime/one-piece/",
+    thumbnail: "",
+    status: null,
+    year: null,
+    type: null,
+    episodeCount: 50,
+    episodes: Array.from({ length: 50 }, (_, i) => ({
+      url: "https://witanime.onl/episode/one-piece-" + (i + 1) + "/",
+      episodeNumber: i + 1,
+    })),
+  });
+  const entries = await loadCatalogIndex(env, "witanime");
+  assert.equal(entries["one piece"].episodeCount, 355);
+  assert.equal(entries["one piece"].latestEpisode, 1175);
+  assert.equal(entries["one piece"].status, "airing");
+  assert.equal(entries["one piece"].year, 1999);
+  assert.equal(entries["one piece"].signature, "known");
+});
