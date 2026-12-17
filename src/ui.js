@@ -588,9 +588,10 @@ export function renderErrorPage(title, message) {
   return layout(title, body, "");
 }
 
-function swiperSectionHtml(trackId, title, note) {
+function swiperSectionHtml(trackId, title, note, moreHref) {
   return (
     '<section class="swiper-section"><div class="swiper-head"><h2>' + escapeHtml(title) + '</h2>' +
+    (moreHref ? '<a class="btn small ghost" href="' + moreHref + '">عرض المزيد</a>' : '') +
     '<div class="swiper-arrows"><button class="swiper-arrow" type="button" data-swiper="' + trackId + '" data-dir="-1" aria-label="السابق">›</button>' +
     '<button class="swiper-arrow" type="button" data-swiper="' + trackId + '" data-dir="1" aria-label="التالي">‹</button></div></div>' +
     '<p class="swiper-note">' + escapeHtml(note) + '</p>' +
@@ -668,10 +669,10 @@ export function renderHome(seriesList, opts) {
     '<div class="hero-seal" aria-hidden="true"><span>道</span><small>THE WAY</small></div></section>' +
     '<div class="sync-bar"><button class="btn small" id="refreshLatestBtn" type="button">تحديث الآن</button><span class="sync-status" id="syncStatus">جارٍ تحميل أحدث الحلقات...</span></div>' +
     '<div id="latest-swipers">' +
-    swiperSectionHtml("swiperAnime", "أحدث حلقات الأنمي", "من Anime4Up و WIT و Shahiid — اضغط أي حلقة لفتح صفحة مسلسلها.") +
-    swiperSectionHtml("swiperDonghua", "أحدث حلقات الدونغهوا", "من AnimXin — اضغط أي حلقة لفتح صفحة مسلسلها.") +
-    swiperSectionHtml("swiperPopular", "الرائج هذا الموسم", "قائمة الرواج في AnimXin — ترتيب المصدر نفسه، لا ترتيب مخترع.") +
-    swiperSectionHtml("swiperTopRated", "أعلى تقييم", "تقييمات AnimXin نفسها (من 10) — مرتبة من الأعلى للأقل.") +
+    swiperSectionHtml("swiperAnime", "أحدث حلقات الأنمي", "من Anime4Up و WIT و Shahiid — اضغط أي حلقة لفتح صفحة مسلسلها.", "/library/anime") +
+    swiperSectionHtml("swiperDonghua", "أحدث حلقات الدونغهوا", "من AnimXin — اضغط أي حلقة لفتح صفحة مسلسلها.", "/library/donghua") +
+    swiperSectionHtml("swiperPopular", "الرائج هذا الموسم", "قائمة الرواج في AnimXin — ترتيب المصدر نفسه، لا ترتيب مخترع.", "/library/donghua") +
+    swiperSectionHtml("swiperTopRated", "أعلى تقييم", "تقييمات AnimXin نفسها (من 10) — مرتبة من الأعلى للأقل.", "/library/donghua?order=episodes") +
     "</div>" +
     '<section class="genre-tiles"><h2>الأنواع الشائعة</h2><div class="genre-grid">' +
     [["أكشن","Action","#E11D48"],["مغامرة","Adventure","#F59E0B"],["كوميديا","Comedy","#EAB308"],["رومانسي","Romance","#EC4899"],["خيال","Fantasy","#8B5CF6"],["فنون قتالية","Martial Arts","#DC2626"],["شونين","Shounen","#2563EB"],["دراما","Drama","#0891B2"]].map(([ar,en,c])=>'<a class="genre-tile" style="background:'+c+'" href="/library/anime?genre='+encodeURIComponent(en)+'">'+ar+'</a>').join("") +
@@ -784,7 +785,7 @@ function seriesHeroHtml(series, episode, episodes, currentIndex) {
 
 function relationsSectionsHtml() {
   return (
-    '<div class="series-sections" id="seriesSections">' +
+    '<div class="series-sections" id="related"><span id="seriesSections"></span>' +
     '<section class="rel-section" id="relPrevSection" style="display:none"><h2>الموسم السابق</h2><div class="rel-grid" id="relPrev"></div></section>' +
     '<section class="rel-section" id="relNextSection" style="display:none"><h2>الموسم القادم</h2><div class="rel-grid" id="relNext"></div></section>' +
     '<section class="rel-section" id="relMoviesSection" style="display:none"><h2>أفلام مرتبطة</h2><div class="rel-grid" id="relMovies"></div></section>' +
@@ -1244,9 +1245,9 @@ export function renderSeriesPage(series, episodes, options) {
     '<div class="genre-chips" id="seriesGenres"></div>' +
     '<div class="series-page-actions">' +
     (inLibrary
-      ? '<a class="btn" href="/watch?playlist=' + encodeURIComponent(playlistId) + (eps.length ? "&episode=" + encodeURIComponent(eps[eps.length - 1].videoId) : "") + '">▶ ابدأ المشاهدة</a>' +
+      ? '<a class="btn" href="/watch?playlist=' + encodeURIComponent(playlistId) + (eps.length ? "&episode=" + encodeURIComponent(eps[0].videoId) : "") + '">▶ ابدأ المشاهدة</a>' +
         '<button class="btn danger" id="removeFromLibraryBtn" type="button">حذف من المكتبة</button>'
-      : '<a class="btn" href="/watch?playlist=' + encodeURIComponent(playlistId) + (eps.length ? "&episode=" + encodeURIComponent(eps[eps.length - 1].videoId) : "") + watchRecoveryQuery + '">▶ ابدأ المشاهدة</a>' +
+      : '<a class="btn" href="/watch?playlist=' + encodeURIComponent(playlistId) + (eps.length ? "&episode=" + encodeURIComponent(eps[0].videoId) : "") + watchRecoveryQuery + '">▶ ابدأ المشاهدة</a>' +
         '<button class="btn ghost" id="addToLibraryBtn" type="button">إضافة إلى المكتبة</button>') +
     (opts.user
       ? '<button class="btn ghost' + (opts.isFavorite ? " active-list" : "") + '" id="favBtn" type="button">' + (opts.isFavorite ? "⭐ في المفضلة" : "☆ أضف للمفضلة") + "</button>" +
@@ -1284,7 +1285,7 @@ export function renderSeriesPage(series, episodes, options) {
     "  if (bits.length && extra) { extra.innerHTML = bits.join(' · '); extra.style.display = ''; var cd2 = document.getElementById('nextEpCountdown'); if (cd2) { var tick2 = function(){ var ms = Number(cd2.getAttribute('data-at')) - Date.now(); if (ms <= 0) { cd2.textContent = '(نزلت أو على وشك النزول)'; return; } var s = Math.floor(ms/1000), d = Math.floor(s/86400), h = Math.floor(s%86400/3600), m = Math.floor(s%3600/60), sec = s%60; cd2.textContent = '(متبقي ' + (d ? d + ' يوم و' : '') + h + ' ساعة و' + m + ' دقيقة و' + sec + ' ثانية)'; }; tick2(); setInterval(tick2, 1000); } }\n" +
     "  var stats=document.getElementById('seriesStats'); if(stats){var rows=[]; if(meta.score)rows.push('⭐ التقييم: '+(meta.score/10).toFixed(1)+'/10'); if(meta.year)rows.push('📅 السنة: '+meta.year); if(meta.status)rows.push('📺 الحالة: '+(/FINISHED|finished/i.test(meta.status)?'مكتملة':'يعرض حالياً')); if(meta.genres&&meta.genres.length)rows.push('🏷️ الأنواع: '+meta.genres.join('، ')); stats.textContent=rows.length?rows.join(' · '):'لا توجد بيانات إضافية.';}\n" +
     "  var genres = document.getElementById('seriesGenres');\n" +
-    "  if (genres && meta.genres && meta.genres.length) genres.innerHTML = meta.genres.map(function (g) { return '<span class=\"chip\">' + g.replace(/</g, '&lt;') + '</span>'; }).join('');\n" +
+    "  if (genres && meta.genres && meta.genres.length) genres.innerHTML = meta.genres.map(function (g) { return '<a class=\"chip\" href=\"/library/anime?genre=' + encodeURIComponent(g) + '\">' + g.replace(/</g, '&lt;') + '</a>'; }).join('');\n" +
     "  var syn = document.getElementById('seriesSynopsis');\n" +
     "  if (syn && !syn.textContent.trim() && meta.description) syn.textContent = meta.description;\n" +
     "  if (meta.trailerId && /^[A-Za-z0-9_-]{6,20}$/.test(meta.trailerId)) {\n" +

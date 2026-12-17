@@ -2031,45 +2031,49 @@ async function fetchGenreTitles(env, genre) {
   if (!GENRE_LIST.includes(genre)) return new Set();
   const key = "genre:titles:v2:" + genre.toLowerCase().replace(/[^a-z]+/g, "-");
   const cached = await kvGetJson(env, key);
-  if (cached && Array.isArray(cached.titles)) return new Set(cached.titles);
+  if (cached && Array.isArray(cached.titles) && cached.titles.length) return new Set(cached.titles);
   const titles = new Set();
-  // AniList محجوب من مخرج الـ Worker ويرمي استثناءً لا رداً —
-  // بلا try/catch كان يسقط الدالة كلها قبل بدائل Jikan/Kitsu.
-  try {
-  for (let page = 1; page <= 4; page++) {
-    const response = await fetch("https://graphql.anilist.co", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({
-        query: "query($genre:String,$page:Int){Page(page:$page,perPage:50){media(genre_in:[$genre],type:ANIME,sort:POPULARITY_DESC){title{romaji english}}}}",
-        variables: { genre, page },
-      }),
-      signal: AbortSignal.timeout(4000),
-    });
-    if (!response.ok) break;
-    const data = await response.json();
-    const media = data && data.data && data.data.Page && data.data.Page.media;
-    if (!Array.isArray(media) || !media.length) break;
-    for (const item of media) {
-      const t = (item && item.title) || {};
-      if (t.romaji) titles.add(normalizeSeriesName(t.romaji));
-      if (t.english) titles.add(normalizeSeriesName(t.english));
+  // Kitsu أولاً (الوحيد الذي يرد من مخرج الـ Worker حياً)، بدفعات
+  // صغيرة: 20 طلباً متوازياً كان يرجع فارغاً (429/مهلة) فيظهر
+  // الفلتر 0 عمل (شكوى المالك 2026-12-17 أكشن/رومانسي/خيال).
+  const slug = genre.toLowerCase().replace(/[^a-z]+/g, "-");
+  const kitsuPage = async (offset) => {
+    try {
+      const response = await fetch(
+        "https://kitsu.io/api/edge/anime?filter[categories]=" + slug +
+          "&sort=-userCount&page[limit]=20&page[offset]=" + offset,
+        { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(12000) }
+      );
+      if (!response.ok) return [];
+      const data = await response.json();
+      return Array.isArray(data.data) ? data.data : [];
+    } catch { return []; }
+  };
+  for (let attempt = 0; attempt < 2 && !titles.size; attempt++) {
+    for (let base = 0; base < 200; base += 100) {
+      const pages = await Promise.all([0, 20, 40, 60, 80].map((o) => kitsuPage(base + o)));
+      for (const items of pages) {
+        for (const item of items) {
+          const attrs = (item && item.attributes) || {};
+          if (attrs.canonicalTitle) titles.add(normalizeSeriesName(attrs.canonicalTitle));
+          const names = attrs.titles || {};
+          if (names.en) titles.add(normalizeSeriesName(names.en));
+          if (names.en_jp) titles.add(normalizeSeriesName(names.en_jp));
+        }
+      }
+      if (titles.size && base === 0) continue;
     }
   }
-  } catch {
-    // يُكمل إلى البدائل أدناه.
-  }
   if (!titles.size) {
-    // AniList محجوب من مخرج الـ Worker (تحقق حي 2026-12-13) —
-    // Jikan (MyAnimeList) بديل مجاني بلا مفتاح.
-    const genreIds = { Action: 1, Adventure: 2, Comedy: 4, Drama: 8, Fantasy: 10, Horror: 14, Mecha: 18, Music: 19, Mystery: 7, Psychological: 40, Romance: 22, "Sci-Fi": 24, "Slice of Life": 36, Sports: 30, Supernatural: 37, Thriller: 41 };
+    // Jikan (MyAnimeList) بديل بلا مفتاح، بمعرّفات كل الأنواع.
+    const genreIds = { Action: 1, Adventure: 2, Comedy: 4, Drama: 8, Fantasy: 10, Horror: 14, Mecha: 18, Music: 19, Mystery: 7, Psychological: 40, Romance: 22, "Sci-Fi": 24, "Slice of Life": 36, Sports: 30, Supernatural: 37, Thriller: 41, "Martial Arts": 17, Shounen: 27, Shoujo: 25, Seinen: 42, Josei: 43, Harem: 35, School: 23, Historical: 13, Military: 38, Space: 29, Demons: 6, Vampires: 32, Game: 11, Parody: 20, Police: 39, Samurai: 21, "Super Power": 31, Magic: 16, Isekai: 62 };
     const genreId = genreIds[genre];
     if (genreId) {
       for (let page = 1; page <= 4; page++) {
         try {
           const response = await fetch(
             "https://api.jikan.moe/v4/anime?genres=" + genreId + "&order_by=popularity&sort=asc&limit=25&page=" + page,
-            { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(4000) }
+            { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(6000) }
           );
           if (!response.ok) break;
           const data = await response.json();
@@ -2080,40 +2084,33 @@ async function fetchGenreTitles(env, genre) {
             if (item.title_english) titles.add(normalizeSeriesName(item.title_english));
             for (const synonym of item.title_synonyms || []) titles.add(normalizeSeriesName(synonym));
           }
-        } catch {
-          break;
-        }
+        } catch { break; }
       }
     }
   }
   if (!titles.size) {
-    // Kitsu: AniList وJikan محجوبان من مخرج الـ Worker (تحقق حي
-    // 2026-12-13) وKitsu يعمل — عناوين التصنيف الأشهر منه.
-    const slug = genre.toLowerCase().replace(/[^a-z]+/g, "-");
-    // 400 عنوان على 20 صفحة بالتوازي: التسلسلي أخذ 25s حياً.
-    const pages = await Promise.all(
-      Array.from({ length: 20 }, (_, i) => i * 20).map(async (offset) => {
-        try {
-          const response = await fetch(
-            "https://kitsu.io/api/edge/anime?filter[categories]=" + slug +
-              "&sort=-userCount&page[limit]=20&page[offset]=" + offset,
-            { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(15000) }
-          );
-          if (!response.ok) return [];
-          const data = await response.json();
-          return Array.isArray(data.data) ? data.data : [];
-        } catch { return []; }
-      })
-    );
-    for (const items of pages) {
-      for (const item of items) {
-        const attrs = (item && item.attributes) || {};
-        if (attrs.canonicalTitle) titles.add(normalizeSeriesName(attrs.canonicalTitle));
-        const names = attrs.titles || {};
-        if (names.en) titles.add(normalizeSeriesName(names.en));
-        if (names.en_jp) titles.add(normalizeSeriesName(names.en_jp));
+    try {
+      for (let page = 1; page <= 2; page++) {
+        const response = await fetch("https://graphql.anilist.co", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({
+            query: "query($genre:String,$page:Int){Page(page:$page,perPage:50){media(genre_in:[$genre],type:ANIME,sort:POPULARITY_DESC){title{romaji english}}}}",
+            variables: { genre, page },
+          }),
+          signal: AbortSignal.timeout(4000),
+        });
+        if (!response.ok) break;
+        const data = await response.json();
+        const media = data && data.data && data.data.Page && data.data.Page.media;
+        if (!Array.isArray(media) || !media.length) break;
+        for (const item of media) {
+          const t = (item && item.title) || {};
+          if (t.romaji) titles.add(normalizeSeriesName(t.romaji));
+          if (t.english) titles.add(normalizeSeriesName(t.english));
+        }
       }
-    }
+    } catch { /* لا بيانات تصنيف حقيقية، لا اختراع */ }
   }
   if (titles.size) {
     await kvPutNonEssential(env, key, { titles: [...titles] }, { expirationTtl: 7 * 24 * 60 * 60 }).catch(() => {});
@@ -2402,13 +2399,13 @@ async function handleLibrary(kind, env, page, user, filters) {
   // نفسها لكل الزوار عدا أفاتار الهيدر، فتُكاشَج 30 دقيقة لكل
   // حالة مستخدم — قراءة KV واحدة بدل عشرات وحساب ثقيل.
   const cacheFilters = filters || {};
-  const cacheKey = "libpage:v2:" + kind + ":" + (page || 1) + ":" +
+  const cacheKey = "libpage:v3:" + kind + ":" + (page || 1) + ":" +
     (Array.isArray(cacheFilters.genre) ? cacheFilters.genre.join(",") : cacheFilters.genre || "") + ":" +
     (cacheFilters.source || "") + ":" + (cacheFilters.order || "") + ":" +
     (user ? user.username : "guest");
   try {
     const cachedHtml = await env.ANIDOA_KV.get(cacheKey);
-    if (cachedHtml) return htmlResponse(cachedHtml);
+    if (cachedHtml && !cachedHtml.includes("المكتبة: 0 عمل")) return htmlResponse(cachedHtml);
   } catch { /* يُبنى حياً */ }
   const providerIds = kind === "donghua" ? ["animxin"] : ["anime4up", "witanime", "shahiid"];
   const results = await Promise.all(providerIds.map(async (id) => {
@@ -2505,7 +2502,7 @@ async function handleLibrary(kind, env, page, user, filters) {
   // البناء، وتُحسب ضمن ميزانية الكتابات غير الأساسية.
   // HTML خام لا JSON: kvPutNonEssential يرمّز JSON فيظهر النص
   // مهرباً بعلامات اقتباس و\n حرفية (صفحة بيضاء 2026-12-14).
-  await guardedKvPut(env, cacheKey, libraryHtml, WRITE_KIND_NON_ESSENTIAL, { expirationTtl: 6 * 60 * 60 }).catch(() => {});
+  if (totalCount > 0) await guardedKvPut(env, cacheKey, libraryHtml, WRITE_KIND_NON_ESSENTIAL, { expirationTtl: 6 * 60 * 60 }).catch(() => {});
   return htmlResponse(libraryHtml);
 }
 
