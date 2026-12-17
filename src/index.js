@@ -21,6 +21,7 @@ import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, pars
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
 import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, normalizeProviderSeriesUrl, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeSeriesIndexEntries, mergePlayerLists, isBadDefaultPlayer, latestEpisodeSeriesTitle, cleanCatalogTitle, seriesSearchQuery, stripSlugGibberishSuffix, ensureExactTitleSeries, ensureExactTitleFromIndex, filterIrrelevantLiveResults, deriveSeriesUrlFromEpisode, normalizeWitOriginalUrl } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
+import { fetchWitEpisodeServers } from "./wit.js";
 import {
   stepCatalogIndex,
   loadCatalogIndex,
@@ -3831,12 +3832,14 @@ async function handleWatch(env, url, user, ctx) {
       return htmlResponse(renderExternalWatchPage(series, candidate, episodes, {
         players: [],
         selectedPlayerIndex: -1,
-        primaryUnavailable: true,
+        primaryUnavailable: providerId !== ANIME_PROVIDER_ID,
         primaryProviderName: providerName,
         alternativeSources: (alternatives && alternatives.sources) || [],
-        noPlayerMessage: "لا يوجد سيرفر شغال لهذه الحلقة حالياً عند مصدرها الوحيد — المصدر مش بيرد أو مشغلات الحلقة محذوفة/محجوبة عنده." +
-          " جرّب حلقة تانية من الشبكة أسفل، أو أعد المحاولة بعد شوية." +
-          (detail ? " (" + detail + ")" : ""),
+        noPlayerMessage: providerId === ANIME_PROVIDER_ID
+          ? "جارٍ جلب سيرفرات WIT الأصلي وتشغيل الحلقة داخل AniDoa..."
+          : "لا يوجد سيرفر شغال لهذه الحلقة حالياً عند مصدرها الوحيد — المصدر مش بيرد أو مشغلات الحلقة محذوفة/محجوبة عنده." +
+            " جرّب حلقة تانية من الشبكة أسفل، أو أعد المحاولة بعد شوية." +
+            (detail ? " (" + detail + ")" : ""),
       }, {
         range: selectedRange,
         rangeBaseUrl: "/watch?playlist=" + encodeURIComponent(series.playlistId) +
@@ -4170,6 +4173,28 @@ export default {
       if (path === "/api/poster-diag" && method === "GET") {
         const stored = (await kvGetJson(env, "poster:diag:v1")) || {};
         return jsonResponse({ entries: Array.isArray(stored.entries) ? stored.entries : [] });
+      }
+
+      if (path === "/api/wit/servers" && method === "GET") {
+        // سيرفرات حلقة WIT الأصلي من الخادم (2026-12-17): صفحة
+        // الحلقة بلا iframes، السيرفرات بوابة توكن. كاش 6 ساعات
+        // وكتابة عند التغيّر فقط عبر الحارس.
+        const slug = String(url.searchParams.get("slug") || "").slice(0, 200);
+        const ep = Number(url.searchParams.get("ep") || 0);
+        const cacheKey = "wit:servers:v1:" + slug + ":" + ep;
+        const cached = await kvGetJson(env, cacheKey).catch(() => null);
+        if (cached && Array.isArray(cached.players) && cached.players.length &&
+            Date.now() - Date.parse(cached.at || 0) < 6 * 3600 * 1000) {
+          return jsonResponse({ ok: true, players: cached.players, cached: true });
+        }
+        const result = await fetchWitEpisodeServers(slug, ep);
+        if (result.ok && result.players.length) {
+          const record = { at: new Date().toISOString(), players: result.players };
+          if (JSON.stringify((cached && cached.players) || []) !== JSON.stringify(result.players)) {
+            await kvPutNonEssential(env, cacheKey, record).catch(() => {});
+          }
+        }
+        return jsonResponse({ ok: result.ok, players: result.players, error: result.error, status: result.status });
       }
 
       if (path === "/api/wit/ingest" && method === "POST") {

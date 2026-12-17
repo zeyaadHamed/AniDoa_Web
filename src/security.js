@@ -19,7 +19,7 @@ const CSP_DIRECTIVES = [
   // المعروفة. Share4Max وMp4upload محظوران ولا يظهران هنا.
   // youtube-nocookie للتريلر فقط بطلب صريح من المالك 2026-12-13 —
   // ليس مصدر حلقات ولا مشغل حلقات.
-  "frame-src https://geo.dailymotion.com https://*.dailymotion.com https://videa.hu https://ok.ru https://*.ok.ru https://rumble.com https://*.rumble.com https://odysee.com https://*.odysee.com https://www.youtube-nocookie.com https://megamax.me https://uqload.vc https://uqload.io https://vkvideo.ru https://voe.sx https://doodstream.com https://dood.la https://mixdrop.co https://mixdrop.ag https://lulustream.com https://streamtape.com https://filemoon.sx https://vidhide.com https://mega.nz https://uqload.is https://dood.to https://playmogo.com https://sendvid.com https://vidmoly.net https://rubyvidhub.com https://vik1ngfile.site",
+  "frame-src https://geo.dailymotion.com https://*.dailymotion.com https://videa.hu https://ok.ru https://*.ok.ru https://rumble.com https://*.rumble.com https://odysee.com https://*.odysee.com https://www.youtube-nocookie.com https://megamax.me https://uqload.vc https://uqload.io https://vkvideo.ru https://voe.sx https://doodstream.com https://dood.la https://mixdrop.co https://mixdrop.ag https://lulustream.com https://streamtape.com https://filemoon.sx https://vidhide.com https://mega.nz https://uqload.is https://dood.to https://playmogo.com https://sendvid.com https://vidmoly.net https://rubyvidhub.com https://vik1ngfile.site https://witanime.site https://streamruby.com",
   // media-src يغطي روابط التحميل المباشر من Yandex Disk (مشغل <video>
   // الأصلي) — default-src 'self' وحده كان سيحجبها.
   "media-src 'self' https://*.yandex.net https://*.yandex.com https://yadi.sk",

@@ -449,7 +449,7 @@ describe("renderLibraryPage", () => {
   it("renders the total count and pager when paginating the full index (Final batch)", async () => {
     const { renderLibraryPage } = await import("../src/ui.js");
     const pageItems = [
-      { providerId: "witanime", providerName: "WIT", title: "One Piece", url: "https://witanime.onl/anime/one-piece/", thumbnail: "", kind: "series" },
+      { providerId: "witanime", providerName: "WIT", title: "One Piece", url: "https://witanime.site/anime/one-piece/", thumbnail: "", kind: "series" },
     ];
     const html = renderLibraryPage("anime", [
       { providerId: "witanime", providerName: "WIT", series: pageItems, fetchedAt: new Date().toISOString(), error: null },
@@ -548,7 +548,7 @@ describe("renderSeriesPage", () => {
       playlistId: SAMPLE_SERIES.playlistId,
       providerId: "witanime",
       sourceType: "provider",
-      sourceUrl: "https://witanime.onl/anime/one-piece/",
+      sourceUrl: "https://witanime.site/anime/one-piece/",
       title: "One Piece",
       thumbnail: "",
       truncated: false,
@@ -866,7 +866,7 @@ describe("renderExternalWatchPage with a Yandex direct-video player (Batch 3.3)"
 describe("radical redesign: aurora identity, hero CTAs, WIT labels", () => {
   const homeHtml = renderHome([{ playlistId: "SRC_" + "a".repeat(24), title: "Test Series", thumbnail: "https://example.com/poster.jpg", episodeCount: 10 }]);
   const seriesHtml = renderSeriesPage(
-    { playlistId: "SRC_" + "a".repeat(24), title: "Black Clover", providerId: "witanime", sourceType: "provider", sourceUrl: "https://witanime.onl/anime/black-clover-2nd-season/", thumbnail: "https://witanime.onl/poster.jpg", episodeCount: 10 },
+    { playlistId: "SRC_" + "a".repeat(24), title: "Black Clover", providerId: "witanime", sourceType: "provider", sourceUrl: "https://witanime.site/anime/black-clover-2nd-season/", thumbnail: "https://witanime.site/poster.jpg", episodeCount: 10 },
     [{ videoId: "DM_" + "b".repeat(24), title: "Episode 1", position: 0, episodeNumber: 1 }],
     { inLibrary: true }
   );
@@ -964,8 +964,8 @@ describe("Batch F: poster late retries + truthful diagnostics (2026-12-09)", () 
 describe("Batch 5: poster proxy + sandbox + honest player status + wrapped header (2026-12-08)", () => {
   it("posterProxyUrl routes allowlisted poster hosts through /poster and leaves other hosts alone", async () => {
     const { posterProxyUrl } = await import("../src/ui.js");
-    assert.equal(posterProxyUrl("https://witanime.onl/wp-content/uploads/2026/01/kuromukuro.jpg"), "/poster?u=https%3A%2F%2Fwitanime.onl%2Fwp-content%2Fuploads%2F2026%2F01%2Fkuromukuro.jpg");
-    assert.equal(posterProxyUrl("https://witanime.onl/wp-content/uploads/2025/11/dreamland.jpg"), "/poster?u=https%3A%2F%2Fwitanime.onl%2Fwp-content%2Fuploads%2F2025%2F11%2Fdreamland.jpg");
+    assert.equal(posterProxyUrl("https://witanime.site/wp-content/uploads/2026/01/kuromukuro.jpg"), "/poster?u=https%3A%2F%2Fwitanime.site%2Fwp-content%2Fuploads%2F2026%2F01%2Fkuromukuro.jpg");
+    assert.equal(posterProxyUrl("https://witanime.site/wp-content/uploads/2025/11/dreamland.jpg"), "/poster?u=https%3A%2F%2Fwitanime.site%2Fwp-content%2Fuploads%2F2025%2F11%2Fdreamland.jpg");
     assert.equal(posterProxyUrl("https://example.com/poster.jpg"), "https://example.com/poster.jpg");
     assert.equal(posterProxyUrl("http://animee4up.com/poster.jpg"), "http://animee4up.com/poster.jpg");
     assert.equal(posterProxyUrl(""), "");
@@ -977,14 +977,14 @@ describe("Batch 5: poster proxy + sandbox + honest player status + wrapped heade
         providerId: "witanime",
         providerName: "WIT",
         series: [
-          { providerId: "witanime", title: "Kuromukuro", url: "https://witanime.onl/anime/kuromukuro/", thumbnail: "https://witanime.onl/wp-content/uploads/2026/01/kuromukuro.jpg", kind: "series" },
-          { providerId: "witanime", title: "Demons&#039; Crest", url: "https://witanime.onl/anime/demons-crest/", thumbnail: "https://witanime.onl/wp-content/uploads/2025/11/demons-crest.jpg", kind: "series" },
+          { providerId: "witanime", title: "Kuromukuro", url: "https://witanime.site/anime/kuromukuro/", thumbnail: "https://witanime.site/wp-content/uploads/2026/01/kuromukuro.jpg", kind: "series" },
+          { providerId: "witanime", title: "Demons&#039; Crest", url: "https://witanime.site/anime/demons-crest/", thumbnail: "https://witanime.site/wp-content/uploads/2025/11/demons-crest.jpg", kind: "series" },
         ],
         fetchedAt: new Date().toISOString(),
         error: null,
       },
     ]);
-    assert.ok(html.includes('/poster?u=https%3A%2F%2Fwitanime.onl%2Fwp-content%2Fuploads%2F2026%2F01%2Fkuromukuro.jpg'), "WIT poster must go through the same-origin proxy");
+    assert.ok(html.includes('/poster?u=https%3A%2F%2Fwitanime.site%2Fwp-content%2Fuploads%2F2026%2F01%2Fkuromukuro.jpg'), "WIT poster must go through the same-origin proxy");
     assert.ok(html.includes("Demons&#39; Crest"), "entity must be decoded then re-escaped, not shown literally");
     assert.ok(!html.includes("Demons&amp;#039; Crest"), "literal entity must not survive into the card");
   });
@@ -1069,7 +1069,7 @@ describe("Batch C Push 2: posters load in real browsers + mobile nav fits + dele
     const many = Array.from({ length: 10 }, (_, i) => ({
       providerId: "witanime",
       providerName: "WIT",
-      series: [{ providerId: "witanime", title: "S" + i, url: "https://witanime.onl/anime/s" + i + "/", thumbnail: "https://witanime.onl/p" + i + ".jpg", kind: "series" }],
+      series: [{ providerId: "witanime", title: "S" + i, url: "https://witanime.site/anime/s" + i + "/", thumbnail: "https://witanime.site/p" + i + ".jpg", kind: "series" }],
       fetchedAt: new Date().toISOString(),
       error: null,
     }));
@@ -1152,8 +1152,8 @@ describe("Batch E: poster retry race + Jetpack posters (2026-12-08)", () => {
   it("posterProxyUrl routes Jetpack Photon (i0.wp.com) posters through /poster", async () => {
     const { posterProxyUrl } = await import("../src/ui.js");
     assert.equal(
-      posterProxyUrl("https://i0.wp.com/witanime.onl/wp-content/uploads/dbkai_saiyan_promo1.jpg?fit=694%2C1000&ssl=1"),
-      "/poster?u=https%3A%2F%2Fi0.wp.com%2Fwitanime.onl%2Fwp-content%2Fuploads%2Fdbkai_saiyan_promo1.jpg%3Ffit%3D694%252C1000%26ssl%3D1"
+      posterProxyUrl("https://i0.wp.com/witanime.site/wp-content/uploads/dbkai_saiyan_promo1.jpg?fit=694%2C1000&ssl=1"),
+      "/poster?u=https%3A%2F%2Fi0.wp.com%2Fwitanime.site%2Fwp-content%2Fuploads%2Fdbkai_saiyan_promo1.jpg%3Ffit%3D694%252C1000%26ssl%3D1"
     );
     assert.equal(posterProxyUrl("https://example.com/poster.jpg"), "https://example.com/poster.jpg");
   });
@@ -1213,7 +1213,7 @@ describe("calm navy UI + working controls (2026-12-17)", () => {
     assert.ok(filtered.includes("مسح الفلاتر"), "reset-filters link missing");
     assert.ok(filtered.includes("لا توجد نتائج مطابقة للفلاتر"), "filtered-empty must not blame the sources");
     assert.ok(filtered.includes("حتى 4 تصنيفات"), "genre limit hint missing (server caps at 4)");
-    const item = { providerId: "witanime", providerName: "WIT", title: "One Piece", url: "https://witanime.onl/anime/one-piece/", thumbnail: "", kind: "series" };
+    const item = { providerId: "witanime", providerName: "WIT", title: "One Piece", url: "https://witanime.site/anime/one-piece/", thumbnail: "", kind: "series" };
     const mid = renderLibraryPage("anime", [{ providerId: "witanime", providerName: "WIT", series: [item], error: null }],
       { page: 20, totalPages: 42, totalCount: 2459, pageItems: [item], basePath: "/library/anime" });
     assert.ok(mid.includes('href="/library/anime?page=1"'), "pager first-page link missing");
@@ -1301,16 +1301,16 @@ describe("watch page servers: no bad default / no player / deferred (2026-12-17)
 describe("witClientEpisodeUrl (client-side WIT fetch)", () => {
   it("builds the original WIT episode URL from the series slug", () => {
     assert.equal(
-      witClientEpisodeUrl({ providerId: "witanime", title: "Psyren", sourceUrl: "https://witanime.onl/anime/psyren/" }, { episodeNumber: 8 }, 7),
+      witClientEpisodeUrl({ providerId: "witanime", title: "Psyren", sourceUrl: "https://witanime.site/anime/psyren/" }, { episodeNumber: 8 }, 7),
       "https://witanime.site/watch/psyren/8"
     );
   });
   it("never fetches WIT for donghua", () => {
     assert.equal(witClientEpisodeUrl({ providerId: "animxin", title: "X", sourceUrl: "https://animxin.asia/x/" }, { episodeNumber: 1 }, 0), "");
   });
-  it("watch page carries one client WIT fetch with honest CORS fallback", () => {
+  it("watch page fetches WIT servers via our server with original-page embed fallback", () => {
     const html = renderExternalWatchPage(
-      { playlistId: "SRC_" + "a".repeat(24), title: "Psyren", providerId: "witanime", sourceUrl: "https://witanime.onl/anime/psyren/", thumbnail: "" },
+      { playlistId: "SRC_" + "a".repeat(24), title: "Psyren", providerId: "witanime", sourceUrl: "https://witanime.site/anime/psyren/", thumbnail: "" },
       { videoId: "DM_" + "b".repeat(24), title: "الحلقة 8", episodeNumber: 8 },
       [{ videoId: "DM_" + "b".repeat(24), title: "الحلقة 8", episodeNumber: 8 }],
       { players: [], selectedPlayerIndex: -1 }
@@ -1318,6 +1318,7 @@ describe("witClientEpisodeUrl (client-side WIT fetch)", () => {
     assert.ok(html.includes("https://witanime.site/watch/psyren/8"));
     assert.ok(html.includes("loadWitClientPlayers"));
     assert.ok(html.includes("__witClientTried"));
-    assert.ok(html.includes("CORS"), "CORS limit must be surfaced when no healthy player exists");
+    assert.ok(html.includes("/api/wit/servers"), "server-side WIT gate flow is wired");
+    assert.ok(html.includes("embedWitOriginalPage"), "original WIT page embed fallback is wired");
   });
 });
