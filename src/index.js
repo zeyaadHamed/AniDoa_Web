@@ -2390,7 +2390,7 @@ async function fetchSeriesMeta(env, title) {
               // تحمل حلقات بلا airdate أو مستقبلية؛ نرجع صفحات
               // للخلف حتى نجد حلقة مؤرخة نزلت فعلاً (3 محاولات).
               const today0 = new Date().toISOString().slice(0, 10);
-              for (let back = 0; back < 12; back++) {
+              for (let back = 0; back < 4; back++) {
                 const offset = Math.max(0, total - 10 - back * 10);
                 const lastRes = await fetch(
                   "https://kitsu.io/api/edge/anime/" + encodeURIComponent(kitsuId) +
