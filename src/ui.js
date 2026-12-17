@@ -1330,7 +1330,16 @@ export function renderLibraryPage(kind, browseResults, opts) {
     "document.querySelectorAll('#libraryFilters input[name=genre]').forEach(function (box) { box.addEventListener('change', function () { var checked = document.querySelectorAll('#libraryFilters input[name=genre]:checked'); if (checked.length > 4) { box.checked = false; var a = document.getElementById('librarySearchAlert'); a.className = 'alert show info'; a.textContent = 'تقدر تختار حتى 4 تصنيفات بس.'; } }); });\n" +
     "try{var initialQ=new URLSearchParams(location.search).get('q');if(initialQ){document.getElementById('libraryQuery').value=initialQ;document.getElementById('librarySearch').dispatchEvent(new Event('submit',{cancelable:true}));}}catch(e){}\n" +
     "</script>";
-  return layout(title, body, isDonghua ? script : script + witClientIngestScript(""), isDonghua ? "donghua" : "anime", options.user || null);
+  const posterClientScript = isDonghua ? "" : "<script>\n(function(){try{\n" +
+  "var cards=[].slice.call(document.querySelectorAll('#libraryGrid .card'));\n" +
+  "function norm(v){return String(v||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();}\n" +
+  "var queue=cards.filter(function(c){return !c.querySelector('img.thumb');});\n" +
+  "function fill(card,url){var a=card.querySelector('a');if(!a||!url)return;var img=document.createElement('img');img.className='thumb';img.loading='lazy';img.referrerPolicy='no-referrer';img.alt='';img.src=url;a.innerHTML='';a.appendChild(img);}\n" +
+  "async function one(card){var title=card.getAttribute('data-title')||'';if(!title)return;var key='anidoa_poster_'+title;try{var cached=localStorage.getItem(key);if(cached){fill(card,cached);return;}}catch(e){}\n" +
+  "try{var res=await fetch('https://graphql.anilist.co',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({query:'query($s:String){Media(search:$s,type:ANIME){title{romaji english}coverImage{large}}}',variables:{s:title}})});if(!res.ok)return;var data=await res.json();var m=data&&data.data&&data.data.Media;if(!m)return;var names=[m.title&&m.title.romaji,m.title&&m.title.english].filter(Boolean);if(!names.some(function(n){return norm(n)===norm(title);}))return;var url=m.coverImage&&m.coverImage.large;if(url){try{localStorage.setItem(key,url);}catch(e){}fill(card,url);}}catch(e){}}\n" +
+  "(async function(){for(var i=0;i<queue.length;i+=4){await Promise.all(queue.slice(i,i+4).map(one));}})();\n" +
+  "}catch(e){}})();\n</script>";
+  return layout(title, body, isDonghua ? script : script + posterClientScript + witClientIngestScript(""), isDonghua ? "donghua" : "anime", options.user || null);
 }
 
 /**
