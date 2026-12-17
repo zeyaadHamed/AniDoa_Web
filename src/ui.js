@@ -1437,6 +1437,39 @@ export function renderSeriesPage(series, episodes, options) {
   return layout(series.title || "مسلسل", body, script, "", opts.user || null);
 }
 
+/**
+ * رابط حلقة WIT الأصلي للجلب من متصفح الزائر (2026-12-17، موافقة
+ * زياد): التطبيقات تسحب من جهاز المستخدم فعنوانه سكني وWIT يفتح،
+ * بينما سيرفرنا مركز بيانات فيُحجب. طلب صفحة واحد صغير عند فتح
+ * المشاهدة فقط. الصيغة /watch/<slug>/<n> على witanime.site.
+ */
+export function witClientEpisodeUrl(series, episode, fallbackIndex) {
+  const providerId = (series && series.providerId) || (episode && episode.providerId) || "";
+  if (providerId === "animxin") return "";
+  let slug = "";
+  const sourceUrl = (series && series.sourceUrl) || "";
+  try {
+    const parts = new URL(sourceUrl).pathname.split("/").filter(Boolean).map((x) => decodeURIComponent(x));
+    const watchAt = parts.indexOf("watch");
+    if (watchAt >= 0 && parts[watchAt + 1]) slug = parts[watchAt + 1];
+    else if (parts.length) slug = parts[parts.length - 1];
+  } catch (e) {}
+  slug = String(slug || "")
+    .toLowerCase()
+    .replace(/-(?:season|part)-?\d+.*$/, "")
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  if (!slug || slug.length < 2) {
+    slug = String((series && series.title) || "")
+      .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  }
+  const num = episode && typeof episode.episodeNumber === "number" && episode.episodeNumber > 0
+    ? Math.floor(episode.episodeNumber)
+    : (Number.isInteger(fallbackIndex) ? fallbackIndex + 1 : 0);
+  if (!slug || !num) return "";
+  return "https://witanime.site/watch/" + slug + "/" + num;
+}
+
 export function renderExternalWatchPage(series, episode, episodes, playerConfig, options) {
   const watchOpts = options || {};
   const eps = Array.isArray(episodes) ? episodes : [];
@@ -1589,11 +1622,15 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
     "function showStatus(message, kind) { var el=document.getElementById(\"subStatus\"); el.textContent=message; el.className=\"alert show \"+(kind||\"info\"); }\n" +
     "function onEl(id,ev,fn){var el=document.getElementById(id);if(el)el.addEventListener(ev,fn);}\n" +
     "var ALTERNATIVES_URL = " + safeJsonForHtml(alternativesUrl) + "; var ALTERNATIVES_LOADED = false;\n" +
+    "var WIT_CLIENT_URL = " + safeJsonForHtml(witClientEpisodeUrl(series, episode, current)) + ";\n" +
     "function playerKeyOf(p){if(!p)return '';return p.playerType+':'+(p.dailymotionVideoId||p.videaVideoId||p.okruVideoId||p.rumbleVideoId||p.odyseeVideoId||p.yandexVideoId||p.embedUrl||'');}\n" +
     "var PLAYER_DEFERRED = " + (deferPlayer ? "true" : "false") + ";\n" +
     "function isBadDefaultJs(p){if(!p)return true;var hay=((p.serverName||'')+' '+(p.label||'')+' '+(p.embedUrl||'')).toLowerCase();if(p.blocked||/share4max|mp4upload|megamax/.test(hay))return true;if(hay.indexOf('mega'+'.nz')>=0||/^mega(\\s*\\d*)?$/.test(p.serverName||'')||p.label==='Mega'||p.label==='Anime4Up')return true;if(/^anime4up[123]$/i.test(p.serverName||''))return true;if(p.playerType==='okru'&&p.sourceProviderId!=='shahiid')return true;return false;}\n" +
     "function activateDeferredPlayer(){if(!PLAYER_DEFERRED)return;PLAYER_DEFERRED=false;var f=document.getElementById('generic_player_iframe')||document.getElementById('videa_player_iframe');if(f&&f.getAttribute('data-src')){f.src=f.getAttribute('data-src');f.removeAttribute('data-src');}if(typeof startPlayer==='function')startPlayer();}\n" +
     "function loadAlternativePlayers(){if(!ALTERNATIVES_URL){activateDeferredPlayer();return;}var pending=document.getElementById('altPlayersPending');fetch(ALTERNATIVES_URL).then(function(r){return r.json().then(function(d){return {ok:r.ok,data:d};});}).then(function(result){if(!result.ok||!result.data||!Array.isArray(result.data.players)||!result.data.players.length)throw new Error('no alternatives');var cur=PLAYERS[CURRENT_PLAYER_INDEX];var currentKey=playerKeyOf(cur);var merged=result.data.players;var newIndex=-1;for(var i=0;i<merged.length;i++){if(playerKeyOf(merged[i])===currentKey){newIndex=i;break;}}var curBad=isBadDefaultJs(cur);PLAYERS=merged;ALTERNATIVES_LOADED=true;var curRest=cur&&cur.sourceProviderId!=='witanime'&&cur.sourceProviderId!=='shahiid'&&!(cur.playerType==='dailymotion'&&cur.hasArabicTrack);var top=merged[0];var topBetter=top&&!isBadDefaultJs(top)&&(top.sourceProviderId==='witanime'||top.sourceProviderId==='shahiid'||curBad);if((curBad||(curRest&&topBetter))&&top&&!isBadDefaultJs(top)&&playerKeyOf(top)!==currentKey){window.location.href='/watch?playlist='+encodeURIComponent(PLAYLIST_ID)+'&episode='+encodeURIComponent(CURRENT_VIDEO_ID)+'&player=0'+RECOVERY_QUERY;return;}if(newIndex>=0)CURRENT_PLAYER_INDEX=newIndex;var row=document.getElementById('playerChipsRow');if(row){row.innerHTML='<span class=\"controls-label\">مصادر التشغيل</span>';merged.forEach(function(item,idx){var a=document.createElement('a');a.className='chip'+(idx===CURRENT_PLAYER_INDEX?' active':'');a.href='/watch?playlist='+encodeURIComponent(PLAYLIST_ID)+'&episode='+encodeURIComponent(CURRENT_VIDEO_ID)+'&player='+idx+RECOVERY_QUERY;a.textContent=(item.serverName||item.label||item.playerType)+' '+(idx+1)+(item.sourceProviderName?' • '+item.sourceProviderName:'')+(item.verified?' ✓':'')+(item.hasArabicTrack?' • عربي ✓':'');row.appendChild(a);});if(merged.length>1){var b=document.createElement('button');b.className='chip';b.id='nextPlayerBtn';b.type='button';b.textContent='جرّب المشغل التالي';b.addEventListener('click',function(){tryNextPlayer('');});row.appendChild(b);}}var note=document.getElementById('playerNote');if(note&&CURRENT_PLAYER_INDEX<0&&top&&!isBadDefaultJs(top))note.textContent='وصلت سيرفرات بديلة شغالة — دوس أول زر فوق للتشغيل.';else if(note&&newIndex>0)note.textContent='وصلت سيرفرات بديلة أعلى أولوية — المشغل الحالي شغال، ولو عايز الأفضل دوس أول زر فوق.';activateDeferredPlayer();}).catch(function(){if(pending)pending.textContent='تعذر جلب سيرفرات بديلة إضافية — المشغلات الحالية متاحة.';activateDeferredPlayer();});}\n" +
+
+    "function loadWitClientPlayers(){if(!WIT_CLIENT_URL||window.__witClientTried)return;window.__witClientTried=true;var ctl=(typeof AbortController!=='undefined')?new AbortController():null;var timer=ctl?setTimeout(function(){try{ctl.abort();}catch(e){}},12000):null;fetch(WIT_CLIENT_URL,{credentials:'omit',referrerPolicy:'no-referrer',signal:ctl?ctl.signal:undefined}).then(function(r){if(timer)clearTimeout(timer);if(!r.ok)throw new Error('wit '+r.status);return r.text();}).then(function(html){var doc=new DOMParser().parseFromString(html,'text/html');var urls=[];var seen={};var allow=/^(geo\\.dailymotion\\.com|[^.]+\\.dailymotion\\.com|videa\\.hu|ok\\.ru|[^.]+\\.ok\\.ru|rumble\\.com|[^.]+\\.rumble\\.com|odysee\\.com|[^.]+\\.odysee\\.com|uqload\\.(vc|io|is)|vkvideo\\.ru|voe\\.sx|doodstream\\.com|dood\\.(la|to)|mixdrop\\.(co|ag)|lulustream\\.com|streamtape\\.com|filemoon\\.sx|vidhide\\.com|playmogo\\.com|sendvid\\.com|vidmoly\\.net|rubyvidhub\\.com|vik1ngfile\\.site)$/;function consider(raw){if(!raw)return;var u;try{u=new URL(raw,WIT_CLIENT_URL);}catch(e){return;}if(u.protocol!=='https:')return;var host=u.hostname.toLowerCase();if(/share4max|mp4upload|megamax|mega\\.nz/.test(host))return;if(!allow.test(host))return;var key=u.toString();if(seen[key])return;seen[key]=true;urls.push(key);}doc.querySelectorAll('iframe[src],a[data-url],[data-embed],[data-src]').forEach(function(el){consider(el.getAttribute('src')||el.getAttribute('data-url')||el.getAttribute('data-embed')||el.getAttribute('data-src'));});if(!urls.length)throw new Error('no wit players');var row=document.getElementById('playerChipsRow');if(!row)return;urls.slice(0,8).forEach(function(u,i){var b=document.createElement('button');b.className='chip wit-client-chip';b.type='button';b.textContent='WIT '+(i+1)+' • من متصفحك';b.addEventListener('click',function(){playWitClient(u,b);});row.appendChild(b);});var cur=PLAYERS[CURRENT_PLAYER_INDEX];if(!cur||isBadDefaultJs(cur)){var first=row.querySelector('.wit-client-chip');if(first)first.click();}else{var note=document.getElementById('playerNote');if(note)note.textContent+=' وصلت سيرفرات WIT الأصلي من متصفحك — أزرارها فوق.';}}).catch(function(){if(timer)clearTimeout(timer);});}\n" +
+    "function playWitClient(url,btn){var wrap=document.querySelector('.player-wrap');if(!wrap)return;var f=document.getElementById('generic_player_iframe');if(!f){wrap.innerHTML='<iframe id=\"wit_client_iframe\" title=\"WIT player\" sandbox=\"allow-scripts allow-same-origin allow-forms allow-presentation\" allow=\"autoplay; fullscreen; picture-in-picture\" allowfullscreen style=\"width:100%;aspect-ratio:16/9;border:0;background:#000\"></iframe><div class=\"subtitle-overlay\" id=\"subtitleOverlay\" aria-live=\"off\"><span id=\"subtitleText\" style=\"display:none\"></span></div>';f=document.getElementById('wit_client_iframe');}f.removeAttribute('data-src');f.src=url;document.querySelectorAll('#playerChipsRow .chip').forEach(function(c){c.classList.remove('active');});if(btn)btn.classList.add('active');showStatus('يُعرض سيرفر WIT الأصلي داخل AniDoa.','success');}\n" +
     "function tryNextPlayer(message) {\n" +
     "  timerBase=0;timerRunning=false;updateTimerButtons();\n" +
     "  var next = CURRENT_PLAYER_INDEX + 1;\n" +
@@ -1678,6 +1715,7 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
     "try{if(PROVIDER_ID==='animxin')loadCachedSubtitles();}catch(e){}\n" +
     "if(PLAYER_DEFERRED){showStatus(\"جارٍ جلب سيرفرات WIT وShahiid البديلة قبل التشغيل…\",\"info\");}else if(typeof startPlayer===\"function\"){startPlayer();}else{showStatus(\"تعذر تهيئة المشغل.\",\"error\");}\n" +
     "try{loadAlternativePlayers();}catch(e){}\n" +
+    "try{loadWitClientPlayers();}catch(e){}\n" +
     "</script>";
 
   return layout(series.title || "مشاهدة", body, script, "", watchOpts.user || null);

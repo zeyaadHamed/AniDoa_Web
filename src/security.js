@@ -36,7 +36,7 @@ const CSP_DIRECTIVES = [
   // media-src يغطي روابط التحميل المباشر من Yandex Disk (مشغل <video>
   // الأصلي) — default-src 'self' وحده كان سيحجبها.
   "media-src 'self' https://*.yandex.net https://*.yandex.com https://yadi.sk",
-  "connect-src 'self' https://*.dailymotion.com https://*.dmcdn.net https://videa.hu",
+  "connect-src 'self' https://*.dailymotion.com https://*.dmcdn.net https://videa.hu https://witanime.site",
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'none'",

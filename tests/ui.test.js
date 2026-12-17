@@ -6,7 +6,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { renderHome, renderExternalWatchPage, renderErrorPage, renderLibraryPage, renderSeriesPage, logoSVG } from "../src/ui.js";
+import { renderHome, renderExternalWatchPage, renderErrorPage, renderLibraryPage, renderSeriesPage, logoSVG, witClientEpisodeUrl } from "../src/ui.js";
 
 const SAMPLE_SERIES = {
   playlistId: "SRC_" + "a".repeat(24),
@@ -1291,5 +1291,28 @@ describe("watch page servers: no bad default / no player / deferred (2026-12-17)
     assert.ok(html.includes("PLAYER_DEFERRED = true"));
     assert.ok(html.includes("activateDeferredPlayer"));
     assert.ok(html.includes("isBadDefaultJs"));
+  });
+});
+
+describe("witClientEpisodeUrl (client-side WIT fetch)", () => {
+  it("builds the original WIT episode URL from the series slug", () => {
+    assert.equal(
+      witClientEpisodeUrl({ providerId: "anime4up", title: "Psyren", sourceUrl: "https://animee4up.com/anime/psyren/" }, { episodeNumber: 8 }, 7),
+      "https://witanime.site/watch/psyren/8"
+    );
+  });
+  it("never fetches WIT for donghua", () => {
+    assert.equal(witClientEpisodeUrl({ providerId: "animxin", title: "X", sourceUrl: "https://animxin.asia/x/" }, { episodeNumber: 1 }, 0), "");
+  });
+  it("watch page carries one client fetch with silent fallback", () => {
+    const html = renderExternalWatchPage(
+      { playlistId: "SRC_" + "a".repeat(24), title: "Psyren", providerId: "anime4up", sourceUrl: "https://animee4up.com/anime/psyren/", thumbnail: "" },
+      { videoId: "DM_" + "b".repeat(24), title: "الحلقة 8", episodeNumber: 8 },
+      [{ videoId: "DM_" + "b".repeat(24), title: "الحلقة 8", episodeNumber: 8 }],
+      { players: [], selectedPlayerIndex: -1 }
+    );
+    assert.ok(html.includes("https://witanime.site/watch/psyren/8"));
+    assert.ok(html.includes("loadWitClientPlayers"));
+    assert.ok(html.includes("__witClientTried"));
   });
 });
