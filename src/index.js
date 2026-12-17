@@ -3911,8 +3911,36 @@ export default {
 
       if (path === "/api/catalog/latest" && method === "GET") {
         const providers = ["anime4up", "witanime", "animxin", "shahiid"];
-        const results = await Promise.all(providers.map((id) => kvGetJson(env, "catalog:latest:" + id)));
-        const syncState = await getSyncState(env);
+        let results = await Promise.all(providers.map((id) => kvGetJson(env, "catalog:latest:" + id)));
+        let syncState = await getSyncState(env);
+        // حلقات WIT الجديدة لا تصل (2026-12-17): حد كتابة KV المضروب
+        // جمّد كاش الأحدث من العصر، والمزامنة تتخطى نفسها عند نفاد
+        // الميزانية فلا تُكتب القوائم الجديدة أبداً. إن قَدُمت المزامنة
+        // عن 70 دقيقة نجلب الأحدث حياً من كل المصادر ونعرضه فوراً،
+        // والكتابة في KV محاولة عند التغيّر فقط عبر الحارس — فشلها
+        // (حد اليوم) لا يحجب الحلقات الجديدة عن الرئيسية.
+        const syncAgeMs = syncState && syncState.ranAt ? Date.now() - Date.parse(syncState.ranAt) : Infinity;
+        if (!(syncAgeMs >= 0 && syncAgeMs < 70 * 60 * 1000)) {
+          try {
+            const live = await Promise.race([
+              fetchAllProviderLatest(),
+              new Promise((resolve) => setTimeout(() => resolve(null), 12000)),
+            ]);
+            if (Array.isArray(live) && live.some((r) => r && (r.episodes || []).length)) {
+              const byId = new Map(results.filter(Boolean).map((r) => [r.providerId, r]));
+              for (const record of live) {
+                if (!record || !(record.episodes || []).length) continue;
+                if (latestChanged(byId.get(record.providerId), record)) {
+                  kvPutNonEssential(env, "catalog:latest:" + record.providerId, record).catch(() => {});
+                }
+                byId.set(record.providerId, record);
+              }
+              results = providers.map((id) => byId.get(id) || null);
+              syncState = { ...(syncState || {}), ranAt: new Date().toISOString(), live: true,
+                catalog: live.map((r) => ({ providerId: r.providerId, episodes: (r.episodes || []).length, error: r.error || null })) };
+            }
+          } catch { /* الكاش القديم أفضل من لا شيء */ }
+        }
         // سجلات مخزّنة قبل ترقيم الحلقات (2026-12-13) تفتقد
         // episodeNumber ولا تُعاد كتابتها ما دام المحتوى ثابتاً —
         // يُشتق الرقم وقت القراءة حتى تظهر شارة "الحلقة N" دائماً.

@@ -459,7 +459,7 @@ test("GET /api/relations serves a fresh KV cache without touching the network", 
 
 test("GET /api/catalog/latest returns the stored sync state", async () => {
   const syncState = {
-    ranAt: "2026-12-07T20:00:00.000Z",
+    ranAt: new Date().toISOString(),
     health: { ok: true, providers: [] },
     catalog: [{ providerId: "animxin", episodes: 3, error: null }],
     series: [],
@@ -473,9 +473,30 @@ test("GET /api/catalog/latest returns the stored sync state", async () => {
   const response = await worker.fetch(new Request("https://anidoa.test/api/catalog/latest"), env);
   const body = await response.json();
   assert.equal(response.status, 200);
-  assert.equal(body.sync.ranAt, "2026-12-07T20:00:00.000Z");
+  assert.ok(body.sync.ranAt);
   assert.equal(body.sync.catalog[0].providerId, "animxin");
   assert.equal(body.sync.catalog[0].episodes, 3);
+});
+
+test("GET /api/catalog/latest fetches live when sync is stale (KV write limit froze cache)", async () => {
+  const env = { ANIDOA_KV: makeKv({
+    "catalog:sync-state": JSON.stringify({ ranAt: "2026-12-07T20:00:00.000Z", catalog: [] }),
+    "catalog:latest:witanime": JSON.stringify({ providerId: "witanime", providerName: "WIT", episodes: [{ title: "Old — الحلقة 1", url: "https://witanime.onl/episode/old-1/", episodeNumber: 1 }] }),
+  }, { failWrites: true }) };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const host = new URL(String(url)).hostname;
+    if (host.includes("witanime")) return new Response('<a href="https://witanime.onl/episode/new-show-episode-5/">New Show الحلقة 5</a>', { status: 200, headers: { "Content-Type": "text/html" } });
+    return new Response("<html></html>", { status: 200, headers: { "Content-Type": "text/html" } });
+  };
+  try {
+    const response = await worker.fetch(new Request("https://anidoa.test/api/catalog/latest"), env);
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    const wit = body.providers.find((p) => p.providerId === "witanime");
+    assert.ok(wit && wit.episodes.some((e) => e.episodeNumber === 5), "new WIT episode must appear despite KV write failure");
+    assert.equal(body.sync.live, true);
+  } finally { globalThis.fetch = originalFetch; }
 });
 
 test("POST /api/catalog/refresh-latest runs the sync and rotates the series window", async () => {
@@ -2249,6 +2270,7 @@ test("Batch 1: /api/catalog/latest merges the same episode across providers into
       "catalog:latest:anime4up": JSON.stringify(anime4upLatest),
       "catalog:latest:witanime": JSON.stringify(witanimeLatest),
       "catalog:latest:animxin": JSON.stringify({ providerId: "animxin", providerName: "AnimXin", episodes: [] }),
+      "catalog:sync-state": JSON.stringify({ ranAt: new Date().toISOString(), catalog: [] }),
     }),
   };
   const response = await worker.fetch(new Request("https://anidoa.test/api/catalog/latest"), env);
