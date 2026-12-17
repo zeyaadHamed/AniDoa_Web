@@ -42,6 +42,7 @@ import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, pars
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
 import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, normalizeProviderSeriesUrl, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists, latestEpisodeSeriesTitle, cleanCatalogTitle, seriesSearchQuery, stripSlugGibberishSuffix, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries, ensureExactTitleFromIndex, filterIrrelevantLiveResults, deriveSeriesUrlFromEpisode } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
+import { GENRE_SEED } from "./genre-seed.js";
 import {
   stepCatalogIndex,
   loadCatalogIndex,
@@ -2033,14 +2034,15 @@ async function fetchGenreTitles(env, genre) {
   const cached = await kvGetJson(env, key);
   if (cached && Array.isArray(cached.titles) && cached.titles.length) return new Set(cached.titles);
   const titles = new Set();
+  for (const seedSlug of GENRE_SEED[genre] || []) { titles.add("slug:" + seedSlug); titles.add(normalizeSeriesName(seedSlug.replace(/-/g, " "))); }
   // صفحات أنواع Anime4Up نفسها (مصدرنا، يرد من الـ Worker):
   // المراجع الخارجية محجوبة أحياناً فكان الفلتر يرجع 0 عمل.
-  const arabicGenres = { Action:["أكشن"], Adventure:["مغامرات","مغامرة"], Comedy:["كوميديا","كوميدي"], Drama:["دراما"], Fantasy:["فانتازيا","خيال"], Isekai:["إيسيكاي"], Harem:["حريم"], "Martial Arts":["فنون قتالية"], Magic:["سحر"], "Super Power":["قوى خارقة"], Romance:["رومانسي"], Horror:["رعب"], Mystery:["غموض"], Psychological:["نفسي"], "Sci-Fi":["خيال علمي"], Mecha:["ميكا"], "Slice of Life":["شريحة من الحياة"], School:["مدرسي"], Sports:["رياضة"], Supernatural:["خارق للطبيعة"], Thriller:["إثارة"], Historical:["تاريخي"], Military:["عسكري"], Space:["فضاء"], Demons:["شياطين"], Vampires:["مصاصو دماء"], Game:["ألعاب"], Music:["موسيقى"], Parody:["محاكاة ساخرة"], Police:["بوليسي"], Samurai:["ساموراي"], Shounen:["شونين"], Shoujo:["شوجو"], Seinen:["سينين"], Josei:["جوسي"] };
+  const arabicGenres = {"Action": ["أكشن"], "Adventure": ["مغامرات"], "Comedy": ["كوميدي"], "Drama": ["دراما"], "Fantasy": ["فنتازيا"], "Isekai": ["ايسيكاي"], "Harem": ["حريم"], "Martial Arts": ["فنون-قتالية"], "Magic": ["سحر"], "Super Power": ["قوى-خارقة"], "Romance": ["رومانسي"], "Horror": ["رعب"], "Mystery": ["غموض"], "Psychological": ["نفسي"], "Sci-Fi": ["خيال-علمي"], "Mecha": ["ميكا"], "Slice of Life": ["شريحة-من-الحياة"], "School": ["مدرسي"], "Sports": ["رياضي"], "Supernatural": ["خارق-للطبيعة"], "Thriller": ["اثارة"], "Historical": ["تاريخي"], "Military": ["حربي"], "Space": ["فضائي"], "Demons": ["شياطين"], "Vampires": ["مصاصي-دماء"], "Game": ["العاب"], "Music": ["موسيقي"], "Parody": ["محاكاة-ساخرة"], "Police": ["بوليسي"], "Samurai": ["ساموراي"], "Shounen": ["شونين"], "Shoujo": ["شوجو"], "Seinen": ["سينين"], "Josei": ["جوسي"]};
   for (const label of arabicGenres[genre] || []) {
-    for (let page = 1; page <= 3; page++) {
+    for (let page = 1; page <= 2; page++) {
       try {
-        const genreUrl = "https://animee4up.com/anime-genre/" + encodeURIComponent(label) + "/" + (page > 1 ? "page/" + page + "/" : "");
-        const response = await fetch(genreUrl, { headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36" }, signal: AbortSignal.timeout(10000) });
+        const genreUrl = "https://animee4up.com/anime-genre/" + encodeURIComponent(label) + "/" + (page > 1 ? "?page=" + page : "");
+        const response = await fetch(genreUrl, { headers: { Accept: "text/html,application/xhtml+xml", "Accept-Language": "ar,en-US;q=0.9", "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" }, signal: AbortSignal.timeout(10000) });
         if (!response.ok) break;
         const html = await response.text();
         let found = 0;
