@@ -989,7 +989,7 @@ test("GET /series?playlist= renders the series page from the library", async () 
   assert.equal(response.status, 200);
   assert.match(html, /Renegade Immortal/);
   assert.match(html, /كل الحلقات \(1\)/);
-  assert.match(html, /شاهد أحدث حلقة/);
+  assert.match(html, /ابدأ المشاهدة/);
   assert.match(html, new RegExp("/watch\\?playlist=" + PLAYLIST_ID));
 });
 
@@ -1012,6 +1012,69 @@ test("GET /series?provider=&url= renders a series page live from the provider", 
     assert.match(html, /Renegade Immortal/);
     assert.match(html, /إضافة إلى المكتبة/);
     assert.match(html, /كل الحلقات \(1\)/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("GET /series?provider=&url= merges probe-found next episode into a stored library series (Shrouding 194, 2026-12-15)", async () => {
+  // المسلسل في المكتبة بحلقتين، وقائمة المصدر متأخرة عند 2 بينما
+  // الحلقة 3 منشورة (يفحصها فحص الحلقة التالية). الصفحة كانت تعرض
+  // المخزّنة وحدها فترمي الحلقة الجديدة رغم جلبها حياً.
+  const stored = {
+    playlistId: PLAYLIST_ID,
+    providerId: "animxin",
+    sourceType: "provider",
+    sourceUrl: "https://animxin.asia/anime/shrounding-the-heavens/",
+    title: "Shrouding the Heavens",
+    thumbnail: "",
+    episodes: [1, 2].map((n) => ({
+      videoId: "DM_" + String(n).repeat(24),
+      title: "Shrouding the Heavens Episode " + n,
+      position: n - 1,
+      episodeNumber: n,
+      providerId: "animxin",
+      sourceUrl: "https://animxin.asia/shrouding-the-heavens-episode-" + n + "-indonesia-english-sub/",
+      sourceType: "provider",
+    })),
+  };
+  const kv = makeKv({
+    ["playlist:" + PLAYLIST_ID]: JSON.stringify(stored),
+    "series:index": JSON.stringify([{
+      playlistId: PLAYLIST_ID,
+      providerId: "animxin",
+      title: "Shrouding the Heavens",
+      episodeCount: 2,
+      sourceType: "provider",
+    }]),
+  });
+  const env = { ANIDOA_KV: kv };
+  const seriesHtml = "<title>Shrouding the Heavens - AnimXin</title>" +
+    [1, 2].map((n) => '<a href="/shrouding-the-heavens-episode-' + n + '-indonesia-english-sub/">Shrouding the Heavens Episode ' + n + "</a>").join("");
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const target = String(input);
+    if (target.includes("episode-3-indonesia")) {
+      return new Response("<title>Shrouding the Heavens Episode 3 Indonesia, English Sub - AnimXin</title><body>player</body>", { status: 200, headers: { "Content-Type": "text/html" } });
+    }
+    if (target.includes("episode-4-indonesia")) return new Response("not found", { status: 404 });
+    return new Response(seriesHtml, { status: 200, headers: { "Content-Type": "text/html" } });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://anidoa.test/series?provider=animxin&url=" + encodeURIComponent("https://animxin.asia/anime/shrounding-the-heavens/")),
+      env
+    );
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(html, /كل الحلقات \(3\)/, "probe-found episode 3 must reach the stored series page");
+    // الحلقة الجديدة تُحفظ في السجل المخزّن فتبقى بعد تحديث الصفحة.
+    const saved = [...kv.store.entries()]
+      .filter(([key]) => key.startsWith("playlist:"))
+      .map(([, value]) => JSON.parse(value))
+      .find((series) => Array.isArray(series.episodes) && series.episodes.length === 3);
+    assert.ok(saved, "merged episode must persist to the stored playlist record");
+    assert.equal(saved.episodes[2].episodeNumber, 3);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -1295,7 +1358,7 @@ test("mirror-independent playlistId: series page from another mirror finds the l
     );
     const body = await response.text();
     assert.equal(response.status, 200);
-    assert.ok(body.includes("شاهد أحدث حلقة"), "series page must render the in-library view");
+    assert.ok(body.includes("ابدأ المشاهدة"), "series page must render the in-library view");
     assert.ok(body.includes("/watch?playlist=" + canonicalId), "watch links must use the canonical playlist id");
     assert.ok(!body.includes("/watch?playlist=" + legacyId), "watch links must not use the legacy id");
     assert.equal(await kv.get("playlist:" + legacyId), null, "legacy playlist key must be removed");

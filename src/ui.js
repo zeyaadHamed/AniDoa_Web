@@ -424,6 +424,7 @@ footer{border-color:rgba(72,96,128,.25)}
 .sync-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:20px 0 0}
 .airing-badge{position:absolute;top:8px;inset-inline-start:8px;z-index:2;background:#1DB954;color:#fff;font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px}
 .episode-badge{position:absolute;bottom:64px;inset-inline-start:8px;z-index:2;background:#16A34A;color:#fff;font-size:11.5px;font-weight:800;padding:3px 9px;border-radius:6px}
+.genre-tiles{margin:28px 0}.genre-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}@media(min-width:700px){.genre-grid{grid-template-columns:repeat(4,1fr)}}.genre-tile{display:flex;align-items:flex-end;min-height:72px;padding:14px;border-radius:16px;color:#fff;font-weight:800;font-size:18px;text-decoration:none}.app-tabs{display:flex;gap:8px;overflow-x:auto;margin:18px 0}.app-tabs a{padding:10px 18px;border-radius:12px;background:var(--card);color:var(--text);text-decoration:none;font-weight:700;white-space:nowrap}.app-tabs a.active{background:var(--primary);color:#fff}.stats-card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:16px;margin:16px 0}.stats-card h2{margin-top:0}.bottom-nav{position:fixed;bottom:0;inset-inline:0;z-index:50;display:flex;justify-content:space-around;background:rgba(10,17,28,.96);border-top:1px solid var(--border);padding:8px 0 calc(8px + env(safe-area-inset-bottom))}.bottom-nav a{color:var(--muted);text-decoration:none;font-size:12px;font-weight:700;text-align:center}.bottom-nav a span{display:block;font-size:20px}body{padding-bottom:76px}
 .swiper-empty{flex:1;padding:22px;text-align:center;color:var(--muted);background:rgba(18,30,46,.7);border:1px dashed rgba(72,96,128,.4);border-radius:12px}
 .swiper-note{font-size:13px;color:var(--muted);margin:8px 0 0}
 `;
@@ -456,6 +457,7 @@ function layout(title, bodyHtml, extraScript, activeNav, user) {
       : '<div class="account-bar"><a class="btn small ghost" href="/login">تسجيل الدخول</a><a class="btn small" href="/register">حساب جديد</a></div>') +
     "</div></header>\n" +
     '<main class="container">' + bodyHtml + "</main>\n" +
+    '<nav class="bottom-nav"><a href="/"><span>⌂</span>الرئيسية</a><a href="/library/anime"><span>▦</span>الأنمي</a><a href="/library/donghua"><span>▤</span>الدونغهوا</a><a href="' + (user ? "/account" : "/login") + '"><span>◉</span>حسابي</a></nav>' +
     "<footer>صُنع بحب لمحبي الدونغهوا — AniDoa &copy; " + new Date().getFullYear() + " — الترجمة تتم بالذكاء الاصطناعي وقد تحتوي على أخطاء بسيطة.</footer>\n" +
     (extraScript || "") +
     (user ? "<script>var lb=document.getElementById('logoutBtn');if(lb){lb.addEventListener('click',function(){fetch('/api/auth/logout',{method:'POST'}).then(function(){window.location.href='/';});});}</" + "script>" : "") +
@@ -668,9 +670,12 @@ export function renderHome(seriesList, opts) {
     '<div id="latest-swipers">' +
     swiperSectionHtml("swiperAnime", "أحدث حلقات الأنمي", "من Anime4Up و WIT و Shahiid — اضغط أي حلقة لفتح صفحة مسلسلها.") +
     swiperSectionHtml("swiperDonghua", "أحدث حلقات الدونغهوا", "من AnimXin — اضغط أي حلقة لفتح صفحة مسلسلها.") +
-    swiperSectionHtml("swiperPopular", "الأكثر شهرة", "قائمة الرواج في AnimXin — ترتيب المصدر نفسه، لا ترتيب مخترع.") +
-    swiperSectionHtml("swiperTopRated", "الأعلى تقييمًا", "تقييمات AnimXin نفسها (من 10) — مرتبة من الأعلى للأقل.") +
+    swiperSectionHtml("swiperPopular", "الرائج هذا الموسم", "قائمة الرواج في AnimXin — ترتيب المصدر نفسه، لا ترتيب مخترع.") +
+    swiperSectionHtml("swiperTopRated", "أعلى تقييم", "تقييمات AnimXin نفسها (من 10) — مرتبة من الأعلى للأقل.") +
     "</div>" +
+    '<section class="genre-tiles"><h2>الأنواع الشائعة</h2><div class="genre-grid">' +
+    [["أكشن","Action","#E11D48"],["مغامرة","Adventure","#F59E0B"],["كوميديا","Comedy","#EAB308"],["رومانسي","Romance","#EC4899"],["خيال","Fantasy","#8B5CF6"],["فنون قتالية","Martial Arts","#DC2626"],["شونين","Shounen","#2563EB"],["دراما","Drama","#0891B2"]].map(([ar,en,c])=>'<a class="genre-tile" style="background:'+c+'" href="/library/anime?genre='+encodeURIComponent(en)+'">'+ar+'</a>').join("") +
+    "</div></section>" +
     '<div class="section-kicker">YOUR LIBRARY</div><h1 id="library">مكتبة العوالم</h1>' +
     '<p class="subtitle">' + (user ? "مسلسلاتك المحفوظة في حسابك — تابع المشاهدة من حيث توقفت." : "مسلسلاتك المحفوظة — سجّل دخولك لحفظ مكتبتك ومفضلتك في حسابك.") + "</p>" +
     '<div id="resumeBar" class="resume-bar"></div>' +
@@ -1239,9 +1244,9 @@ export function renderSeriesPage(series, episodes, options) {
     '<div class="genre-chips" id="seriesGenres"></div>' +
     '<div class="series-page-actions">' +
     (inLibrary
-      ? '<a class="btn" href="/watch?playlist=' + encodeURIComponent(playlistId) + (eps.length ? "&episode=" + encodeURIComponent(eps[eps.length - 1].videoId) : "") + '">▶ شاهد أحدث حلقة</a>' +
+      ? '<a class="btn" href="/watch?playlist=' + encodeURIComponent(playlistId) + (eps.length ? "&episode=" + encodeURIComponent(eps[eps.length - 1].videoId) : "") + '">▶ ابدأ المشاهدة</a>' +
         '<button class="btn danger" id="removeFromLibraryBtn" type="button">حذف من المكتبة</button>'
-      : '<a class="btn" href="/watch?playlist=' + encodeURIComponent(playlistId) + (eps.length ? "&episode=" + encodeURIComponent(eps[eps.length - 1].videoId) : "") + watchRecoveryQuery + '">▶ شاهد أحدث حلقة</a>' +
+      : '<a class="btn" href="/watch?playlist=' + encodeURIComponent(playlistId) + (eps.length ? "&episode=" + encodeURIComponent(eps[eps.length - 1].videoId) : "") + watchRecoveryQuery + '">▶ ابدأ المشاهدة</a>' +
         '<button class="btn ghost" id="addToLibraryBtn" type="button">إضافة إلى المكتبة</button>') +
     (opts.user
       ? '<button class="btn ghost' + (opts.isFavorite ? " active-list" : "") + '" id="favBtn" type="button">' + (opts.isFavorite ? "⭐ في المفضلة" : "☆ أضف للمفضلة") + "</button>" +
@@ -1251,7 +1256,10 @@ export function renderSeriesPage(series, episodes, options) {
     '<div id="seriesTrailer"></div>' +
     '<div id="seriesAlert" class="alert"></div>' +
     "</div></section>" +
+    '<nav class="app-tabs"><a class="active" href="#details">التفاصيل</a><a href="#episodes">الحلقات</a><a href="#related">أعمال ذات صلة</a></nav>' +
+    '<section class="stats-card" id="details"><h2>الإحصائيات</h2><div id="seriesStats">جارٍ تحميل بيانات العمل…</div></section>' +
     seasonsHtml +
+    '<div id="episodes"></div>' +
     episodeGridHtml(series, eps, -1, watchRecoveryQuery, { selectedRange: opts.range || 1, rangeHref }) +
     relationsSectionsHtml();
   const script =
@@ -1274,6 +1282,7 @@ export function renderSeriesPage(series, episodes, options) {
     "  if (meta.nextEpisode && meta.nextEpisode.airingAt) bits.push('الحلقة القادمة' + (meta.nextEpisode.episode ? ' ' + meta.nextEpisode.episode : '') + ': ' + (meta.nextEpisode.dateOnly ? new Date(meta.nextEpisode.airingAt).toLocaleDateString('ar-EG') : new Date(meta.nextEpisode.airingAt).toLocaleString('ar-EG')) + ' <span id=\"nextEpCountdown\" data-at=\"' + meta.nextEpisode.airingAt + '\"></span>');\n" +
     "  var cd = document.getElementById('nextEpCountdown'); if (cd) { var tick = function(){ var ms = Number(cd.getAttribute('data-at')) - Date.now(); if (ms <= 0) { cd.textContent = '(نزلت أو على وشك النزول)'; return; } var s = Math.floor(ms/1000), d = Math.floor(s/86400), h = Math.floor(s%86400/3600), m = Math.floor(s%3600/60), sec = s%60; cd.textContent = '(متبقي ' + (d ? d + ' يوم و' : '') + h + ' ساعة و' + m + ' دقيقة و' + sec + ' ثانية)'; }; tick(); setInterval(tick, 1000); }\n" +
     "  if (bits.length && extra) { extra.innerHTML = bits.join(' · '); extra.style.display = ''; var cd2 = document.getElementById('nextEpCountdown'); if (cd2) { var tick2 = function(){ var ms = Number(cd2.getAttribute('data-at')) - Date.now(); if (ms <= 0) { cd2.textContent = '(نزلت أو على وشك النزول)'; return; } var s = Math.floor(ms/1000), d = Math.floor(s/86400), h = Math.floor(s%86400/3600), m = Math.floor(s%3600/60), sec = s%60; cd2.textContent = '(متبقي ' + (d ? d + ' يوم و' : '') + h + ' ساعة و' + m + ' دقيقة و' + sec + ' ثانية)'; }; tick2(); setInterval(tick2, 1000); } }\n" +
+    "  var stats=document.getElementById('seriesStats'); if(stats){var rows=[]; if(meta.score)rows.push('⭐ التقييم: '+(meta.score/10).toFixed(1)+'/10'); if(meta.year)rows.push('📅 السنة: '+meta.year); if(meta.status)rows.push('📺 الحالة: '+(/FINISHED|finished/i.test(meta.status)?'مكتملة':'يعرض حالياً')); if(meta.genres&&meta.genres.length)rows.push('🏷️ الأنواع: '+meta.genres.join('، ')); stats.textContent=rows.length?rows.join(' · '):'لا توجد بيانات إضافية.';}\n" +
     "  var genres = document.getElementById('seriesGenres');\n" +
     "  if (genres && meta.genres && meta.genres.length) genres.innerHTML = meta.genres.map(function (g) { return '<span class=\"chip\">' + g.replace(/</g, '&lt;') + '</span>'; }).join('');\n" +
     "  var syn = document.getElementById('seriesSynopsis');\n" +

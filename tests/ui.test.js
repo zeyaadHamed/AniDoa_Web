@@ -61,8 +61,8 @@ describe("renderHome", () => {
     assert.ok(html.includes('id="swiperTopRated"'), "top-rated swiper missing");
     assert.ok(html.includes("أحدث حلقات الأنمي"), "anime swiper title missing");
     assert.ok(html.includes("أحدث حلقات الدونغهوا"), "donghua swiper title missing");
-    assert.ok(html.includes("الأكثر شهرة"), "popular swiper title missing");
-    assert.ok(html.includes("الأعلى تقييمًا"), "top-rated swiper title missing");
+    assert.ok(html.includes("الرائج هذا الموسم"), "popular swiper title missing");
+    assert.ok(html.includes("أعلى تقييم"), "top-rated swiper title missing");
     assert.ok(html.includes("/api/catalog/popular?provider=animxin"), "popular data source missing");
     assert.ok(!html.includes('id="trending-panel"'), "old trending panel must be gone");
     assert.ok(!html.includes('id="latest-panel"'), "old latest list panel must be gone");
@@ -501,7 +501,7 @@ describe("renderSeriesPage", () => {
     };
     const html = renderSeriesPage(series, SAMPLE_EPISODES, { inLibrary: true });
     assert.ok(!html.includes('id="addToLibraryBtn"'), "add button must not appear for library series");
-    assert.ok(html.includes("شاهد أحدث حلقة"), "watch-latest button missing");
+    assert.ok(html.includes("ابدأ المشاهدة"), "watch-latest button missing");
     assert.ok(html.includes("api/relations?playlist="), "relations must load by playlist for library series");
   });
 

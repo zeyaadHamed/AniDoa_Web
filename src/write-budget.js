@@ -159,10 +159,34 @@ export async function budgetAllowsNonEssential(env, now = new Date()) {
  * Never throws for budget reasons; KV errors propagate to the caller,
  * which already handles them (cache saves are best-effort everywhere).
  */
+const VOLATILE_KEYS = new Set(["fetchedAt","checkedAt","recordedAt","ranAt","updatedAt","at","syncedAt","warmedAt"]);
+function normalizeForCompare(raw) {
+  if (typeof raw !== "string") return raw;
+  try {
+    const parsed = JSON.parse(raw);
+    const strip = (v) => {
+      if (Array.isArray(v)) return v.map(strip);
+      if (v && typeof v === "object") {
+        const out = {};
+        for (const [k, val] of Object.entries(v)) if (!VOLATILE_KEYS.has(k)) out[k] = strip(val);
+        return out;
+      }
+      return v;
+    };
+    return JSON.stringify(strip(parsed));
+  } catch { return raw; }
+}
 export async function guardedKvPut(env, key, value, kind = WRITE_KIND_NON_ESSENTIAL, options) {
   const essential = kind === WRITE_KIND_ESSENTIAL;
-  if (!essential && !(await budgetAllowsNonEssential(env))) return false;
   if (!env || !env.ANIDOA_KV) throw new Error("KV binding unavailable");
+  // كتابة عند التغيير فقط (طلب زياد 2026-12-17): قارن بالموجود
+  // متجاهلاً الطوابع الزمنية، ولو مفيش تغيير فعلي متكتبش أصلاً —
+  // كده cron كل ساعة ما بياكلش حد KV لو مفيش حلقة جديدة.
+  try {
+    const existing = await env.ANIDOA_KV.get(key);
+    if (existing !== null && existing !== undefined && normalizeForCompare(existing) === normalizeForCompare(value)) return false;
+  } catch { /* فشل القراءة لا يمنع الكتابة */ }
+  if (!essential && !(await budgetAllowsNonEssential(env))) return false;
   await env.ANIDOA_KV.put(key, value, options);
   await noteKvWrite(env, 1);
   return true;
