@@ -51,14 +51,14 @@ test("non-essential writes are allowed and counted under the budget", async () =
   assert.equal(kv.store.get("cache:a"), "1");
   assert.equal(await estimateWritesToday(env), 1);
 
-  // The shared counter is persisted at most once per 25 counted writes.
-  for (let i = 0; i < 23; i++) {
+  // The shared counter is persisted at most once per 5 counted writes.
+  for (let i = 0; i < 3; i++) {
     await guardedKvPut(env, "cache:b" + i, "x", WRITE_KIND_NON_ESSENTIAL);
   }
   assert.equal(kv.store.has(writeBudgetCounterKey()), false);
   await guardedKvPut(env, "cache:last", "x", WRITE_KIND_NON_ESSENTIAL);
   const counter = JSON.parse(kv.store.get(writeBudgetCounterKey()));
-  assert.equal(counter.count, 26); // 25 writes + the counter persist itself
+  assert.equal(counter.count, 6); // 5 writes + the counter persist itself
 });
 
 test("non-essential writes are skipped past the safe limit", async () => {

@@ -1108,7 +1108,16 @@ async function importProviderSeries(env, providerId, sourceUrl, expectedTitle, o
       totalFetched: episodes.length,
       totalAvailable: found.episodeCount,
     };
-    await kvPutEssential(env, "playlist:" + playlistId, series);
+    try {
+      await kvPutEssential(env, "playlist:" + playlistId, series);
+    } catch (error) {
+      // حد كتابة KV اليومي (2026-12-17): استرجاع المشاهدة لا يضيف
+      // للمكتبة، ففشل حفظ سجل الحلقات لا يمنع تشغيل الحلقة من
+      // البيانات المجلوبة في الذاكرة. الإضافة الصريحة للمكتبة
+      // تظل تفشل بصوت عالٍ حتى لا يُظن أنها حُفظت.
+      if (addToLibrary) throw error;
+      console.error("[AniDoa] Watch-recovery playlist save skipped:", error && error.message);
+    }
     if (!addToLibrary) {
       return {
         entry: {
@@ -1340,7 +1349,7 @@ async function runCatalogSync(env) {
         }
       }
       let warmed = 0;
-      for (const target of warmTargets.slice(0, 12)) {
+      for (const target of warmTargets.slice(0, 4)) {
         try {
           await fetchProviderSeriesCached(env, target.providerId, target.seriesUrl);
           warmed++;
@@ -1359,7 +1368,7 @@ async function runCatalogSync(env) {
   // اقتربت كتابات اليوم من الحد حتى لا يزاحم الأساسيات.
   try {
     const estimated = await estimateWritesToday(env);
-    if (estimated < 250) {
+    if (estimated < 100) {
       const pool = [];
       for (const providerId of ["anime4up", "witanime", "shahiid", "animxin"]) {
         const entries = await loadCatalogIndex(env, providerId).catch(() => ({}));
@@ -1372,9 +1381,9 @@ async function runCatalogSync(env) {
       if (pool.length) {
         const now = new Date();
         const slot = Math.floor(now.getTime() / (60 * 60 * 1000));
-        const start = (slot * 8) % pool.length;
+        const start = (slot * 2) % pool.length;
         let warmed = 0;
-        for (let i = 0; i < Math.min(8, pool.length); i++) {
+        for (let i = 0; i < Math.min(2, pool.length); i++) {
           const item = pool[(start + i) % pool.length];
           try {
             const found = await fetchProviderSeriesCached(env, item.providerId, item.url);
@@ -1393,7 +1402,7 @@ async function runCatalogSync(env) {
   // تسخين أنواع دوّار: نوعان كل ساعة حتى لا يدفع أول زائر جلب Kitsu.
   try {
     const slot = Math.floor(Date.now() / (60 * 60 * 1000));
-    for (let i = 0; i < 2; i++) await fetchGenreTitles(env, GENRE_LIST[(slot * 2 + i) % GENRE_LIST.length]);
+    await fetchGenreTitles(env, GENRE_LIST[slot % GENRE_LIST.length]);
   } catch { /* التسخين تحسين فقط */ }
   // تسخين HTML المكتبة في cron حتى لا يدفع أول زائر 5.7s بعد انتهاء الكاش.
   try {
@@ -2762,6 +2771,58 @@ async function mergeLatestEpisodesIntoSeries(env, providerId, seriesTitle, episo
 }
 
 /**
+ * دمج حلقات أحدث جُلبت حياً من صفحة مسلسل المصدر (بما فيها حلقة
+ * فحص الحلقة التالية في fetchProviderSeries) في قائمة مسلسل مخزّن
+ * في المكتبة. صفحة المسلسل من المصدر كانت تجلب القائمة الطازجة ثم
+ * تعرض المخزّنة وحدها إن كان العمل في المكتبة، فتُرمى الحلقة
+ * الجديدة التي وجدها الفحص ولا تظهر إلا بعد دمج تغذية «أحدث
+ * الحلقات» أو دوران التحديث الساعي (Shrouding 194، 2026-12-15).
+ * نفس قاعدة دمج التغذية: رقم أكبر من أقصى رقم مخزّن ورابط غير
+ * موجود — لا تُستبدل حلقات مخزّنة ولا تُخترع حلقات.
+ */
+async function mergeFoundEpisodesIntoStored(providerId, storedEpisodes, foundEpisodes) {
+  const base = sanitizeStoredEpisodes(Array.isArray(storedEpisodes) ? storedEpisodes : []);
+  // سجل مخزّن بلا حلقات قابلة للتشغيل لا يُحيا بالدمج: مسار العنوان
+  // يعتمد على فراغه للسقوط إلى صفحة «غير مضاف» بدل ترحيل إدخال ميت.
+  if (!providerId || !base.length || !Array.isArray(foundEpisodes) || !foundEpisodes.length) {
+    return { episodes: base, added: 0 };
+  }
+  const maxNumber = base.reduce(
+    (m, e) => (typeof e.episodeNumber === "number" ? Math.max(m, e.episodeNumber) : m),
+    0
+  );
+  const seenUrls = new Set(base.map((e) => e.sourceUrl || e.url || ""));
+  const fresh = [];
+  for (const item of foundEpisodes) {
+    if (!item || typeof item !== "object") continue;
+    const url = item.url || item.sourceUrl || "";
+    if (!url || seenUrls.has(url)) continue;
+    const num = typeof item.episodeNumber === "number"
+      ? item.episodeNumber
+      : parseEpisodeNumber(item.title, url);
+    if (typeof num !== "number" || num <= maxNumber) continue;
+    seenUrls.add(url);
+    fresh.push({
+      videoId: item.videoId || await canonicalVideoId(providerId, url),
+      title: item.title || ("الحلقة " + num),
+      thumbnail: "",
+      position: 0,
+      episodeNumber: num,
+      publishedAt: "",
+      providerId,
+      sourceUrl: url,
+      sourceType: "provider",
+      ...(typeof item.season === "number" ? { season: item.season } : {}),
+      ...(item.seasonLabel ? { seasonLabel: item.seasonLabel } : {}),
+      ...(item.unavailable ? { unavailable: true } : {}),
+      ...(item.eplister ? { eplister: true } : {}),
+    });
+  }
+  if (!fresh.length) return { episodes: base, added: 0 };
+  return { episodes: sanitizeStoredEpisodes([...base, ...fresh]), added: fresh.length };
+}
+
+/**
  * حفظ قائمة حلقات مسلسل مخزّن بعد دمج حلقات أحدث فيها (وتحديث عدّاد
  * الحلقات في الفهرس) حتى يبقى العدد الجديد بعد تحديث الصفحة.
  */
@@ -2966,8 +3027,12 @@ async function handleSeries(env, url, user) {
         storedSeries = await migrateSeriesPlaylistId(env, storedSeries, foundEntry.legacyPlaylistId, computedPlaylistId);
       }
       const storedMerged = await mergeLatestEpisodesIntoSeries(env, providerId, storedSeries.title, storedSeries.episodes);
-      const storedEpisodes = storedMerged.episodes;
-      if (storedMerged.added > 0) {
+      // الحلقات الطازجة المجلوبة تواً من المصدر (وفحص الحلقة التالية
+      // معها) تُدمج أيضاً — عرض المخزّنة وحدها كان يرمي الحلقة
+      // الجديدة رغم أن الصفحة جلبتها فعلاً (Shrouding 194).
+      const foundMergedIntoStored = await mergeFoundEpisodesIntoStored(providerId, storedMerged.episodes, found.episodes);
+      const storedEpisodes = foundMergedIntoStored.episodes;
+      if (storedMerged.added > 0 || foundMergedIntoStored.added > 0) {
         try {
           storedSeries = await persistMergedSeriesEpisodes(env, storedSeries, storedEpisodes);
         } catch (e) {
@@ -2992,12 +3057,13 @@ async function handleSeries(env, url, user) {
     const titleEntry = await findSeriesByTitle(env, providerId, found.title);
     if (titleEntry && titleEntry.series) {
       const titleMerged = await mergeLatestEpisodesIntoSeries(env, providerId, titleEntry.series.title, titleEntry.series.episodes);
-      const storedEpisodes = titleMerged.episodes;
+      const foundMergedIntoTitle = await mergeFoundEpisodesIntoStored(providerId, titleMerged.episodes, found.episodes);
+      const storedEpisodes = foundMergedIntoTitle.episodes;
       if (storedEpisodes.length) {
         let storedSeries = titleEntry.playlistId === computedPlaylistId
           ? titleEntry.series
           : await migrateSeriesPlaylistId(env, titleEntry.series, titleEntry.playlistId, computedPlaylistId);
-        if (titleMerged.added > 0) {
+        if (titleMerged.added > 0 || foundMergedIntoTitle.added > 0) {
           try {
             storedSeries = await persistMergedSeriesEpisodes(env, storedSeries, storedEpisodes);
           } catch (e) {
@@ -3186,7 +3252,7 @@ async function handleWatch(env, url, user, ctx) {
           return htmlResponse(
             renderErrorPage(
               "تعذر إضافة المسلسل للمشاهدة",
-              (error && error.message) || "تعذر جلب المسلسل من المصدر."
+              /limit exceeded/i.test(String(error && error.message)) ? "الموقع مشغول حالياً، جرّب بعد شوية. المشاهدة من المكتبة شغالة عادي." : (error && error.message) || "تعذر جلب المسلسل من المصدر."
             ),
             (error && error.status) || 502
           );

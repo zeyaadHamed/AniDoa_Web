@@ -39,11 +39,11 @@ export const FREE_TIER_KV_STORAGE_BYTES = 1024 * 1024 * 1024;
 
 // 65% of the daily write limit. The remaining 35% is margin for essential
 // writes, counter-persist lag, and drift between edge isolates.
-export const WRITE_BUDGET_SAFE_LIMIT = 650;
+export const WRITE_BUDGET_SAFE_LIMIT = 300;
 // Above this estimate the counter itself is no longer persisted —
 // persisting would only burn more writes when the day is nearly spent.
-export const WRITE_BUDGET_HARD_LIMIT = 950;
-export const WRITE_BUDGET_PERSIST_EVERY = 25;
+export const WRITE_BUDGET_HARD_LIMIT = 600;
+export const WRITE_BUDGET_PERSIST_EVERY = 5;
 export const WRITE_BUDGET_COUNTER_TTL_SECONDS = 2 * 24 * 60 * 60;
 export const WRITE_BUDGET_SHARED_READ_MS = 60 * 1000;
 
