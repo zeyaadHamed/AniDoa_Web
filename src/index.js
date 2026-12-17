@@ -2033,6 +2033,29 @@ async function fetchGenreTitles(env, genre) {
   const cached = await kvGetJson(env, key);
   if (cached && Array.isArray(cached.titles) && cached.titles.length) return new Set(cached.titles);
   const titles = new Set();
+  // صفحات أنواع Anime4Up نفسها (مصدرنا، يرد من الـ Worker):
+  // المراجع الخارجية محجوبة أحياناً فكان الفلتر يرجع 0 عمل.
+  const arabicGenres = { Action:["أكشن"], Adventure:["مغامرات","مغامرة"], Comedy:["كوميديا","كوميدي"], Drama:["دراما"], Fantasy:["فانتازيا","خيال"], Isekai:["إيسيكاي"], Harem:["حريم"], "Martial Arts":["فنون قتالية"], Magic:["سحر"], "Super Power":["قوى خارقة"], Romance:["رومانسي"], Horror:["رعب"], Mystery:["غموض"], Psychological:["نفسي"], "Sci-Fi":["خيال علمي"], Mecha:["ميكا"], "Slice of Life":["شريحة من الحياة"], School:["مدرسي"], Sports:["رياضة"], Supernatural:["خارق للطبيعة"], Thriller:["إثارة"], Historical:["تاريخي"], Military:["عسكري"], Space:["فضاء"], Demons:["شياطين"], Vampires:["مصاصو دماء"], Game:["ألعاب"], Music:["موسيقى"], Parody:["محاكاة ساخرة"], Police:["بوليسي"], Samurai:["ساموراي"], Shounen:["شونين"], Shoujo:["شوجو"], Seinen:["سينين"], Josei:["جوسي"] };
+  for (const label of arabicGenres[genre] || []) {
+    for (let page = 1; page <= 3; page++) {
+      try {
+        const genreUrl = "https://animee4up.com/anime-genre/" + encodeURIComponent(label) + "/" + (page > 1 ? "page/" + page + "/" : "");
+        const response = await fetch(genreUrl, { headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36" }, signal: AbortSignal.timeout(10000) });
+        if (!response.ok) break;
+        const html = await response.text();
+        let found = 0;
+        for (const match of html.matchAll(/\/anime\/([a-z0-9][a-z0-9-]*)\//gi)) {
+          const itemSlug = match[1].toLowerCase();
+          if (itemSlug === "page") continue;
+          titles.add("slug:" + itemSlug);
+          titles.add(normalizeSeriesName(itemSlug.replace(/-/g, " ")));
+          found++;
+        }
+        if (!found) break;
+      } catch { break; }
+    }
+    if (titles.size) break;
+  }
   // Kitsu أولاً (الوحيد الذي يرد من مخرج الـ Worker حياً)، بدفعات
   // صغيرة: 20 طلباً متوازياً كان يرجع فارغاً (429/مهلة) فيظهر
   // الفلتر 0 عمل (شكوى المالك 2026-12-17 أكشن/رومانسي/خيال).
@@ -2049,7 +2072,7 @@ async function fetchGenreTitles(env, genre) {
       return Array.isArray(data.data) ? data.data : [];
     } catch { return []; }
   };
-  for (let attempt = 0; attempt < 2 && !titles.size; attempt++) {
+  for (let attempt = 0; attempt < 2 && titles.size < 20; attempt++) {
     for (let base = 0; base < 200; base += 100) {
       const pages = await Promise.all([0, 20, 40, 60, 80].map((o) => kitsuPage(base + o)));
       for (const items of pages) {
@@ -2472,9 +2495,15 @@ async function handleLibrary(kind, env, page, user, filters) {
     // التصنيفات المختارة — تقاطع مجموعات العناوين.
     const sets = await Promise.all(genreList.map((g) => fetchGenreTitles(env, g).catch(() => null)));
     if (sets.every((set) => set && set.size)) {
-      filteredItems = filteredItems.filter((item) =>
-        sets.every((set) => set.has(normalizeSeriesName(item.title)))
-      );
+      filteredItems = filteredItems.filter((item) => {
+        const itemSlug = (String(item.url || "").match(/\/(?:anime|seasons|series)\/([^/?#]+)/i) || [])[1] || "";
+        let decodedSlug = itemSlug;
+        try { decodedSlug = decodeURIComponent(itemSlug); } catch {}
+        return sets.every((set) =>
+          set.has(normalizeSeriesName(item.title)) ||
+          (decodedSlug && set.has("slug:" + decodedSlug.toLowerCase()))
+        );
+      });
     } else {
       filteredItems = [];
     }
