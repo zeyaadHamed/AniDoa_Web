@@ -95,31 +95,26 @@ describe("securityHeaders", () => {
     assert.ok(headers["Strict-Transport-Security"].includes("max-age=31536000"));
   });
 
-  it("img-src allows every live poster host, including the Anime4Up mirror (2026-12-08)", () => {
+  it("img-src allows only WIT/AnimXin and metadata poster hosts", () => {
     const headers = securityHeaders();
     const csp = headers["Content-Security-Policy"];
     const imgSrc = csp.split(";").find((d) => d.trim().startsWith("img-src")) || "";
-    // Live audit: Anime4Up browse 60/60 + latest 30/30 posters live on animee4up.com,
-    // AnimXin 57/57 + 28/28 on animxin.asia, Dailymotion thumbs on *.dmcdn.net.
-    // animee4up.com was missing here, so every real browser blocked all 60 anime
-    // posters even though the HTML contained correct <img> tags. Field check
-    // (2026-12-08): no other image host is used anywhere on the site.
+    // WIT-only anime + AnimXin donghua; removed-source poster hosts stay out.
     for (const host of [
-      "https://animee4up.com",
-      "https://*.animee4up.com",
       "https://animxin.asia",
+      "https://animexin.dev",
       "https://*.dmcdn.net",
       "https://witanime.onl",
-      // Batch E: Jetpack Photon يخدم og:image صفحات Shahiid.
       "https://*.wp.com",
-      // 2026-12-14: blob rescue path + Anime4Up .shop + AniList/Jikan covers.
       "blob:",
-      "https://*.shop",
       "https://s4.anilist.co",
       "https://cdn.myanimelist.net",
     ]) {
       assert.ok(imgSrc.includes(host), `img-src must allow poster host ${host}`);
     }
+    assert.ok(!imgSrc.includes("animee4up.com"));
+    assert.ok(!imgSrc.includes("shahiid"));
+    assert.ok(!imgSrc.includes("*.shop"));
   });
 
   it("withSecurityHeaders merges headers into a new Response", async () => {
@@ -204,7 +199,7 @@ describe("Content-Security-Policy media sources (Batch 3.3)", () => {
 });
 
 describe("Poster proxy hosts: Jetpack Photon (Batch E, 2026-12-08)", () => {
-  it("allows i0/i1/i2.wp.com so Shahiid series-page posters go through /poster instead of being CSP-blocked raw", () => {
+  it("allows i0/i1/i2.wp.com so WIT series-page posters go through /poster", () => {
     for (const host of ["i0.wp.com", "i1.wp.com", "i2.wp.com"]) {
       assert.ok(POSTER_PROXY_HOSTS.includes(host), `${host} must be in the proxy allowlist`);
       assert.equal(isPosterHost(host), true, `${host} must be a poster host`);

@@ -432,7 +432,7 @@ test("GET /api/relations serves a fresh KV cache without touching the network", 
   const env = {
     ANIDOA_KV: makeKv({
       ["playlist:" + PLAYLIST_ID]: JSON.stringify({ playlistId: PLAYLIST_ID, title: "Test Donghua" }),
-      ["relations:v12:" + PLAYLIST_ID]: JSON.stringify({ fetchedAt: new Date().toISOString(), data: cached }),
+      ["relations:v13:" + PLAYLIST_ID]: JSON.stringify({ fetchedAt: new Date().toISOString(), data: cached }),
     }),
   };
   const originalFetch = globalThis.fetch;
@@ -504,6 +504,7 @@ test("POST /api/catalog/refresh-latest runs the sync and rotates the series wind
   const index = ids.map((id, i) => ({
     playlistId: id,
     title: "Series " + (i + 1),
+    providerId: "animxin",
     sourceType: "provider",
     fetchedAt: "2026-01-0" + (i + 1) + "T00:00:00.000Z",
   }));
@@ -542,7 +543,7 @@ test("POST /api/catalog/refresh-latest runs the sync and rotates the series wind
     const firstBody = await first.json();
     assert.equal(first.status, 200);
     assert.equal(firstBody.ok, true);
-    assert.equal(firstBody.summary.catalog.length, 4);
+    assert.equal(firstBody.summary.catalog.length, 2, "WIT + AnimXin only");
     // Free-tier (2026-12-09): نافذة التحديث الساعي مسلسلان لا 5،
     // والدوران بالساعة بدل مفتاح مؤشر في KV — فلا مفتاح مؤشر أصلاً.
     assert.equal(firstBody.summary.series.length, 2);
@@ -623,45 +624,6 @@ test("WIT episodes use the provider's own Arabic track — no subtitle fetch, no
   globalThis.fetch = async () => {
     networkCalls++;
     throw new Error("No network call is allowed for WIT episodes");
-  };
-  try {
-    const response = await worker.fetch(
-      new Request(
-        "https://anidoa.test/api/subtitles?translate=1&playlist=" + PLAYLIST_ID + "&videoId=" + VIDEO_ID
-      ),
-      env
-    );
-    const body = await response.json();
-
-    assert.equal(response.status, 404);
-    assert.equal(body.code, "NO_SUBTITLES");
-    assert.equal(body.manual, true);
-    assert.equal(body.providerArabic, true);
-    assert.equal(networkCalls, 0);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-test("Anime4Up episodes use the provider's own Arabic track — no subtitle fetch, no AI translation", async () => {
-  const series = {
-    playlistId: PLAYLIST_ID,
-    title: "Test Donghua",
-    providerId: "anime4up",
-    episodes: [{ videoId: VIDEO_ID, title: "Episode one", position: 0 }],
-  };
-  const env = {
-    ANIDOA_KV: makeKv({
-      ["playlist:" + PLAYLIST_ID]: JSON.stringify(series),
-    }),
-    ANIDOA_RATE_LIMITER: makeLimiter(),
-    GEMINI_API_KEY: "not-a-real-key",
-  };
-  const originalFetch = globalThis.fetch;
-  let networkCalls = 0;
-  globalThis.fetch = async () => {
-    networkCalls++;
-    throw new Error("No network call is allowed for Anime4Up episodes");
   };
   try {
     const response = await worker.fetch(
@@ -961,7 +923,7 @@ test("GET /library/donghua serves the cached browse list with nav and series lin
     fetchedAt: new Date().toISOString(),
     error: null,
   };
-  const env = { ANIDOA_KV: makeKv({ "browse:animxin": JSON.stringify(browse) }) };
+  const env = { ANIDOA_KV: makeKv({ "browse:v2:animxin": JSON.stringify(browse) }) };
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => { throw new Error("Network should not be called for fresh browse cache"); };
   try {
@@ -1260,32 +1222,36 @@ test("GET /api/catalog/browse returns a provider list and caches it", async () =
   }
 });
 
-test("GET /api/catalog/search?provider=all merges all providers and dedupes (2026-12-08)", async () => {
-  const env = { ANIDOA_KV: makeKv() };
+
+test("GET /api/catalog/search?provider=all searches WIT anime and AnimXin donghua only", async () => {
   const originalFetch = globalThis.fetch;
+  const fetched = [];
   globalThis.fetch = async (input) => {
     const url = String(input);
-    if (url.includes("animee4up.com")) {
-      return new Response('<a href="https://animee4up.com/anime/one-piece-gfjgfh/">One Piece</a>', { status: 200 });
+    fetched.push(url);
+    if (url.includes("witanime.onl/?s=")) {
+      return new Response('<a href="https://witanime.onl/anime/one-piece/">One Piece</a>', { status: 200 });
     }
-    if (url.includes("witanime")) return new Response("blocked", { status: 403 });
-    return new Response("<html><body></body></html>", { status: 200 });
+    if (url.includes("animxin.asia/?s=") || url.includes("animexin.dev/?s=")) {
+      return new Response('<a href="https://animxin.asia/one-piece-donghua/">One Piece Donghua</a>', { status: 200 });
+    }
+    return new Response("<html></html>", { status: 200 });
   };
   try {
     const response = await worker.fetch(
       new Request("https://anidoa.test/api/catalog/search?provider=all&q=one%20piece"),
-      env
+      { ANIDOA_KV: makeKv() }
     );
     const body = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(body.providerId, "all");
-    assert.equal(body.results.length, 1);
-    assert.equal(body.results[0].title, "One Piece");
-    assert.equal(body.results[0].url, "https://animee4up.com/anime/one-piece-gfjgfh/");
+    assert.deepEqual([...new Set(body.results.map((r) => r.providerId))].sort(), ["animxin", "witanime"]);
+    assert.ok(body.results.some((r) => r.providerId === "witanime" && r.title === "One Piece"));
+    assert.ok(!fetched.some((u) => /animee4up|anime4up|shahiid/.test(u)), "removed providers must never be fetched");
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
+
 
 test("GET /api/catalog/popular serves the cached real popular list", async () => {
   const cached = {
@@ -1299,7 +1265,7 @@ test("GET /api/catalog/popular serves the cached real popular list", async () =>
     fetchedAt: new Date().toISOString(),
     error: null,
   };
-  const env = { ANIDOA_KV: makeKv({ "popular:animxin": JSON.stringify(cached) }) };
+  const env = { ANIDOA_KV: makeKv({ "popular:v2:animxin": JSON.stringify(cached) }) };
   const response = await worker.fetch(new Request("https://anidoa.test/api/catalog/popular?provider=animxin"), env);
   const body = await response.json();
   assert.equal(response.status, 200);
@@ -2013,11 +1979,11 @@ test("series page caches the provider fetch for 10 minutes (2026-12-08)", async 
 
 test("series page serves a stale cached copy when the provider fails (2026-12-08)", async () => {
   const { createHash } = await import("node:crypto");
-  const key = "seriespage:v1:" + createHash("sha256").update("animxin:https://animxin.asia/anime/stale-test/").digest("hex").slice(0, 24);
+  const key = "seriespage:v2:" + createHash("sha256").update("animxin:https://animxin.asia/anime/stale-test/").digest("hex").slice(0, 24);
   const kv = makeKv({
     "series:index": JSON.stringify([]),
     [key]: JSON.stringify({
-      fetchedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+      fetchedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
       found: {
         providerId: "animxin",
         providerName: "AnimXin",
@@ -2030,7 +1996,7 @@ test("series page serves a stale cached copy when the provider fails (2026-12-08
           { kind: "episode", title: "Stale Test Episode 1", url: "https://animxin.asia/stale-test-episode-1/", episodeNumber: 1, position: 0 },
         ],
         episodeCount: 1,
-        fetchedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+        fetchedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
       },
     }),
   });
@@ -2053,11 +2019,11 @@ test("series page serves a stale cached copy when the provider fails (2026-12-08
 
 test("D1: an empty series parse never overwrites a good cached entry", async () => {
   const { createHash } = await import("node:crypto");
-  const key = "seriespage:v1:" + createHash("sha256").update("animxin:https://animxin.asia/anime/stale-test/").digest("hex").slice(0, 24);
+  const key = "seriespage:v2:" + createHash("sha256").update("animxin:https://animxin.asia/anime/stale-test/").digest("hex").slice(0, 24);
   const kv = makeKv({
     "series:index": JSON.stringify([]),
     [key]: JSON.stringify({
-      fetchedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+      fetchedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
       found: {
         providerId: "animxin",
         providerName: "AnimXin",
@@ -2070,7 +2036,7 @@ test("D1: an empty series parse never overwrites a good cached entry", async () 
           { kind: "episode", title: "Stale Test Episode 1", url: "https://animxin.asia/stale-test-episode-1/", episodeNumber: 1, position: 0 },
         ],
         episodeCount: 1,
-        fetchedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+        fetchedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
       },
     }),
   });
@@ -2095,16 +2061,17 @@ test("D1: an empty series parse never overwrites a good cached entry", async () 
   }
 });
 
-test("D1: dead Arabic-slug Anime4Up URL resolves to the canonical series via the KV index", async () => {
+test("dead Arabic-slug WIT URL resolves to the canonical series via the catalog database", async () => {
   const goodPage =
-    '<a href="/episode/%d8%a7%d9%86%d9%85%d9%8a-one-piece-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/" class="anime-first-ep">مشاهدة وتحميل الآن</a>' +
-    '<a href="/episode/x-one-piece-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-2/">الحلقة 2</a>';
+    '<title>One Piece</title>' +
+    '<a href="/episode/one-piece-1/">One Piece الحلقة 1</a>' +
+    '<a href="/episode/one-piece-2/">One Piece الحلقة 2</a>';
   const kv = makeKv({
     "series:index": JSON.stringify([]),
-    "catalog:index:anime4up": JSON.stringify({
+    "catalog:index:witanime": JSON.stringify({
       version: 1,
       entries: {
-        "one piece": { url: "https://animee4up.com/anime/one-piece-gfjgfh/", title: "One Piece" },
+        "one piece": { providerId: "witanime", slug: "one-piece", url: "https://witanime.onl/anime/one-piece/", title: "One Piece", episodeCount: 2, latestEpisode: 2, status: "airing" },
       },
     }),
   });
@@ -2112,33 +2079,34 @@ test("D1: dead Arabic-slug Anime4Up URL resolves to the canonical series via the
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
     const href = String(url);
-    if (href.includes("one-piece-gfjgfh")) return new Response(goodPage, { status: 200 });
-    // السلَغ العربي ميت نهائياً عند الأصل (404 على كل المرايا).
-    return new Response("Page not found - Anime4up", { status: 404 });
+    if (href === "https://witanime.onl/anime/one-piece/") return new Response(goodPage, { status: 200 });
+    return new Response("Page not found", { status: 404 });
   };
   try {
     const response = await worker.fetch(
-      new Request("https://anidoa.test/series?provider=anime4up&url=" + encodeURIComponent("https://animee4up.com/anime/ون-بيس-one-piece/")),
+      new Request("https://anidoa.test/series?provider=witanime&url=" + encodeURIComponent("https://witanime.onl/anime/ون-بيس-one-piece/")),
       env
     );
     const text = await response.text();
-    assert.equal(response.status, 200, "dead Arabic slug must resolve via the index instead of 502");
+    assert.equal(response.status, 200, "dead Arabic slug must resolve via the WIT catalog database instead of 502");
     assert.ok(text.includes("كل الحلقات (2)"), "canonical One Piece page must render its episodes");
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test("D1: latest-card episodeUrl resolves via the KV index when the derived slug is dead", async () => {
+
+test("latest-card WIT episodeUrl resolves via the catalog database when the derived slug is dead", async () => {
   const goodPage =
-    '<a href="/episode/%d8%a7%d9%86%d9%85%d9%8a-one-piece-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/" class="anime-first-ep">مشاهدة وتحميل الآن</a>' +
-    '<a href="/episode/x-one-piece-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-2/">الحلقة 2</a>';
+    '<title>One Piece</title>' +
+    '<a href="/episode/one-piece-1/">One Piece الحلقة 1</a>' +
+    '<a href="/episode/one-piece-2/">One Piece الحلقة 2</a>';
   const kv = makeKv({
     "series:index": JSON.stringify([]),
-    "catalog:index:anime4up": JSON.stringify({
+    "catalog:index:witanime": JSON.stringify({
       version: 1,
       entries: {
-        "one piece": { url: "https://animee4up.com/anime/one-piece-gfjgfh/", title: "One Piece" },
+        "one piece": { providerId: "witanime", slug: "one-piece", url: "https://witanime.onl/anime/one-piece/", title: "One Piece", episodeCount: 2, latestEpisode: 2, status: "airing" },
       },
     }),
   });
@@ -2146,46 +2114,46 @@ test("D1: latest-card episodeUrl resolves via the KV index when the derived slug
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
     const href = String(url);
-    if (href.includes("one-piece-gfjgfh")) return new Response(goodPage, { status: 200 });
-    return new Response("Page not found - Anime4up", { status: 404 });
+    if (href === "https://witanime.onl/anime/one-piece/") return new Response(goodPage, { status: 200 });
+    return new Response("Page not found", { status: 404 });
   };
   try {
-    const episodeUrl = "https://w1.anime4up.rest/episode/انمي-ون-بيس-one-piece-الحلقة-1180-مترجمة/";
+    const episodeUrl = "https://witanime.onl/episode/انمي-ون-بيس-one-piece-الحلقة-1180-مترجمة/";
     const response = await worker.fetch(
-      new Request("https://anidoa.test/series?provider=anime4up&episodeUrl=" + encodeURIComponent(episodeUrl)),
+      new Request("https://anidoa.test/series?provider=witanime&episodeUrl=" + encodeURIComponent(episodeUrl)),
       env
     );
     const text = await response.text();
-    assert.equal(response.status, 200, "episodeUrl path must resolve via the index when w1/live search are down");
+    assert.equal(response.status, 200, "episodeUrl path must resolve via the WIT catalog database");
     assert.ok(text.includes("كل الحلقات (2)"), "canonical One Piece page must render its episodes");
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test("GET /api/catalog/browse serves the last good list when a refresh returns nothing", async () => {
+
+test("GET /api/catalog/browse serves the last good WIT list when a refresh returns nothing", async () => {
   const browse = {
-    providerId: "anime4up",
-    providerName: "Anime4Up",
+    providerId: "witanime",
+    providerName: "WIT",
     kind: "anime",
     series: [
-      { providerId: "anime4up", title: "Black Clover", url: "https://animee4up.com/anime/black-clover-2nd-season/", thumbnail: "https://animee4up.com/poster.jpg", kind: "series" },
+      { providerId: "witanime", title: "Black Clover", url: "https://witanime.onl/anime/black-clover/", thumbnail: "https://witanime.onl/poster.jpg", kind: "series" },
     ],
-    fetchedAt: new Date(Date.now() - 7 * 60 * 60 * 1000).toISOString(), // أقدم من BROWSE_TTL (6 ساعات)
+    fetchedAt: new Date(Date.now() - 7 * 60 * 60 * 1000).toISOString(),
     error: null,
   };
-  const env = { ANIDOA_KV: makeKv({ "browse:anime4up": JSON.stringify(browse) }) };
+  const env = { ANIDOA_KV: makeKv({ "browse:v2:witanime": JSON.stringify(browse) }) };
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response("gone", { status: 404 });
   try {
-    const response = await worker.fetch(new Request("https://anidoa.test/api/catalog/browse?provider=anime4up"), env);
+    const response = await worker.fetch(new Request("https://anidoa.test/api/catalog/browse?provider=witanime"), env);
     const body = await response.json();
     assert.equal(response.status, 200);
     assert.equal(body.series.length, 1);
     assert.equal(body.series[0].title, "Black Clover");
     assert.ok(body.error, "expected the refresh error to be reported on the stale list");
-    // The empty refresh must not overwrite the good cache.
-    const stillCached = JSON.parse(env.ANIDOA_KV.store.get("browse:anime4up"));
+    const stillCached = JSON.parse(env.ANIDOA_KV.store.get("browse:v2:witanime"));
     assert.equal(stillCached.series.length, 1);
     assert.equal(stillCached.series[0].title, "Black Clover");
   } finally {
@@ -2193,7 +2161,8 @@ test("GET /api/catalog/browse serves the last good list when a refresh returns n
   }
 });
 
-test("watch default is Shahiid Ok.ru, never MegaMax, when primary only has MegaMax (Psyren 8 sample)", async () => {
+
+test("removed-provider watch record is preserved, never fetched, and returns honest 410 without a WIT equivalent", async () => {
   const VIDEO_ID = "DM_" + "e".repeat(24);
   const series = {
     playlistId: PLAYLIST_ID,
@@ -2205,37 +2174,17 @@ test("watch default is Shahiid Ok.ru, never MegaMax, when primary only has MegaM
       { videoId: VIDEO_ID, title: "الحلقة 8", sourceUrl: "https://animee4up.com/episode/psyren-8/", position: 0, episodeNumber: 8, providerId: "anime4up", sourceType: "provider" },
     ],
   };
-  const env = { ANIDOA_KV: makeKv({ ["playlist:" + PLAYLIST_ID]: JSON.stringify(series) }) };
-  const MEGA_HASH = "a".repeat(64);
-  const A4SL_HTML =
-    '<script>const episodeId = 161056;</script>' +
-    '<li data-watch="' + MEGA_HASH + '"><bdi class="watch-server-name">megamax</bdi></li>';
-  const SHAHIID_EP =
-    '<iframe src="https://share4max.com/iframe/XUbAw6bLG3mbt"></iframe>' +
-    '<ul><li><a class="buttosn" data-serv="_server_movie_2" data-server-id="2" data-post="100097">Dood</a></li>' +
-    '<li><a class="buttosn" data-serv="_server_movie_1" data-server-id="1" data-post="100097">Okru</a></li></ul>';
+  const kv = makeKv({
+    ["playlist:" + PLAYLIST_ID]: JSON.stringify(series),
+    "series:index": JSON.stringify([{ playlistId: PLAYLIST_ID, providerId: "anime4up", title: "Psyren", episodeCount: 1 }]),
+  });
+  const env = { ANIDOA_KV: kv };
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (input, init) => {
+  const fetched = [];
+  globalThis.fetch = async (input) => {
     const url = String(input);
-    if (init && init.method === "POST") {
-      return new Response(JSON.stringify({ play: "https://megamax.me/iframe/abc123" }), { status: 200 });
-    }
-    if (url.includes("megamax.me")) return new Response("<html>player</html>", { status: 200 });
-    if (url.includes("shahiid-anime.net/wp-admin/admin-ajax.php")) {
-      if (url.includes("server_id=1")) return new Response('<iframe src="https://ok.ru/videoembed/19856137259591"></iframe>', { status: 200 });
-      return new Response('<iframe src="https://dood.to/e/abc"></iframe>', { status: 200 });
-    }
-    if (url.includes("ok.ru/videoembed/")) return new Response("<html>player</html>", { status: 200 });
-    if (url.includes("dood.to")) return new Response("<title>Just a moment...</title>", { status: 403 });
-    if (url.includes("shahiid-anime.net/?s=")) {
-      return new Response('<a href="https://shahiid-anime.net/series/psyren/">Psyren مترجم</a>', { status: 200 });
-    }
-    if (url.includes("shahiid-anime.net/series/psyren/")) {
-      return new Response('<a href="https://shahiid-anime.net/episodes/psyren-ep-8/">أنمي Psyren الحلقة 8 مترجمة</a>', { status: 200 });
-    }
-    if (url.includes("shahiid-anime.net/episodes/psyren-ep-8/")) return new Response(SHAHIID_EP, { status: 200 });
-    if (url.includes("animee4up.com/episode/psyren-8/")) return new Response(A4SL_HTML, { status: 200 });
-    return new Response("<html></html>", { status: 404 });
+    fetched.push(url);
+    return new Response("<html></html>", { status: 200 });
   };
   try {
     const response = await worker.fetch(
@@ -2243,18 +2192,17 @@ test("watch default is Shahiid Ok.ru, never MegaMax, when primary only has MegaM
       env
     );
     const html = await response.text();
-    assert.equal(response.status, 200);
-    assert.ok(html.includes("https://ok.ru/videoembed/19856137259591"), "Shahiid Ok.ru alternative plays");
-    assert.ok(html.includes("CURRENT_PLAYER_INDEX = 0"));
-    assert.ok(!html.includes("share4max.com/iframe"), "Share4Max embed never shown");
-    const iframe = html.match(/<iframe id="generic_player_iframe" src="([^"]+)"/);
-    assert.ok(iframe && iframe[1].includes("ok.ru"), "default iframe is Shahiid Ok.ru, not MegaMax: " + (iframe && iframe[1]));
+    assert.equal(response.status, 410);
+    assert.match(html, /مصدر|WIT/);
+    assert.ok(!fetched.some((u) => /animee4up|anime4up|shahiid/.test(u)), "removed provider must never be fetched");
+    assert.ok(kv.store.has("playlist:" + PLAYLIST_ID), "personal record must be preserved");
+    assert.equal(JSON.parse(kv.store.get("series:index")).length, 1, "personal library entry must be preserved");
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test("Batch 1: /api/catalog/latest merges the same episode across providers into one card (2026-12-08)", async () => {
+test("/api/catalog/latest ignores removed-provider cache and returns WIT/AnimXin only", async () => {
   const anime4upLatest = {
     providerId: "anime4up",
     providerName: "Anime4Up",
@@ -2276,16 +2224,17 @@ test("Batch 1: /api/catalog/latest merges the same episode across providers into
   const response = await worker.fetch(new Request("https://anidoa.test/api/catalog/latest"), env);
   const body = await response.json();
   assert.equal(response.status, 200);
+  assert.deepEqual(body.providers.map((p) => p.providerId).sort(), ["animxin", "witanime"]);
   const total = body.providers.reduce((sum, p) => sum + (p.episodes || []).length, 0);
-  assert.equal(total, 1);
+  assert.equal(total, 1, "only the WIT episode is returned; removed-provider cache is ignored");
 });
 
-test("Batch 1: /api/catalog/search provider=all merges the Arabic-wrapped title with the plain one (2026-12-08)", async () => {
+test("/api/catalog/search provider=all keeps WIT anime and AnimXin donghua separate and cleans WIT titles", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input) => {
     const url = String(input);
-    if (url.includes("animee4up.com/?s=")) {
-      return new Response('<a href="https://animee4up.com/anime/one-piece-gfjgfh/">جميع حلقات انمي One Piece مترجمة اونلاين</a>', { status: 200 });
+    if (url.includes("witanime.onl/?s=")) {
+      return new Response('<a href="https://witanime.onl/anime/one-piece/">جميع حلقات انمي One Piece مترجمة اونلاين</a>', { status: 200 });
     }
     if (url.includes("animxin.asia/?s=") || url.includes("animexin.dev/?s=")) {
       return new Response('<a href="https://animxin.asia/one-piece/">One Piece</a>', { status: 200 });
@@ -2299,24 +2248,25 @@ test("Batch 1: /api/catalog/search provider=all merges the Arabic-wrapped title 
     );
     const body = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(body.results.length, 1);
-    assert.equal(body.results[0].title, "One Piece");
+    assert.equal(body.results.length, 2);
+    assert.ok(body.results.some((r) => r.providerId === "witanime" && r.title === "One Piece"));
+    assert.ok(body.results.some((r) => r.providerId === "animxin" && r.title === "One Piece"));
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test("Batch 1: /api/series merges the same title from two providers into one entry (2026-12-08)", async () => {
+test("/api/series merges the same personal title and prefers the WIT record", async () => {
   const index = [
     { playlistId: "SRC_" + "a".repeat(24), title: "One Piece", providerId: "animxin", episodeCount: 40, thumbnail: "" },
-    { playlistId: "SRC_" + "b".repeat(24), title: "جميع حلقات انمي One Piece مترجمة اونلاين", providerId: "anime4up", episodeCount: 51, thumbnail: "https://animee4up.com/p.jpg" },
+    { playlistId: "SRC_" + "b".repeat(24), title: "جميع حلقات انمي One Piece مترجمة اونلاين", providerId: "witanime", episodeCount: 51, thumbnail: "https://witanime.onl/p.jpg" },
   ];
   const env = { ANIDOA_KV: makeKv({ "series:index": JSON.stringify(index) }) };
   const response = await worker.fetch(new Request("https://anidoa.test/api/series"), env);
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.series.length, 1);
-  assert.equal(body.series[0].providerId, "anime4up");
+  assert.equal(body.series[0].providerId, "witanime");
   assert.equal(body.series[0].episodeCount, 51);
 });
 
@@ -2769,40 +2719,33 @@ test("Batch 4: latest-feed merge ignores other series and episodes already store
   assert.ok(html.includes(">194<"));
 });
 
-test("Batch 4.1: provider series page keeps Shahiid season tags through render (no strip in the mapping, 2026-12-08)", async () => {
-  const archiveHtml = [
-    '<a href="https://shahiid-anime.net/seasons/cyberpunk-edgerunners/">أونا Cyberpunk: Edgerunners مترجمة</a>',
-    '<a href="https://shahiid-anime.net/seasons/cyberpunk-edgerunners-2/">أونا Cyberpunk: Edgerunners 2 الموسم الثاني مترجمة</a>',
-  ].join("\n");
-  const seasonPage = (season, title) =>
-    `<meta property="og:title" content="${title} &#8211; Shahiid Anime">` +
-    [1, 2].map((n) => `<a href="https://shahiid-anime.net/episodes/cyberpunk-edgerunners${season === 2 ? "-2" : ""}-ep-${n}/">الحلقة ${n}</a>`).join("\n");
-  const pages = {
-    "https://shahiid-anime.net/series/cyberpunk-edgerunners/": { body: archiveHtml, url: "https://shahiid-anime.net/seasons/?serie=98998" },
-    "https://shahiid-anime.net/seasons/cyberpunk-edgerunners/": { body: seasonPage(1, "أونا Cyberpunk: Edgerunners مترجمة"), url: "https://shahiid-anime.net/seasons/cyberpunk-edgerunners/" },
-    "https://shahiid-anime.net/seasons/cyberpunk-edgerunners-2/": { body: seasonPage(2, "أونا Cyberpunk: Edgerunners 2 الموسم الثاني مترجمة"), url: "https://shahiid-anime.net/seasons/cyberpunk-edgerunners-2/" },
+
+test("provider series page keeps WIT season tags through render", async () => {
+  const episodes = [1, 2].flatMap((season) => [1, 2].map((n) => ({
+    videoId: "DM_" + String(season * 10 + n).padStart(24, "0"),
+    title: "Cyberpunk: Edgerunners الحلقة " + n,
+    episodeNumber: n,
+    season,
+    position: (season - 1) * 2 + n - 1,
+    sourceUrl: "https://witanime.onl/episode/cyberpunk-edgerunners-" + season + "-" + n + "/",
+    providerId: "witanime",
+    sourceType: "provider",
+  })));
+  const series = {
+    playlistId: PLAYLIST_ID,
+    title: "Cyberpunk: Edgerunners",
+    providerId: "witanime",
+    sourceType: "provider",
+    sourceUrl: "https://witanime.onl/anime/cyberpunk-edgerunners/",
+    episodes,
   };
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (input) => {
-    const page = pages[String(input)];
-    if (!page) return { ok: false, status: 404, url: String(input), text: async () => "", headers: { get: () => "text/html" } };
-    return { ok: true, status: 200, url: page.url, text: async () => page.body, headers: { get: () => "text/html" } };
-  };
-  try {
-    const kv = makeKv({});
-    const response = await worker.fetch(
-      new Request("https://anidoa.test/series?provider=shahiid&url=https%3A%2F%2Fshahiid-anime.net%2Fseries%2Fcyberpunk-edgerunners%2F"),
-      { ANIDOA_KV: kv }
-    );
-    const html = await response.text();
-    assert.equal(response.status, 200);
-    assert.match(html, /كل الحلقات \(4\)/, "merged S1+S2 must total 4 episodes");
-    assert.ok(html.includes('class="season-group-head">الموسم 1<'), "season 1 header must survive the render mapping");
-    assert.ok(html.includes('class="season-group-head">الموسم 2<'), "season 2 header must survive the render mapping");
-    assert.equal((html.match(/>1<\/a>/g) || []).length, 2, "each season keeps its own episode 1 button");
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+  const env = { ANIDOA_KV: makeKv({ ["playlist:" + PLAYLIST_ID]: JSON.stringify(series), "series:index": JSON.stringify([]) }) };
+  const response = await worker.fetch(new Request("https://anidoa.test/series?playlist=" + PLAYLIST_ID), env);
+  const html = await response.text();
+  assert.equal(response.status, 200);
+  assert.match(html, /كل الحلقات \(4\)/);
+  assert.ok(html.includes('class="season-group-head">الموسم 1<'), "season 1 header must survive the render mapping");
+  assert.ok(html.includes('class="season-group-head">الموسم 2<'), "season 2 header must survive the render mapping");
 });
 
 test("GET /poster proxies an allowlisted poster image as same-origin bytes (Batch 5, 2026-12-08)", async () => {
@@ -2810,12 +2753,12 @@ test("GET /poster proxies an allowlisted poster image as same-origin bytes (Batc
   const originalFetch = globalThis.fetch;
   const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
   globalThis.fetch = async (input) => {
-    assert.equal(String(input), "https://animee4up.com/wp-content/uploads/2026/01/kuromukuro.jpg");
+    assert.equal(String(input), "https://witanime.onl/wp-content/uploads/2026/01/kuromukuro.jpg");
     return new Response(jpeg, { status: 200, headers: { "Content-Type": "image/jpeg" } });
   };
   try {
     const response = await worker.fetch(
-      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fanimee4up.com%2Fwp-content%2Fuploads%2F2026%2F01%2Fkuromukuro.jpg"),
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fwitanime.onl%2Fwp-content%2Fuploads%2F2026%2F01%2Fkuromukuro.jpg"),
       env
     );
     assert.equal(response.status, 200);
@@ -2848,7 +2791,7 @@ test("GET /poster caches bytes in KV and serves the second request without the o
     return new Response(jpeg, { status: 200, headers: { "Content-Type": "image/jpeg" } });
   };
   try {
-    const url = "https://anidoa.test/poster?u=https%3A%2F%2Fanimee4up.com%2Fwp-content%2Fuploads%2F2026%2F12%2Fblack-clover.jpg";
+    const url = "https://anidoa.test/poster?u=https%3A%2F%2Fwitanime.onl%2Fwp-content%2Fuploads%2F2026%2F12%2Fblack-clover.jpg";
     const first = await worker.fetch(new Request(url), env);
     assert.equal(first.status, 200);
     assert.equal(originCalls, 1);
@@ -2871,7 +2814,7 @@ test("GET /poster sniffs the image type when the origin sends no Content-Type (B
   globalThis.fetch = async () => new Response(webp, { status: 200 });
   try {
     const response = await worker.fetch(
-      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fshahiid-anime.net%2Fposter.webp"),
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fwitanime.onl%2Fposter.webp"),
       env
     );
     assert.equal(response.status, 200);
@@ -2893,7 +2836,7 @@ test("GET /poster rejects disallowed hosts without fetching, non-images, and a m
     const evil = await worker.fetch(new Request("https://anidoa.test/poster?u=https%3A%2F%2Fevil.example%2Fx.jpg"), env);
     assert.equal(evil.status, 404);
     assert.equal(calls, 0, "disallowed host must not be fetched at all");
-    const notImage = await worker.fetch(new Request("https://anidoa.test/poster?u=https%3A%2Fanimee4up.com%2Fx.jpg"), env);
+    const notImage = await worker.fetch(new Request("https://anidoa.test/poster?u=https%3A%2Fwitanime.onl%2Fx.jpg"), env);
     // Batch G (2026-12-09): جسم غير صورة لرابط صورة لم يعد 404 —
     // الأصل حين يخنق يرد صفحة HTML (عطل عابر) فيُعاد 503 بلا تخزين
     // حتى تعيد محاولات العميل والإنعاش الجلب؛ 404 بقي لرابط بلا
@@ -2901,7 +2844,7 @@ test("GET /poster rejects disallowed hosts without fetching, non-images, and a m
     assert.equal(notImage.status, 503);
     const missing = await worker.fetch(new Request("https://anidoa.test/poster"), env);
     assert.equal(missing.status, 404);
-    const http = await worker.fetch(new Request("https://anidoa.test/poster?u=http%3A%2F%2Fanimee4up.com%2Fx.jpg"), env);
+    const http = await worker.fetch(new Request("https://anidoa.test/poster?u=http%3A%2F%2Fwitanime.onl%2Fx.jpg"), env);
     assert.equal(http.status, 404, "plain http must be rejected");
   } finally {
     globalThis.fetch = originalFetch;
@@ -2964,32 +2907,31 @@ test("Batch 5: a series deleted mid-request is not resurrected by a stale merge 
   }
 });
 
-test("Batch 5: GET /series?provider=anime4up&episodeUrl= resolves One Piece from the w1 episode link (P2)", async () => {
+
+test("GET /series?provider=witanime&episodeUrl= resolves One Piece from the WIT episode link", async () => {
   const env = { ANIDOA_KV: makeKv() };
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
     const u = String(url);
-    // الروابط العربية تصل مشفّرة بالمئة — تُطابَق بالمضيف والمسار لا بالنص الخام.
-    if (u.includes("w1.anime4up.rest/episode/")) {
-      // إعادة توجيه 301 إلى صفحة الحلقة على animee4up.com.
+    if (u.includes("witanime.onl/episode/")) {
       return {
         ok: true, status: 200,
-        url: "https://animee4up.com/episode/انمي-ون-بيس-one-piece-الحلقة-1180-مترجمة/",
-        text: async () => '<a href="https://animee4up.com/anime/one-piece-gfjgfh/">جميع حلقات One Piece</a>',
+        url: "https://witanime.onl/episode/انمي-ون-بيس-one-piece-الحلقة-1180-مترجمة/",
+        text: async () => '<a href="https://witanime.onl/anime/one-piece/">جميع حلقات One Piece</a>',
       };
     }
-    if (u === "https://animee4up.com/anime/one-piece-gfjgfh/") {
+    if (u === "https://witanime.onl/anime/one-piece/") {
       return {
         ok: true, status: 200, url: u,
         text: async () => '<title>جميع حلقات انمي One Piece مترجمة اونلاين</title>' +
-          '<a href="/episode/انمي-ون-بيس-one-piece-الحلقة-1-مترجمة/">One Piece الحلقة 1</a>',
+          '<a href="/episode/one-piece-1/">One Piece الحلقة 1</a>',
       };
     }
     return new Response("gone", { status: 404 });
   };
   try {
     const response = await worker.fetch(
-      new Request("https://anidoa.test/series?provider=anime4up&episodeUrl=" + encodeURIComponent("https://w1.anime4up.rest/episode/انمي-ون-بيس-one-piece-الحلقة-1180-مترجمة/")),
+      new Request("https://anidoa.test/series?provider=witanime&episodeUrl=" + encodeURIComponent("https://witanime.onl/episode/انمي-ون-بيس-one-piece-الحلقة-1180-مترجمة/")),
       env
     );
     const html = await response.text();
@@ -3001,35 +2943,31 @@ test("Batch 5: GET /series?provider=anime4up&episodeUrl= resolves One Piece from
   }
 });
 
-test("GET /library/anime excludes donghua titles, merges the deep index and paginates (Final batch)", async () => {
+
+test("GET /library/anime is WIT-only, excludes donghua titles, merges the catalog database and paginates", async () => {
   const now = new Date().toISOString();
   const indexEntries = {};
   for (let i = 1; i <= 65; i++) {
     const title = "Index Anime " + String(i).padStart(3, "0");
     indexEntries[title.toLowerCase()] = {
       providerId: "witanime",
+      slug: "index-anime-" + String(i).padStart(3, "0"),
       title,
       url: "https://witanime.onl/anime/index-anime-" + String(i).padStart(3, "0") + "/",
       thumbnail: "",
       kind: "series",
+      episodeCount: i,
+      latestEpisode: i,
+      status: i % 2 ? "airing" : "completed",
       fromIndex: true,
     };
   }
   const seed = {
-    "browse:anime4up": JSON.stringify({
-      providerId: "anime4up", providerName: "Anime4Up", series: [
-        { providerId: "anime4up", title: "One Piece", url: "https://animee4up.com/anime/one-piece-gfjgfh/", thumbnail: "", kind: "series" },
-      ], fetchedAt: now, error: null,
-    }),
-    "browse:witanime": JSON.stringify({
+    "browse:v2:witanime": JSON.stringify({
       providerId: "witanime", providerName: "WIT", series: [
+        { providerId: "witanime", title: "One Piece", url: "https://witanime.onl/anime/one-piece/", thumbnail: "", kind: "series" },
         { providerId: "witanime", title: "Shiguang Dailiren", url: "https://witanime.onl/anime/shiguang-dailiren/", thumbnail: "", kind: "series" },
         { providerId: "witanime", title: "Naruto", url: "https://witanime.onl/anime/naruto/", thumbnail: "", kind: "series" },
-      ], fetchedAt: now, error: null,
-    }),
-    "browse:shahiid": JSON.stringify({
-      providerId: "shahiid", providerName: "Shahiid Anime", series: [
-        { providerId: "shahiid", title: "Xian Wang de Richang Shenghuo", url: "https://shahiid-anime.net/series/xian-wang/", thumbnail: "", kind: "series" },
       ], fetchedAt: now, error: null,
     }),
     "catalog:index:witanime": JSON.stringify({ version: 1, entries: indexEntries, updatedAt: now }),
@@ -3045,7 +2983,7 @@ test("GET /library/anime excludes donghua titles, merges the deep index and pagi
     assert.match(html1, /المكتبة: 67 عمل/);
     assert.match(html1, /الصفحة 1 من 2/);
     assert.ok(!html1.includes("Shiguang Dailiren"), "donghua must not appear in the anime library");
-    assert.ok(!html1.includes("Xian Wang"), "donghua must not appear in the anime library");
+    assert.ok(!/Anime4Up|Shahiid/.test(html1), "removed providers must not appear in the anime library");
     assert.match(html1, /One Piece/);
     assert.match(html1, /Naruto/);
     assert.match(html1, /Index Anime 001/);
@@ -3062,27 +3000,29 @@ test("GET /library/anime excludes donghua titles, merges the deep index and pagi
   }
 });
 
-test("GET /api/catalog/index-status reports per-provider progress", async () => {
+
+test("GET /api/catalog/index-status reports WIT and AnimXin progress only", async () => {
   const env = { ANIDOA_KV: makeKv() };
   const response = await worker.fetch(new Request("https://anidoa.test/api/catalog/index-status"), env);
   const body = await response.json();
   assert.equal(response.status, 200);
-  assert.deepEqual(Object.keys(body.metas).sort(), ["anime4up", "animxin", "shahiid", "witanime"]);
-  assert.equal(body.metas.anime4up, null);
+  assert.deepEqual(Object.keys(body.metas).sort(), ["animxin", "witanime"]);
+  assert.equal(body.metas.witanime, null);
   assert.equal(body.donghuaTitles, 0);
 });
 
-test("GET /library/anime merges latest-feed counts into cards (P10b, Final batch)", async () => {
+
+test("GET /library/anime merges WIT latest-feed counts into cards", async () => {
   const now = new Date().toISOString();
   const seed = {
-    "browse:anime4up": JSON.stringify({
-      providerId: "anime4up", providerName: "Anime4Up", series: [
-        { providerId: "anime4up", title: "One Piece", url: "https://animee4up.com/anime/one-piece-gfjgfh/", thumbnail: "", kind: "series" },
+    "browse:v2:witanime": JSON.stringify({
+      providerId: "witanime", providerName: "WIT", series: [
+        { providerId: "witanime", title: "One Piece", url: "https://witanime.onl/anime/one-piece/", thumbnail: "", kind: "series" },
       ], fetchedAt: now, error: null,
     }),
-    "catalog:latest:anime4up": JSON.stringify({
-      providerId: "anime4up", episodes: [
-        { title: "One Piece Episode 1205", url: "https://animee4up.com/anime/one-piece-gfjgfh/episode-1205/", thumbnail: "" },
+    "catalog:latest:witanime": JSON.stringify({
+      providerId: "witanime", episodes: [
+        { title: "One Piece Episode 1205", url: "https://witanime.onl/episode/one-piece-1205/", thumbnail: "" },
       ], fetchedAt: now, error: null,
     }),
   };
@@ -3093,7 +3033,7 @@ test("GET /library/anime merges latest-feed counts into cards (P10b, Final batch
     const response = await worker.fetch(new Request("https://anidoa.test/library/anime"), env);
     const html = await response.text();
     assert.equal(response.status, 200);
-    assert.match(html, /📺 1205 حلقة/, "card count must match the latest feed, not the stale browse count");
+    assert.match(html, /📺 1205 حلقة/, "card count must match the WIT latest feed, not the stale browse count");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -3111,7 +3051,7 @@ test("GET /poster retries the origin once on a transient failure (Batch C Push 2
   };
   try {
     const response = await worker.fetch(
-      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fanimee4up.com%2Fwp-content%2Fuploads%2F2026%2F01%2Fkuromukuro.jpg"),
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fwitanime.onl%2Fwp-content%2Fuploads%2F2026%2F01%2Fkuromukuro.jpg"),
       env
     );
     assert.equal(response.status, 200);
@@ -3122,25 +3062,27 @@ test("GET /poster retries the origin once on a transient failure (Batch C Push 2
   }
 });
 
-test("POST /api/catalog/import rejects a Shahiid title mismatch instead of importing the wrong series (Batch D Push 2, 2026-12-08)", async () => {
-  const kv = makeKv({ "series:index": JSON.stringify([]) });
+
+test("POST /api/catalog/import maps a removed provider to the exact WIT equivalent without fetching it", async () => {
+  const kv = makeKv({
+    "series:index": JSON.stringify([]),
+    "catalog:index:witanime": JSON.stringify({
+      version: 1,
+      entries: {
+        "naruto shippuuden": { providerId: "witanime", slug: "naruto-shippuuden", title: "Naruto: Shippuuden", url: "https://witanime.onl/anime/naruto-shippuuden/", episodeCount: 1, latestEpisode: 1, status: "completed" },
+      },
+    }),
+  });
   const env = { ANIDOA_KV: kv };
   const originalFetch = globalThis.fetch;
-  // المصدر نفسه يربط "Naruto: Shippuuden" بأرشيف فيه موسم واحد فقط —
-  // ناروتو الأصلي: العنوان المتوقع شيبودن والمسترجع الأصلي.
+  const fetched = [];
   globalThis.fetch = async (input) => {
-    const url = decodeURIComponent(String(input));
-    if (url === "https://shahiid-anime.net/series/naruto/") {
+    const url = String(input);
+    fetched.push(url);
+    if (url === "https://witanime.onl/anime/naruto-shippuuden/") {
       return new Response(
-        '<html><head><title>مواسم الأنمي Archive – Shahiid Anime</title></head><body>' +
-          '<a href="/seasons/naruto-مترجم/">أنمي Naruto مترجم</a></body></html>',
-        { status: 200, headers: { "Content-Type": "text/html" } }
-      );
-    }
-    if (url.includes("/seasons/naruto")) {
-      return new Response(
-        '<html><head><meta property="og:title" content="أنمي Naruto مترجم – Shahiid Anime" /></head><body>' +
-          '<a href="/episodes/naruto-1/">Naruto الحلقة 1</a></body></html>',
+        '<html><head><title>Naruto: Shippuuden</title></head><body><p>مكتمل النوع: مسلسل سنة العرض: 2007</p>' +
+          '<a href="/episode/naruto-shippuuden-1/">Naruto: Shippuuden الحلقة 1</a></body></html>',
         { status: 200, headers: { "Content-Type": "text/html" } }
       );
     }
@@ -3150,47 +3092,48 @@ test("POST /api/catalog/import rejects a Shahiid title mismatch instead of impor
     const response = await worker.fetch(
       jsonRequest("https://anidoa.test/api/catalog/import", "POST", {
         providerId: "shahiid",
-        url: "https://shahiid-anime.net/series/naruto/",
+        url: "https://shahiid-anime.net/series/naruto-shippuuden/",
         expectedTitle: "Naruto: Shippuuden مترجم",
       }),
       env
     );
     const body = await response.json();
-    assert.equal(response.status, 422, "mismatch must be refused: " + JSON.stringify(body));
-    assert.match(body.error, /لا يطابق/);
-    assert.deepEqual(JSON.parse(await kv.get("series:index")), [], "nothing must be imported on mismatch");
+    assert.equal(response.status, 200, "exact WIT equivalent must import: " + JSON.stringify(body));
+    assert.equal(body.series.providerId, "witanime");
+    assert.equal(body.series.status, "completed");
+    assert.ok(!fetched.some((u) => /shahiid|anime4up|animee4up/.test(u)), "removed provider must never be fetched");
+    const index = JSON.parse(await kv.get("series:index"));
+    assert.equal(index.length, 1);
+    assert.equal(index[0].providerId, "witanime");
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test("POST /api/catalog/import refuses a Shahiid seasons archive as a series (Batch D Push 2, 2026-12-08)", async () => {
+
+test("POST /api/catalog/import returns honest 410 for a removed provider with no exact WIT equivalent", async () => {
   const kv = makeKv({ "series:index": JSON.stringify([]) });
   const env = { ANIDOA_KV: kv };
   const originalFetch = globalThis.fetch;
+  const fetched = [];
   globalThis.fetch = async (input) => {
-    const url = decodeURIComponent(String(input));
-    if (url.includes("serie=98998")) {
-      return new Response(
-        '<html><head><title>مواسم الأنمي Archive – Shahiid Anime</title></head><body>' +
-          '<a href="/seasons/cyberpunk-edgerunners/">Cyberpunk: Edgerunners</a></body></html>',
-        { status: 200, headers: { "Content-Type": "text/html" } }
-      );
-    }
-    return new Response("not found", { status: 404 });
+    fetched.push(String(input));
+    return new Response("<html></html>", { status: 200 });
   };
   try {
     const response = await worker.fetch(
       jsonRequest("https://anidoa.test/api/catalog/import", "POST", {
         providerId: "shahiid",
         url: "https://shahiid-anime.net/seasons/?serie=98998",
+        expectedTitle: "Cyberpunk: Edgerunners",
       }),
       env
     );
     const body = await response.json();
-    assert.equal(response.status, 422, "archive must be refused: " + JSON.stringify(body));
-    assert.match(body.error, /أرشيف مواسم/);
-    assert.deepEqual(JSON.parse(await kv.get("series:index")), [], "the archive must not enter the library");
+    assert.equal(response.status, 410, "removed source without WIT equivalent must be honest: " + JSON.stringify(body));
+    assert.match(body.error, /WIT|مصدر/);
+    assert.ok(!fetched.some((u) => /shahiid|anime4up|animee4up/.test(u)), "removed provider must never be fetched");
+    assert.deepEqual(JSON.parse(await kv.get("series:index")), [], "nothing must be imported without an exact WIT equivalent");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -3250,7 +3193,7 @@ test("GET /poster serves a valid poster larger than the old 2MB cap (Batch E, 20
   globalThis.fetch = async () => new Response(big, { status: 200, headers: { "Content-Type": "image/png" } });
   try {
     const response = await worker.fetch(
-      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fanimee4up.com%2Fwp-content%2Fuploads%2F2026%2F10%2Fa3b08041-bebc-443a-8f97-505bce5ba22f.png"),
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fwitanime.onl%2Fwp-content%2Fuploads%2F2026%2F10%2Fa3b08041-bebc-443a-8f97-505bce5ba22f.png"),
       env
     );
     assert.equal(response.status, 200);
@@ -3266,12 +3209,12 @@ test("GET /poster proxies Jetpack Photon (i0.wp.com) posters (Batch E, 2026-12-0
   const originalFetch = globalThis.fetch;
   const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
   globalThis.fetch = async (input) => {
-    assert.equal(String(input), "https://i0.wp.com/shahiid-anime.net/wp-content/uploads/dbkai_saiyan_promo1.jpg?fit=694%2C1000&ssl=1");
+    assert.equal(String(input), "https://i0.wp.com/witanime.onl/wp-content/uploads/dbkai_saiyan_promo1.jpg?fit=694%2C1000&ssl=1");
     return new Response(jpeg, { status: 200, headers: { "Content-Type": "image/jpeg" } });
   };
   try {
     const response = await worker.fetch(
-      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fi0.wp.com%2Fshahiid-anime.net%2Fwp-content%2Fuploads%2Fdbkai_saiyan_promo1.jpg%3Ffit%3D694%252C1000%26ssl%3D1"),
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fi0.wp.com%2Fwitanime.onl%2Fwp-content%2Fuploads%2Fdbkai_saiyan_promo1.jpg%3Ffit%3D694%252C1000%26ssl%3D1"),
       env
     );
     assert.equal(response.status, 200);
@@ -3293,7 +3236,7 @@ test("GET /poster retries the origin twice before giving up (Batch E, 2026-12-08
   };
   try {
     const response = await worker.fetch(
-      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fanimee4up.com%2Fwp-content%2Fuploads%2F2026%2F01%2Fkuromukuro.jpg"),
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fwitanime.onl%2Fwp-content%2Fuploads%2F2026%2F01%2Fkuromukuro.jpg"),
       env
     );
     assert.equal(response.status, 200);
@@ -3315,14 +3258,14 @@ test("GET /poster falls back to the bare Photon URL when the ?fit= fetch is thro
   };
   try {
     const response = await worker.fetch(
-      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fi0.wp.com%2Fshahiid-anime.net%2Fwp-content%2Fuploads%2Fdbkai_saiyan_promo1.jpg%3Ffit%3D694%252C1000%26ssl%3D1"),
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fi0.wp.com%2Fwitanime.onl%2Fwp-content%2Fuploads%2Fdbkai_saiyan_promo1.jpg%3Ffit%3D694%252C1000%26ssl%3D1"),
       env
     );
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("content-type"), "image/webp");
     // Batch F (2026-12-09): 4 محاولات للمصدر لا 3.
     assert.equal(calls.filter((c) => c.includes("?fit=")).length, 4, "the full ?fit= URL must be tried 4 times first");
-    assert.ok(calls.includes("https://i0.wp.com/shahiid-anime.net/wp-content/uploads/dbkai_saiyan_promo1.jpg"), "the bare Photon URL must be fetched as fallback");
+    assert.ok(calls.includes("https://i0.wp.com/witanime.onl/wp-content/uploads/dbkai_saiyan_promo1.jpg"), "the bare Photon URL must be fetched as fallback");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -3338,7 +3281,7 @@ test("GET /poster does not strip the query for non-Photon hosts when the origin 
   };
   try {
     const response = await worker.fetch(
-      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fanimee4up.com%2Fx.jpg%3Fv%3D1"),
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fwitanime.onl%2Fx.jpg%3Fv%3D1"),
       env
     );
     assert.equal(response.status, 503, "a dead origin is a transient 503, not a 404 (Batch F, 2026-12-09)");
@@ -3359,7 +3302,7 @@ test("GET /poster returns 503 no-store (not 404) when the origin fails all retri
   };
   try {
     const response = await worker.fetch(
-      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fanimee4up.com%2Fwp-content%2Fuploads%2F2026%2F01%2Fkuromukuro.jpg"),
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fwitanime.onl%2Fwp-content%2Fuploads%2F2026%2F01%2Fkuromukuro.jpg"),
       env
     );
     assert.equal(response.status, 503, "a dead origin is transient, not 'not found'");
@@ -3384,7 +3327,7 @@ test("GET /poster returns 503 no-store when the origin answers 200 with an HTML 
     });
   try {
     const response = await worker.fetch(
-      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fanimee4up.com%2Fwp-content%2Fuploads%2F2026%2F10%2Fbx179876-Wg62CAzp5WQ1.jpg"),
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fwitanime.onl%2Fwp-content%2Fuploads%2F2026%2F10%2Fbx179876-Wg62CAzp5WQ1.jpg"),
       env
     );
     assert.equal(response.status, 503, "an HTML body masquerading as an image is a transient origin failure");
@@ -3402,7 +3345,7 @@ test("GET /poster still serves real images and keeps 404 for genuinely non-image
     globalThis.fetch = async () =>
       new Response(jpeg, { status: 200, headers: { "Content-Type": "text/html" } });
     const ok = await worker.fetch(
-      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fanimee4up.com%2Fwp-content%2Fuploads%2F2026%2F10%2Fbx179876-Wg62CAzp5WQ1.jpg"),
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fwitanime.onl%2Fwp-content%2Fuploads%2F2026%2F10%2Fbx179876-Wg62CAzp5WQ1.jpg"),
       env
     );
     assert.equal(ok.status, 200, "a real JPEG must still be served even with a lying text/html header");
@@ -3410,7 +3353,7 @@ test("GET /poster still serves real images and keeps 404 for genuinely non-image
     globalThis.fetch = async () =>
       new Response("<html><body>not an image</body></html>", { status: 200, headers: { "Content-Type": "text/html" } });
     const bad = await worker.fetch(
-      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fanimee4up.com%2Fposter"),
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fwitanime.onl%2Fposter"),
       env
     );
     assert.equal(bad.status, 404, "a non-image body for a URL with no image extension stays 404");
@@ -3434,7 +3377,7 @@ test("GET /poster returns 503 no-store when the origin redirects to a host outsi
   };
   try {
     const response = await worker.fetch(
-      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fanimee4up.com%2Fwp-content%2Fuploads%2F2026%2F10%2Fbx179876-Wg62CAzp5WQ1.jpg"),
+      new Request("https://anidoa.test/poster?u=https%3A%2F%2Fwitanime.onl%2Fwp-content%2Fuploads%2F2026%2F10%2Fbx179876-Wg62CAzp5WQ1.jpg"),
       env
     );
     assert.equal(response.status, 503, "a redirect to a disallowed host is an origin-side problem, not 'not found'");
@@ -3449,14 +3392,14 @@ test("POST /api/poster-diag stores browser poster failures and GET reads them (B
   const kv = makeKv();
   const env = { ANIDOA_KV: kv };
   const posted = await worker.fetch(
-    jsonRequest("https://anidoa.test/api/poster-diag", "POST", { host: "animee4up.com", status: 404, at: "2026-12-08T19:00:00.000Z" }),
+    jsonRequest("https://anidoa.test/api/poster-diag", "POST", { host: "witanime.onl", status: 404, at: "2026-12-08T19:00:00.000Z" }),
     env
   );
   assert.equal(posted.status, 200);
   const read = await worker.fetch(new Request("https://anidoa.test/api/poster-diag"), env);
   const body = await read.json();
   assert.equal(body.entries.length, 1);
-  assert.equal(body.entries[0].host, "animee4up.com");
+  assert.equal(body.entries[0].host, "witanime.onl");
   assert.equal(body.entries[0].status, 404);
   const bad = await worker.fetch(jsonRequest("https://anidoa.test/api/poster-diag", "POST", { status: 404 }), env);
   assert.equal(bad.status, 200, "a diag without a host must still succeed silently");
@@ -3468,142 +3411,121 @@ test("POST /api/poster-diag aggregates repeat failures by origin host+status wit
   const kv = makeKv();
   const env = { ANIDOA_KV: kv };
   const first = await worker.fetch(
-    jsonRequest("https://anidoa.test/api/poster-diag", "POST", { host: "animee4up.com", status: 503, at: "2026-12-09T00:05:57.000Z", path: "/wp-content/uploads/2026/12/a.jpg" }),
+    jsonRequest("https://anidoa.test/api/poster-diag", "POST", { host: "witanime.onl", status: 503, at: "2026-12-09T00:05:57.000Z", path: "/wp-content/uploads/2026/12/a.jpg" }),
     env
   );
   assert.equal(first.status, 200);
   const second = await worker.fetch(
-    jsonRequest("https://anidoa.test/api/poster-diag", "POST", { host: "animee4up.com", status: 503, at: "2026-12-09T00:06:10.000Z", path: "/wp-content/uploads/2026/12/b.jpg" }),
+    jsonRequest("https://anidoa.test/api/poster-diag", "POST", { host: "witanime.onl", status: 503, at: "2026-12-09T00:06:10.000Z", path: "/wp-content/uploads/2026/12/b.jpg" }),
     env
   );
   assert.equal(second.status, 200);
   const third = await worker.fetch(
-    jsonRequest("https://anidoa.test/api/poster-diag", "POST", { host: "witanime.onl", status: 503, at: "2026-12-09T00:06:11.000Z", path: "/wp-content/uploads/2026/07/c.webp" }),
+    jsonRequest("https://anidoa.test/api/poster-diag", "POST", { host: "animxin.asia", status: 503, at: "2026-12-09T00:06:11.000Z", path: "/wp-content/uploads/2026/07/c.webp" }),
     env
   );
   assert.equal(third.status, 200);
   const read = await worker.fetch(new Request("https://anidoa.test/api/poster-diag"), env);
   const body = await read.json();
   assert.equal(body.entries.length, 2, "identical (host,status) failures must aggregate into one counted entry");
-  const a4 = body.entries.find((e) => e.host === "animee4up.com");
+  const a4 = body.entries.find((e) => e.host === "witanime.onl");
   assert.equal(a4.count, 2, "two identical failures must count as 2, not collapse to 1 silent row");
   assert.equal(a4.sample, "/wp-content/uploads/2026/12/a.jpg", "the first failing path is kept as the sample");
   assert.equal(a4.lastAt, "2026-12-09T00:06:10.000Z");
-  assert.equal(body.entries.find((e) => e.host === "witanime.onl").count, 1);
+  assert.equal(body.entries.find((e) => e.host === "animxin.asia").count, 1);
 });
 
-test("GET /api/catalog/search keeps the exact-title Anime4Up series when live search returns only movies (Batch E, 2026-12-08)", async () => {
-  // Live state at the 2026-12-08 21:00 browser check: the Anime4Up live
-  // search returned 9 movies only (01/03/04/05/07/08/09/10/14), so the
-  // UI showed 36 results with no Anime4Up DBZ series while the API
-  // normally returns 37. The old index backfill cap (10) cut the
-  // series + the longest movie titles; the new cap (30) + the
-  // exact-title guarantee must return all 15 Anime4Up entries.
+
+test("GET /api/catalog/search keeps the exact-title WIT series when live search returns only movies", async () => {
   const movies = [
-    ["dragon ball z movie 01 ora no gohan wo kaese", "Dragon Ball Z Movie 01: Ora no Gohan wo Kaese!!", "https://animee4up.com/anime/dragon-ball-z-movie-01-ora-no-gohan-wo-kaese/"],
-    ["dragon ball z movie 02 kono yo de ichiban tsuyoi yatsu", "Dragon Ball Z Movie 02: Kono Yo de Ichiban Tsuyoi Yatsu", "https://animee4up.com/anime/dragsdon-bgdqall-zqd-mosvsdie-02-kqono-yo-dedf-ichibsan-tsuyoi-yatsu/"],
-    ["dragon ball z movie 03 chikyuu marugoto choukessen", "Dragon Ball Z Movie 03: Chikyuu Marugoto Choukessen", "https://animee4up.com/anime/dragon-ball-z-movie-03-chikyuu-marugoto-choukessen/"],
-    ["dragon ball z movie 04 super saiyajin da son gokuu", "Dragon Ball Z Movie 04: Super Saiyajin da Son Gokuu", "https://animee4up.com/anime/dragon-ball-z-movie-04-ssduper-saiyajdin-da-sodn-gokuu/"],
-    ["dragon ball z movie 05 tobikkiri no saikyou tai saikyou", "Dragon Ball Z Movie 05: Tobikkiri no Saikyou tai Saikyou", "https://animee4up.com/anime/dragon-ball-z-qsddmovie-05-qqsdtobqskkiri-no-saidqsdkyou-tai-saikyou/"],
-    ["dragon ball z movie 06 gekitotsu 100 oku power no senshi tachi", "Dragon Ball Z Movie 06: Gekitotsu!! 100-oku Power no Senshi-tachi", "https://animee4up.com/anime/drdfagon-baddll-z-gdmoqvie-06-gsdekitotsu-10d0-oku-pfdower-no-senshi-tachi/"],
-    ["dragon ball z movie 07 kyokugen battle sandai super saiyajin", "Dragon Ball Z Movie 07: Kyokugen Battle!! Sandai Super Saiyajin", "https://animee4up.com/anime/dragon-ball-z-movie-07-kyokugen-battle-sandai-super-saiyajin/"],
-    ["dragon ball z movie 08 moetsukiro nessen ressen chougekisen", "Dragon Ball Z Movie 08: Moetsukiro!! Nessen, Ressen, Chougekisen", "https://animee4up.com/anime/dragon-ball-z-movie-08-moetsukiro-nesqddfssen-ressen-chodfdfdfugekisen/"],
-    ["dragon ball z movie 09 ginga girigiri bucchigiri no sugoi yatsu", "Dragon Ball Z Movie 09: Ginga Girigiri!! Bucchigiri no Sugoi Yatsu", "https://animee4up.com/anime/dragon-ball-z-modfvie-09-gisdnga-girigisdsdri-bucchigiri-no-sdfdfugoi-yatsu/"],
-    ["dragon ball z movie 10 kiken na futari super senshi wa nemurenai", "Dragon Ball Z Movie 10: Kiken na Futari! Super Senshi wa Nemurenai", "https://animee4up.com/anime/dragon-ball-z-mosdsdvie-10-kikesdsn-na-fudfdftari-super-senshi-wa-ndfemurenai/"],
-    ["dragon ball z movie 11 super senshi gekiha katsu no wa ore da", "Dragon Ball Z Movie 11: Super Senshi Gekiha!! Katsu no wa Ore da", "https://animee4up.com/anime/dragosn-baqdll-z-modfdfvie-11-sudfdper-senshi-gekiha-kfdfatsu-no-wa-ore-da/"],
-    ["dragon ball z movie 12 fukkatsu no fusion gokuu to vegeta", "Dragon Ball Z Movie 12: Fukkatsu no Fusion!! Gokuu to Vegeta", "https://animee4up.com/anime/drfsagon-bsdll-z-mosddffviesdf-12-fukkatsudf-no-fussdfion-gosdkuu-tofs-vegeta/"],
-    ["dragon ball z movie 13 ryuuken bakuhatsu gokuu ga yaraneba dare ga yaru", "Dragon Ball Z Movie 13: Ryuuken Bakuhatsu!! Gokuu ga Yaraneba Dare ga Yaru", "https://animee4up.com/anime/dragsdon-dball-zf-mgfovie-13-ryusduken-bakudhatsu-gokqduu-ga-yarasdneba-dare-ga-yaru/"],
-    ["dragon ball z movie 14 kami to kami", "Dragon Ball Z Movie 14 Kami To Kami", "https://animee4up.com/anime/dragon-ball-z-movie-14-kami-to-kami/"],
+    ["dragon ball z movie 01 ora no gohan wo kaese", "Dragon Ball Z Movie 01: Ora no Gohan wo Kaese!!", "https://witanime.onl/anime/dragon-ball-z-movie-01-ora-no-gohan-wo-kaese/"],
+    ["dragon ball z movie 02 kono yo de ichiban tsuyoi yatsu", "Dragon Ball Z Movie 02: Kono Yo de Ichiban Tsuyoi Yatsu", "https://witanime.onl/anime/dragon-ball-z-movie-02-kono-yo-de-ichiban-tsuyoi-yatsu/"],
+    ["dragon ball z movie 03 chikyuu marugoto choukessen", "Dragon Ball Z Movie 03: Chikyuu Marugoto Choukessen", "https://witanime.onl/anime/dragon-ball-z-movie-03-chikyuu-marugoto-choukessen/"],
+    ["dragon ball z movie 04 super saiyajin da son gokuu", "Dragon Ball Z Movie 04: Super Saiyajin da Son Gokuu", "https://witanime.onl/anime/dragon-ball-z-movie-04-super-saiyajin-da-son-gokuu/"],
+    ["dragon ball z movie 05 tobikkiri no saikyou tai saikyou", "Dragon Ball Z Movie 05: Tobikkiri no Saikyou tai Saikyou", "https://witanime.onl/anime/dragon-ball-z-movie-05-tobikkiri-no-saikyou-tai-saikyou/"],
+    ["dragon ball z movie 06 gekitotsu 100 oku power no senshi tachi", "Dragon Ball Z Movie 06: Gekitotsu!! 100-oku Power no Senshi-tachi", "https://witanime.onl/anime/dragon-ball-z-movie-06-gekitotsu-100-oku-power-no-senshi-tachi/"],
+    ["dragon ball z movie 07 kyokugen battle sandai super saiyajin", "Dragon Ball Z Movie 07: Kyokugen Battle!! Sandai Super Saiyajin", "https://witanime.onl/anime/dragon-ball-z-movie-07-kyokugen-battle-sandai-super-saiyajin/"],
+    ["dragon ball z movie 08 moetsukiro nessen ressen chougekisen", "Dragon Ball Z Movie 08: Moetsukiro!! Nessen, Ressen, Chougekisen", "https://witanime.onl/anime/dragon-ball-z-movie-08-moetsukiro-nessen-ressen-chougekisen/"],
+    ["dragon ball z movie 09 ginga girigiri bucchigiri no sugoi yatsu", "Dragon Ball Z Movie 09: Ginga Girigiri!! Bucchigiri no Sugoi Yatsu", "https://witanime.onl/anime/dragon-ball-z-movie-09-ginga-girigiri-bucchigiri-no-sugoi-yatsu/"],
+    ["dragon ball z movie 10 kiken na futari super senshi wa nemurenai", "Dragon Ball Z Movie 10: Kiken na Futari! Super Senshi wa Nemurenai", "https://witanime.onl/anime/dragon-ball-z-movie-10-kiken-na-futari-super-senshi-wa-nemurenai/"],
+    ["dragon ball z movie 11 super senshi gekiha katsu no wa ore da", "Dragon Ball Z Movie 11: Super Senshi Gekiha!! Katsu no wa Ore da", "https://witanime.onl/anime/dragon-ball-z-movie-11-super-senshi-gekiha-katsu-no-wa-ore-da/"],
+    ["dragon ball z movie 12 fukkatsu no fusion gokuu to vegeta", "Dragon Ball Z Movie 12: Fukkatsu no Fusion!! Gokuu to Vegeta", "https://witanime.onl/anime/dragon-ball-z-movie-12-fukkatsu-no-fusion-gokuu-to-vegeta/"],
+    ["dragon ball z movie 13 ryuuken bakuhatsu gokuu ga yaraneba dare ga yaru", "Dragon Ball Z Movie 13: Ryuuken Bakuhatsu!! Gokuu ga Yaraneba Dare ga Yaru", "https://witanime.onl/anime/dragon-ball-z-movie-13-ryuuken-bakuhatsu-gokuu-ga-yaraneba-dare-ga-yaru/"],
+    ["dragon ball z movie 14 kami to kami", "Dragon Ball Z Movie 14 Kami To Kami", "https://witanime.onl/anime/dragon-ball-z-movie-14-kami-to-kami/"],
   ];
   const entries = {
-    "dragon ball z": { providerId: "anime4up", title: "Dragon Ball Z", url: "https://animee4up.com/anime/drdfagon-bqsall-fdz/", thumbnail: "https://animee4up.com/wp-content/uploads/2022/05/dbz.png", kind: "series", fromIndex: true },
+    "dragon ball z": { providerId: "witanime", slug: "dragon-ball-z", title: "Dragon Ball Z", url: "https://witanime.onl/anime/dragon-ball-z/", thumbnail: "", kind: "series", episodeCount: 291, latestEpisode: 291, status: "completed", fromIndex: true },
   };
   for (const [key, title, url] of movies) {
-    entries[key] = { providerId: "anime4up", title, url, thumbnail: "", kind: "series", fromIndex: true };
+    entries[key] = { providerId: "witanime", title, url, thumbnail: "", kind: "series", fromIndex: true };
   }
-  const env = { ANIDOA_KV: makeKv({ "catalog:index:anime4up": JSON.stringify({ version: 1, entries }) }) };
+  const env = { ANIDOA_KV: makeKv({ "catalog:index:witanime": JSON.stringify({ version: 1, entries }) }) };
   const originalFetch = globalThis.fetch;
-  const liveMovies = [0, 2, 3, 4, 6, 7, 8, 9, 13]; // 01/03/04/05/07/08/09/10/14 — the partial live list
+  const liveMovies = [0, 2, 3, 4, 6, 7, 8, 9, 13];
+  const fetched = [];
   globalThis.fetch = async (input) => {
     const url = String(input);
-    if (url.includes("animee4up.com")) {
+    fetched.push(url);
+    if (url.includes("witanime.onl")) {
       const anchors = liveMovies.map((i) => `<a href="${movies[i][2]}">${movies[i][1]}</a>`).join("");
       return new Response(`<html><body>${anchors}</body></html>`, { status: 200 });
     }
-    return new Response("not found", { status: 404 });
+    return new Response("<html></html>", { status: 200 });
   };
   try {
     const response = await worker.fetch(
-      new Request("https://anidoa.test/api/catalog/search?provider=all&q=dragon%20ball%20z"),
+      new Request("https://anidoa.test/api/catalog/search?provider=anime&q=dragon%20ball%20z"),
       env
     );
     const body = await response.json();
     assert.equal(response.status, 200);
-    const a4 = body.results.filter((r) => r.providerId === "anime4up");
-    assert.equal(a4.length, 15, "all 15 Anime4Up entries must survive a partial live search: " + JSON.stringify(a4.map((r) => r.title)));
-    assert.ok(a4.some((r) => r.url === "https://animee4up.com/anime/drdfagon-bqsall-fdz/"), "the exact-title DBZ series must be present");
-    assert.ok(a4.some((r) => r.title.includes("Movie 06")), "Movie 06 (long title, cut by the old cap) must be present");
-    assert.ok(a4.some((r) => r.title.includes("Movie 11")), "Movie 11 must be present");
-    assert.ok(a4.some((r) => r.title.includes("Movie 13")), "Movie 13 (longest title) must be present");
+    const wit = body.results.filter((r) => r.providerId === "witanime");
+    assert.equal(wit.length, 15, "all 15 WIT entries must survive a partial live search: " + JSON.stringify(wit.map((r) => r.title)));
+    assert.ok(wit.some((r) => r.url === "https://witanime.onl/anime/dragon-ball-z/"), "the exact-title DBZ series must be present");
+    assert.ok(wit.some((r) => r.title.includes("Movie 06")), "Movie 06 must be present");
+    assert.ok(wit.some((r) => r.title.includes("Movie 11")), "Movie 11 must be present");
+    assert.ok(wit.some((r) => r.title.includes("Movie 13")), "Movie 13 must be present");
+    assert.ok(!fetched.some((u) => /anime4up|animee4up|shahiid/.test(u)), "removed providers must never be fetched");
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test("GET /api/catalog/search keeps the exact-title Anime4Up series when a WIT live row with a poster would win the title merge (Batch F, 2026-12-09)", async () => {
-  // فحص 2026-12-09 02:05: بحث "dragon ball z" في الواجهة أرجع 41
-  // نتيجة بلا مسلسل Anime4Up — البحث الحي لـ WIT أعاد صف المسلسل
-  // مع بوستر ففاز في دمج الأسماء على إدخال فهرس Anime4Up (بلا
-  // بوستر، لأنه مبني من خريطة موقع) فسقط المسلسل المطلوب. العنوان
-  // التام يجب أن يبقى من كل مصدر يقدّمه.
+
+test("GET /api/catalog/search keeps the exact-title WIT series from the catalog database when live search misses it", async () => {
   const entries = {
-    "dragon ball z": { providerId: "anime4up", title: "Dragon Ball Z", url: "https://animee4up.com/anime/drdfagon-bqsall-fdz/", thumbnail: "", kind: "series", fromIndex: true },
+    "dragon ball z": { providerId: "witanime", slug: "dragon-ball-z", title: "Dragon Ball Z", url: "https://witanime.onl/anime/dragon-ball-z/", thumbnail: "", kind: "series", episodeCount: 291, latestEpisode: 291, status: "completed", fromIndex: true },
   };
-  const env = { ANIDOA_KV: makeKv({ "catalog:index:anime4up": JSON.stringify({ version: 1, entries }) }) };
+  const env = { ANIDOA_KV: makeKv({ "catalog:index:witanime": JSON.stringify({ version: 1, entries }) }) };
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (input) => {
-    const url = String(input);
-    if (url.includes("animee4up.com")) {
-      // البحث الحي لـ Anime4Up لا يعيد المسلسل نفسه أبداً هنا.
-      return new Response("<html><body></body></html>", { status: 200 });
-    }
-    if (url.includes("witanime.onl")) {
-      return new Response(
-        '<html><body><a href="https://witanime.onl/anime/dragon-ball-z/"><img src="https://witanime.onl/wp-content/uploads/2026/07/dragon-ball-z-270x165.webp">Dragon Ball Z</a></body></html>',
-        { status: 200 }
-      );
-    }
-    return new Response("not found", { status: 404 });
-  };
+  globalThis.fetch = async () => new Response("<html><body></body></html>", { status: 200 });
   try {
     const response = await worker.fetch(
-      new Request("https://anidoa.test/api/catalog/search?provider=all&q=dragon%20ball%20z"),
+      new Request("https://anidoa.test/api/catalog/search?provider=anime&q=dragon%20ball%20z"),
       env
     );
     const body = await response.json();
     assert.equal(response.status, 200);
-    const a4Series = body.results.filter((r) => r.providerId === "anime4up" && r.title === "Dragon Ball Z" && r.kind === "series");
-    assert.equal(a4Series.length, 1, "the exact-title Anime4Up series must survive the merge: " + JSON.stringify(body.results.map((r) => r.providerId + ":" + r.title)));
-    assert.equal(a4Series[0].url, "https://animee4up.com/anime/drdfagon-bqsall-fdz/");
-    assert.ok(!body.results.some((r) => r.providerId === "witanime"), "WIT mirror duplicate is supplementary only");
+    const series = body.results.filter((r) => r.providerId === "witanime" && r.title === "Dragon Ball Z" && r.kind === "series");
+    assert.equal(series.length, 1, "the exact-title WIT series must survive: " + JSON.stringify(body.results));
+    assert.equal(series[0].url, "https://witanime.onl/anime/dragon-ball-z/");
+    assert.equal(series[0].episodeCount, 291);
+    assert.equal(series[0].status, "completed");
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test("GET /api/catalog/search restores the exact-title Anime4Up series when the backfill's index read fails once (Batch G, 2026-12-09)", async () => {
-  // فحص المتصفح 2026-12-09: 41 نتيجة بلا مسلسل Anime4Up بينما الـ
-  // API يرجعه عادةً — البحث الحي جزئي (أفلام فقط) وتعبئة الفهرس
-  // أخطأت فلم يبقَ للمسلسل مصدر. الشبكة الأخيرة تفحص الفهرس
-  // مباشرةً (مع إعادة محاولة) فتُلحق المسلسل.
+
+test("GET /api/catalog/search restores the exact-title WIT series when the catalog database read fails once", async () => {
   const entries = {
-    "dragon ball z": { providerId: "anime4up", title: "Dragon Ball Z", url: "https://animee4up.com/anime/drdfagon-bqsall-fdz/", thumbnail: "", kind: "series", fromIndex: true },
+    "dragon ball z": { providerId: "witanime", slug: "dragon-ball-z", title: "Dragon Ball Z", url: "https://witanime.onl/anime/dragon-ball-z/", thumbnail: "", kind: "series", episodeCount: 291, latestEpisode: 291, status: "completed", fromIndex: true },
   };
   const indexValue = JSON.stringify({ version: 1, entries });
   let indexGets = 0;
   const kv = {
     async get(key) {
-      if (key === "catalog:index:anime4up") {
+      if (key === "catalog:index:witanime") {
         indexGets++;
         if (indexGets <= 1) throw new Error("KV read unavailable");
         return indexValue;
@@ -3615,31 +3537,18 @@ test("GET /api/catalog/search restores the exact-title Anime4Up series when the 
   };
   const env = { ANIDOA_KV: kv };
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (input) => {
-    const url = String(input);
-    if (url.includes("animee4up.com")) {
-      return new Response("<html><body></body></html>", { status: 200 });
-    }
-    if (url.includes("witanime.onl")) {
-      return new Response(
-        '<html><body><a href="https://witanime.onl/anime/dragon-ball-z/"><img src="https://witanime.onl/wp-content/uploads/2026/07/dragon-ball-z-270x165.webp">Dragon Ball Z</a></body></html>',
-        { status: 200 }
-      );
-    }
-    return new Response("not found", { status: 404 });
-  };
+  globalThis.fetch = async () => new Response("<html><body></body></html>", { status: 200 });
   try {
     const response = await worker.fetch(
-      new Request("https://anidoa.test/api/catalog/search?provider=all&q=dragon%20ball%20z"),
+      new Request("https://anidoa.test/api/catalog/search?provider=anime&q=dragon%20ball%20z"),
       env
     );
     const body = await response.json();
     assert.equal(response.status, 200);
-    assert.ok(indexGets >= 2, "the index must be read again by the safety net after the backfill failure, got " + indexGets);
-    const a4Series = body.results.filter((r) => r.providerId === "anime4up" && r.title === "Dragon Ball Z" && r.kind === "series");
-    assert.equal(a4Series.length, 1, "the exact-title Anime4Up series must be restored from the index: " + JSON.stringify(body.results.map((r) => r.providerId + ":" + r.title)));
-    assert.equal(a4Series[0].url, "https://animee4up.com/anime/drdfagon-bqsall-fdz/");
-    assert.ok(body.results.some((r) => r.providerId === "witanime" && r.url === "https://witanime.onl/anime/dragon-ball-z/"), "the WIT row must stay too");
+    assert.ok(indexGets >= 2, "the catalog database must be read again after the first failure, got " + indexGets);
+    const series = body.results.filter((r) => r.providerId === "witanime" && r.title === "Dragon Ball Z" && r.kind === "series");
+    assert.equal(series.length, 1, "the exact-title WIT series must be restored: " + JSON.stringify(body.results));
+    assert.equal(series[0].url, "https://witanime.onl/anime/dragon-ball-z/");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -3828,15 +3737,16 @@ test("watch recovery does not add the series to any library (2026-12-13)", async
   assert.equal(env.ANIDOA_KV.store.get("series:index"), JSON.stringify([]), "library untouched");
 });
 
-test("watch renders fast, defers iframe, and loads WIT/Shahiid alternatives async (2026-12-17)", async () => {
+
+test("watch renders WIT primary immediately with browser-side original WIT and no alternative providers", async () => {
   const series = {
     playlistId: PLAYLIST_ID,
-    title: "Psyren",
-    providerId: "anime4up",
+    title: "One Piece",
+    providerId: "witanime",
     sourceType: "provider",
-    sourceUrl: "https://animee4up.com/anime/psyren/",
+    sourceUrl: "https://witanime.onl/anime/one-piece/",
     episodes: [
-      { videoId: VIDEO_ID, title: "الحلقة 8", episodeNumber: 8, sourceUrl: "https://animee4up.com/episode/psyren-8/", position: 0, providerId: "anime4up", sourceType: "provider" },
+      { videoId: VIDEO_ID, title: "الحلقة 1180", episodeNumber: 1180, sourceUrl: "https://witanime.onl/episode/one-piece-1180/", position: 0, providerId: "witanime", sourceType: "provider" },
     ],
   };
   const kv = makeKv({ ["playlist:" + PLAYLIST_ID]: JSON.stringify(series) });
@@ -3847,10 +3757,10 @@ test("watch renders fast, defers iframe, and loads WIT/Shahiid alternatives asyn
     const url = String(input);
     fetched.push(url);
     if (url.includes("uqload.is")) return new Response("<html>player</html>", { status: 200 });
-    if (url.includes("animee4up.com/episode/psyren-8/")) {
+    if (url.includes("witanime.onl/episode/one-piece-1180/")) {
       return new Response('<iframe src="https://uqload.is/e/abc123"></iframe>', { status: 200 });
     }
-    throw new Error("alternatives must not be fetched before first render: " + url);
+    throw new Error("unexpected provider fetch: " + url);
   };
   try {
     const response = await worker.fetch(
@@ -3859,12 +3769,14 @@ test("watch renders fast, defers iframe, and loads WIT/Shahiid alternatives asyn
     );
     const html = await response.text();
     assert.equal(response.status, 200);
-    assert.ok(html.includes("altPlayersPending"), "pending alternatives chip must show");
-    assert.ok(html.includes("/api/watch-alternatives"), "async alternatives endpoint must be wired");
-    assert.ok(html.includes('data-src="https://uqload.is/e/abc123"'), "primary iframe deferred until alternatives resolve");
-    assert.ok(!fetched.some((u) => /witanime|shahiid/.test(u)), "no alternative provider fetch before render");
+    assert.ok(!html.includes("altPlayersPending"), "no alternative-provider pending chip");
+    assert.ok(!html.includes("loadAlternativePlayers"), "no alternative-provider loader");
+    assert.ok(html.includes('src="https://uqload.is/e/abc123"'), "WIT primary iframe renders immediately");
+    assert.ok(html.includes("https://witanime.site/watch/one-piece/1180"), "browser-side original WIT URL is wired");
+    assert.ok(html.includes("من متصفحك"), "browser-side WIT servers are labelled");
+    assert.ok(!fetched.some((u) => /anime4up|animee4up|shahiid/.test(u)), "removed providers must never be fetched");
     await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.ok(kv.store.has("watchplayers:v2:" + PLAYLIST_ID + ":" + VIDEO_ID), "primary players cached in KV");
+    assert.ok(kv.store.has("watchplayers:v3:" + PLAYLIST_ID + ":" + VIDEO_ID), "primary players cached in KV");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -3890,7 +3802,7 @@ test("watch-alternatives endpoint merges cached primary with alternatives, no se
   const env = {
     ANIDOA_KV: makeKv({
       ["playlist:" + PLAYLIST_ID]: JSON.stringify(series),
-      ["watchplayers:v2:" + PLAYLIST_ID + ":" + VIDEO_ID]: JSON.stringify(cachedPrimary),
+      ["watchplayers:v3:" + PLAYLIST_ID + ":" + VIDEO_ID]: JSON.stringify(cachedPrimary),
     }),
   };
   const originalFetch = globalThis.fetch;
@@ -4074,4 +3986,130 @@ test("error page header keeps the logged-in account instead of login buttons (20
   assert.match(html, /class="who">ziad</, "header shows the account on error pages");
   assert.doesNotMatch(html, /href="\/login">تسجيل الدخول/, "no login button while session is alive");
   assert.doesNotMatch(html, /غير مضاف إلى المكتبة/);
+});
+
+test("anime genre filter uses AniList then Kitsu and matches WIT cards without removed providers", async () => {
+  const now = new Date().toISOString();
+  const kv = makeKv({
+    "browse:v2:witanime": JSON.stringify({
+      providerId: "witanime",
+      providerName: "WIT",
+      series: [
+        { providerId: "witanime", title: "One Piece", url: "https://witanime.onl/anime/one-piece/", thumbnail: "", kind: "series" },
+        { providerId: "witanime", title: "Quiet Romance", url: "https://witanime.onl/anime/quiet-romance/", thumbnail: "", kind: "series" },
+      ],
+      fetchedAt: now,
+      error: null,
+    }),
+    "catalog:donghua-titles:v1": JSON.stringify({ titles: [], count: 0, updatedAt: now }),
+  });
+  const env = { ANIDOA_KV: kv };
+  const originalFetch = globalThis.fetch;
+  const fetched = [];
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    fetched.push(url);
+    if (url.includes("graphql.anilist.co")) return new Response("blocked", { status: 403 });
+    if (url.includes("kitsu.io/api/edge/anime")) {
+      return new Response(JSON.stringify({
+        data: [{ attributes: { canonicalTitle: "One Piece", slug: "one-piece", titles: { en: "One Piece", en_jp: "One Piece" } } }],
+      }), { status: 200, headers: { "Content-Type": "application/vnd.api+json" } });
+    }
+    throw new Error("unexpected fetch: " + url);
+  };
+  try {
+    const response = await worker.fetch(new Request("https://anidoa.test/library/anime?genre=Action"), env);
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(html, /المكتبة: 1 عمل/);
+    assert.match(html, /One Piece/);
+    assert.ok(!html.includes("Quiet Romance"), "non-Action WIT title must be filtered out");
+    assert.ok(fetched.some((u) => u.includes("graphql.anilist.co")), "AniList is tried first");
+    assert.ok(fetched.some((u) => u.includes("kitsu.io")), "Kitsu fallback is used when AniList is blocked");
+    assert.ok(!fetched.some((u) => /anime4up|animee4up|shahiid/.test(u)), "removed providers must never be fetched for genres");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("old favorite can be removed exactly, but a removed provider cannot be added again", async () => {
+  const kv = makeKv({ "series:index": JSON.stringify([]) });
+  const env = { ANIDOA_KV: kv, ANIDOA_RATE_LIMITER: makeLimiter() };
+  const register = await worker.fetch(
+    jsonRequest("https://anidoa.test/api/auth/register", "POST", { username: "ziad", password: "secret1" }),
+    env
+  );
+  assert.equal(register.status, 200);
+  const cookie = (register.headers.get("Set-Cookie") || "").split(";")[0];
+  const oldRef = { providerId: "anime4up", url: "https://animee4up.com/anime/psyren/", title: "Psyren", thumbnail: "" };
+  await kv.put("userdata:ziad", JSON.stringify({ library: [], favorites: [oldRef], watchLater: [], history: [] }));
+
+  const add = await worker.fetch(
+    jsonRequest("https://anidoa.test/api/user/list", "POST",
+      { list: "watchLater", action: "add", ref: oldRef },
+      { Cookie: cookie }),
+    env
+  );
+  assert.equal(add.status, 400, "removed provider refs cannot be newly added");
+
+  const remove = await worker.fetch(
+    jsonRequest("https://anidoa.test/api/user/list", "POST",
+      { list: "favorites", action: "remove", ref: { providerId: oldRef.providerId, url: oldRef.url } },
+      { Cookie: cookie }),
+    env
+  );
+  assert.equal(remove.status, 200);
+  assert.equal((await remove.json()).present, false);
+  const data = JSON.parse(await kv.get("userdata:ziad"));
+  assert.deepEqual(data.favorites, [], "exact old favorite is removed");
+  assert.deepEqual(data.watchLater, [], "failed old-provider add leaves watch-later untouched");
+});
+
+test("old watch recovery with missing playlist maps to WIT series instead of dead 404", async () => {
+  const { createHash } = await import("node:crypto");
+  const oldUrl = "https://animee4up.com/anime/naruto-shippuuden/";
+  const oldPlaylistId = "SRC_" + createHash("sha256").update("anime4up:slug:naruto-shippuuden").digest("hex").slice(0, 24);
+  const kv = makeKv({
+    "series:index": JSON.stringify([]),
+    "catalog:index:witanime": JSON.stringify({
+      version: 1,
+      entries: {
+        "naruto shippuuden": { providerId: "witanime", slug: "naruto-shippuuden", title: "Naruto: Shippuuden", url: "https://witanime.onl/anime/naruto-shippuuden/", episodeCount: 1, latestEpisode: 1, status: "completed" },
+      },
+    }),
+  });
+  const env = { ANIDOA_KV: kv };
+  const originalFetch = globalThis.fetch;
+  const fetched = [];
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    fetched.push(url);
+    if (url === "https://witanime.onl/anime/naruto-shippuuden/") {
+      return new Response(
+        '<title>Naruto: Shippuuden</title><p>مكتمل النوع: مسلسل سنة العرض: 2007</p>' +
+          '<a href="/episode/naruto-shippuuden-1/">Naruto: Shippuuden الحلقة 1</a>',
+        { status: 200 }
+      );
+    }
+    return new Response("not found", { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request(
+        "https://anidoa.test/watch?playlist=" + oldPlaylistId +
+          "&episode=" + VIDEO_ID +
+          "&provider=anime4up&url=" + encodeURIComponent(oldUrl)
+      ),
+      env
+    );
+    assert.equal(response.status, 302);
+    assert.equal(
+      response.headers.get("Location"),
+      "/series?provider=witanime&url=" + encodeURIComponent("https://witanime.onl/anime/naruto-shippuuden/")
+    );
+    assert.ok(!fetched.some((u) => /anime4up|animee4up|shahiid/.test(u)), "removed provider must never be fetched");
+    assert.deepEqual(JSON.parse(await kv.get("series:index")), [], "watch recovery must not add to the library");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

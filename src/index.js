@@ -2,53 +2,32 @@
  * AniDoa — src/index.js
  * Cloudflare Worker الرئيسي: التوجيه، كتالوج المصادر، التخزين في KV، الترجمة.
  *
- * البنية:
- *   KV: series:index            → فهرس المسلسلات [{playlistId,providerId,sourceUrl,title,thumbnail,episodeCount,addedAt,truncated}]
- *   KV: playlist:{playlistId}   → تفاصيل المسلسل {playlistId,title,episodes:[...],fetchedAt,truncated,totalFetched}
- *   KV: sub:{videoId}           → الترجمة العربية الجاهزة {videoId,source,translatedAt,offset,version,subtitles}
- *   Durable Object SQLite → عدّادات حدود الترجمة (15/ساعة لكل IP، 500/يوم إجمالاً)
+ * قرار المالك 2026-12-17: الأنمي من WIT فقط بلا بدائل، والدونغهوا
+ * من AnimXin فقط. WIT الأصلي يُجلب من متصفح الزائر عند فتح حلقة،
+ * ومرآته للفهرس/المكتبة/البحث/الأحدث عند الحاجة خادمياً.
+ * قاعدة الكتالوج مجمّعة في KV لكل مصدر وتقارن عدد الحلقات
+ * والحالة وتوقيع الروابط قبل أي كتابة؛ D1 غير لازم لهذا الحجم
+ * ولا يُخاطر بهجرة الحسابات/المكتبة الشخصية.
  *
- * المصادر والتشغيل: التشغيل من كتالوج المصادر (Anime4Up وWIT وAnimXin
- * وShahiid Anime) — مشغلات Dailymotion/Videa/Ok.ru/Rumble/Share4Max
- * المضمّنة داخل AniDoa. لا يوجد أي مسار يوتيوب:
- * لا استيراد قوائم تشغيل، ولا مشغل يوتيوب، ولا سحب ترجمة من يوتيوب.
- *
- * نموذج الحماية (v2):
- * - صفحة المشاهدة تعمل فقط لمسلسلات موجودة في المكتبة.
- * - الترجمة اليدوية تتطلب أن تكون الحلقة عضواً في مسلسل بالمكتبة.
- * - حد ذريّ عبر Durable Object + SQLite: 15/ساعة لكل IP و 500/يوم إجمالاً.
- * - ترويسات أمان على كل الردود.
- * - لا توجد كلمة سر مدير: الموقع مشروع شخصي، والاستيراد والترجمة اليدوية مفتوحة.
- *
- * مصدر الترجمة العربية حسب المصدر (قرار صاحب الموقع):
- * - WIT وAnime4Up: ترجمة عربية أصلية مدمجة في مشغل المصدر — تُفعَّل مباشرة
- *   ولا تحتاج أي ترجمة ذكاء اصطناعي.
- * - AnimeXin وحدها: تُطابَق الحلقة مع فيديو يوتيوب لسحب ترجمته الإنجليزية
- *   (Innertube ← Invidious ← Supadata — مصدر ترجمة فقط، ليس مصدر فيديو
- *   ولا مشغلاً)، ثم تترجمها Gemini إلى عربية وتُعرض فوق مشغل المصدر داخل AniDoa.
- * - أي حلقة: الترجمة المحفوظة في KV، أو رفع ملف SRT/VTT يدوياً لترجمته
- *   عبر Gemini (POST /api/translate-manual).
- *
- * المتغيرات المطلوبة (Secrets من Dashboard):
- *   GEMINI_API_KEY, VIDEA_API_KEY (اختياري)
- * متغيرات عادية (Vars من Dashboard — ليست Secrets):
- *   GEMINI_MODEL (اختياري — تجاوز نموذج الترجمة، الافتراضي gemini-3.5-flash-lite)
- * الربط المطلوب:
- *   ANIDOA_KV (KVNamespace)
- *   ANIDOA_RATE_LIMITER (DurableObjectNamespace)
+ * KV: series:index، playlist:{id}، catalog:index:{provider}،
+ * catalog:latest:{provider}، sub:{videoId}، حسابات وجلسات.
+ * لا يوتيوب كمصدر/مشغل حلقات؛ تريلر صفحة العمل فقط بطلب المالك،
+ * وبحث ترجمة يوتيوب ملاذ أخير للدونغهوا فقط.
+ * المشاهدة لا تضيف للمكتبة؛ الإضافة صريحة فقط.
  */
 
 import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT, createSubtitleDebug, filterGarbageCues, fetchDmArabicCues, fetchDmSubtitleCues, computeCaptionOffset, SUB_CACHE_VERSION, normalizeCueTimings } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
-import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, normalizeProviderSeriesUrl, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, fetchEpisodeAlternatives, mergePlayerLists, isBadDefaultPlayer, latestEpisodeSeriesTitle, cleanCatalogTitle, seriesSearchQuery, stripSlugGibberishSuffix, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries, ensureExactTitleFromIndex, filterIrrelevantLiveResults, deriveSeriesUrlFromEpisode } from "./catalog.js";
+import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, normalizeProviderSeriesUrl, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeSeriesIndexEntries, mergePlayerLists, isBadDefaultPlayer, latestEpisodeSeriesTitle, cleanCatalogTitle, seriesSearchQuery, stripSlugGibberishSuffix, ensureExactTitleSeries, ensureExactTitleFromIndex, filterIrrelevantLiveResults, deriveSeriesUrlFromEpisode } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
-import { GENRE_SEED } from "./genre-seed.js";
 import {
   stepCatalogIndex,
   loadCatalogIndex,
   healIndexTitles,
   loadDonghuaTitleSet,
   searchCatalogIndex,
+  recordCatalogSeries,
+  recordCatalogLatest,
   isDonghuaTitle,
   INDEX_META_KEY,
   DONGHUA_TITLES_KEY,
@@ -89,6 +68,16 @@ const CACHE_TTL_SECONDS = 2 * 60 * 60;
 // انتهاؤها بعد ساعتين كان يعيد صفحة الخطأ عند كل ضغطة بطاقة.
 const SERIES_PAGE_CACHE_TTL_SECONDS = 30 * 24 * 60 * 60;
 const RELATIONS_CACHE_TTL_SECONDS = 8 * 24 * 60 * 60;
+const ANIME_PROVIDER_ID = "witanime";
+const DONGHUA_PROVIDER_ID = "animxin";
+const ACTIVE_PROVIDER_IDS = [ANIME_PROVIDER_ID, DONGHUA_PROVIDER_ID];
+const REMOVED_ANIME_PROVIDER_IDS = new Set(["anime4up", "shahiid"]);
+function isActiveProviderId(providerId) {
+  return ACTIVE_PROVIDER_IDS.includes(providerId);
+}
+function isRemovedAnimeProviderId(providerId) {
+  return REMOVED_ANIME_PROVIDER_IDS.has(providerId);
+}
 
 async function readJsonBody(request, maxBytes) {
   const limit = Number.isFinite(maxBytes) && maxBytes > 0 ? maxBytes : MAX_JSON_REQUEST_BYTES;
@@ -163,7 +152,7 @@ function htmlResponse(html, status) {
 
 /**
  * نوع الصورة من أول بايتاتها (توقيع الملف) — بعض مضيفي البوسترات
- * يردون بلا Content-Type أصلاً (ملف .webp من Shahiid)، فلا يُعتمد
+ * يردون بلا Content-Type أصلاً (ملفات .webp)، فلا يُعتمد
  * على الترويسة وحدها. null = ليس صورة معروفة.
  */
 export function sniffImageContentType(bytes) {
@@ -187,7 +176,7 @@ const POSTER_MAX_BYTES = 5 * 1024 * 1024;
 
 /**
  * وكيل بوسترات same-origin (GET /poster?u=<url>): متصفح الهاتف كان
- * يعرض كل بوسترات Anime4Up كبدائل رمادية رغم أن الروابط نفسها ترد
+ * يعرض البوسترات كبدائل رمادية رغم أن الروابط نفسها ترد
  * 200 عبر curl — المضيف يحمي من الـ hotlinking (يرفض طلبات بلا
  * Referer من نطاقه أو بهوية هاتف)، بينما طلب الخادم بهوية متصفح
  * كاملة ينجح. الوكيل يجلب الصورة من Cloudflare ويقدّمها من نطاق
@@ -222,7 +211,7 @@ export async function handlePoster(env, url) {
   }
   // كاش KV عالمي للبوسترات (2026-12-13): كاش الحافة لكل PoP على
   // حدة، وخنق الأصل يضرب PoP بلد المستخدم بينما ينجح من غيره
-  // (بوسترات Anime4Up فاشلة على هاتف المالك وناجحة عبر curl).
+  // (بوسترات المصدر قد تفشل على هاتف المالك وتنجح عبر curl).
   // أول جلب ناجح من أي مكان يُخزَّن في KV فيخدم كل الـ PoPs بعدها
   // بلا لمس الأصل. كتابة غير أساسية عبر حارس الميزانية، وحد حجم
   // يحمي تخزين KV المجاني.
@@ -443,15 +432,14 @@ function yandexKvCache(env) {
  * كل المصادر الأخرى حياً (5-8 ثوانٍ) قبل أول رندر. الآن تُرندر
  * بالمشغل الأساسي فوراً، والبدائل تُجلب async من
  * /api/watch-alternatives وتُركَّب في الواجهة بترتيب الدمج نفسه
- * (anime4up1/2/3 أولاً، Shahiid فوق WIT، WIT أخيراً، وShare4Max/
- * Mp4upload محذوفان في mergePlayerLists). المشغلات الأساسية
+ * (WIT السليم أولاً؛ Share4Max/Mp4upload محذوفان). المشغلات الأساسية
  * تُكاشَج 15 دقيقة في KV (غير أساسية، تحترم ميزانية الكتابة) حتى
  * لا يعيد الـ endpoint جلب المصدر الأساسي من جديد؛ عند غياب
  * الكاش يُجلب حياً كاحتياطي.
  */
 const PRIMARY_PLAYERS_CACHE_TTL_SECONDS = 15 * 60;
 function primaryPlayersCacheKey(playlistId, videoId) {
-  return "watchplayers:v2:" + playlistId + ":" + videoId;
+  return "watchplayers:v3:" + playlistId + ":" + videoId;
 }
 const PUBLIC_PLAYER_FIELDS = [
   "playerType", "label", "serverName", "sourceServerName", "mirrorLabel",
@@ -673,9 +661,9 @@ async function handleGetSubtitles(request, env, url) {
   const series = membership.series || {};
   const episode = (series.episodes || []).find((ep) => ep.videoId === videoId) || {};
   const providerId = series.providerId || episode.providerId || "";
-  // WIT وAnime4Up يوفران ترجمة عربية أصلية مدمجة في مشغل المصدر نفسه —
-  // لا حاجة لأي ترجمة ذكاء اصطناعي لها؛ المسار العربي يُفعَّل من المشغل.
-  if (providerId === "anime4up" || providerId === "witanime") {
+  // WIT يوفر ترجمة عربية أصلية مدمجة في مشغله — لا ترجمة
+  // ذكاء اصطناعي للأنمي؛ المسار العربي يُفعَّل من المشغل.
+  if (providerId === "witanime") {
     return errorResponse("هذا المصدر يوفر ترجمة عربية مدمجة في مشغله — فعّل المسار العربي من المشغل. أو ارفع ملف SRT أو VTT لترجمته.", 404, { code: "NO_SUBTITLES", manual: true, providerArabic: true });
   }
   // AnimeXin فقط: عربيته آلية ومعظم حلقاته Hardsub إنجليزي/إندونيسي،
@@ -992,6 +980,63 @@ function importError(message, status) {
   return error;
 }
 
+function legacySlugCandidate(rawUrl) {
+  try {
+    const parts = new URL(rawUrl).pathname.split("/").filter(Boolean);
+    let slug = parts.length ? decodeURIComponent(parts[parts.length - 1]).toLowerCase() : "";
+    slug = slug
+      .replace(/^(?:انمي|أنمي)-/, "")
+      .replace(/-(?:الحلقة|episode|ep)-?\d+.*$/i, "")
+      .replace(/-مترجمة?$/i, "")
+      .replace(/^-+|-+$/g, "");
+    return slug;
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * ربط مرجع أنمي قديم من مصدر أُزيل بعمل WIT نفسه فقط:
+ * مطابقة صارمة بالسلَغ أو العنوان الكامل في قاعدة WIT، ثم بحث
+ * WIT الحي عند غياب الفهرس. لا يُجلب المصدر القديم أبداً، ولا
+ * يُحذف سجل مكتبة المستخدم إن لم يوجد بديل WIT.
+ */
+async function findWitEquivalent(env, { title = "", url = "", episodeUrl = "" } = {}) {
+  const wantedTitle = normalizeSeriesName(seriesSearchQuery(title || ""));
+  const slugCandidates = [...new Set([legacySlugCandidate(url), legacySlugCandidate(episodeUrl)].filter(Boolean))];
+  const slugTitle = slugCandidates.length ? normalizeSeriesName(slugCandidates[0].replace(/-/g, " ")) : "";
+  try {
+    const entries = await loadCatalogIndex(env, ANIME_PROVIDER_ID);
+    for (const entry of Object.values(entries || {})) {
+      if (!entry || entry.kind !== "series" || !entry.url) continue;
+      const entrySlug = String(entry.slug || legacySlugCandidate(entry.url) || "").toLowerCase();
+      const entryTitle = normalizeSeriesName(seriesSearchQuery(entry.title || ""));
+      if (
+        (entrySlug && slugCandidates.includes(entrySlug)) ||
+        (wantedTitle && entryTitle === wantedTitle) ||
+        (slugTitle && entryTitle === slugTitle)
+      ) {
+        return { providerId: ANIME_PROVIDER_ID, sourceUrl: entry.url, title: entry.title || title };
+      }
+    }
+  } catch { /* بحث WIT الحي أدناه */ }
+  const query = seriesSearchQuery(title || "") || slugCandidates[0]?.replace(/-/g, " ") || "";
+  if (query.length < 2) return null;
+  try {
+    const search = await searchWithIndex(env, ANIME_PROVIDER_ID, query);
+    const hit = (search.results || []).find((item) => {
+      if (!item || item.kind !== "series" || !item.url) return false;
+      const itemSlug = legacySlugCandidate(item.url);
+      const itemTitle = normalizeSeriesName(seriesSearchQuery(item.title || ""));
+      return (itemSlug && slugCandidates.includes(itemSlug)) ||
+        (wantedTitle && itemTitle === wantedTitle) ||
+        (slugTitle && itemTitle === slugTitle);
+    });
+    if (hit) return { providerId: ANIME_PROVIDER_ID, sourceUrl: hit.url, title: hit.title || title };
+  } catch { /* لا بديل WIT مؤكد */ }
+  return null;
+}
+
 /**
  * قلب الاستيراد: يجلب المسلسل من المصدر ويحفظه في المكتبة، ويُرجع
  * { entry, series }. يستعمله زر الإضافة (POST /api/catalog/import)
@@ -1005,6 +1050,16 @@ async function importProviderSeries(env, providerId, sourceUrl, expectedTitle, o
   // الإضافة في مكتبة الحساب لا الفهرس العام.
   const addToLibrary = !options || options.addToLibrary !== false;
   const accountUser = (options && options.user) || null;
+  if (isRemovedAnimeProviderId(providerId)) {
+    const equivalent = await findWitEquivalent(env, { title: expectedTitle, url: sourceUrl });
+    if (!equivalent) {
+      throw importError("المصدر القديم اتشال من AniDoa، والعمل ده مش موجود في WIT حالياً. سجل مكتبتك محفوظ زي ما هو.", 410);
+    }
+    providerId = equivalent.providerId;
+    sourceUrl = equivalent.sourceUrl;
+    expectedTitle = expectedTitle || equivalent.title;
+  }
+  if (!isActiveProviderId(providerId)) throw importError("مصدر المسلسل غير معروف.", 422);
   let found;
   try {
     found = await fetchProviderSeries(providerId, sourceUrl, fetch, true, { expectedTitle });
@@ -1015,25 +1070,13 @@ async function importProviderSeries(env, providerId, sourceUrl, expectedTitle, o
       found = await fetchProviderSeries(providerId, sourceUrl, fetch, true, { expectedTitle });
     }
   } catch (error) {
-    // D2: رفض الأرشيف خطأ إدخال (422) لا عطل خادم (502) — الرسالة
-    // نفسها تُعرض للمستخدم.
-    if (error && error.message && String(error.message).includes("أرشيف مواسم")) {
-      throw importError(error.message, 422);
-    }
     console.error("[AniDoa] Provider import failed:", error && error.message);
     throw importError(error && error.message ? error.message : "فشل استيراد المسلسل.", 502);
   }
   try {
     if (!found.episodes.length) throw importError("لم أجد حلقات قابلة للاستيراد في صفحة المسلسل.", 422);
-    // D2: أرشيف مواسم ليس مسلسلاً، وعنوان مسترجع لا يطابق العنوان
-    // المطلوب ليس المسلسل المطلوب — يُرفض الاستيراد بدل إضافة عمل
-    // خاطئ إلى المكتبة (ناروتو الأصلي بدل شيبودن، أرشيف 73 حلقة).
-    if (providerId === "shahiid" && isShahiidArchiveTitle(found.title)) {
-      throw importError("هذه صفحة أرشيف مواسم لا مسلسل — افتح صفحة الموسم نفسها وأضفها.", 422);
-    }
-    if (providerId === "shahiid" && expectedTitle && !shahiidTitlesMatch(expectedTitle, found.title)) {
-      throw importError("العنوان المسترجع «" + found.title + "» لا يطابق «" + expectedTitle + "» — لم يُستورد حتى لا يُضاف مسلسل خاطئ. جرّب فتح صفحة المسلسل نفسها.", 422);
-    }
+    // قاعدة الكتالوج: مقارنة عدد/حالة/توقيع قبل الكتابة.
+    await recordCatalogSeries(env, providerId, found).catch(() => false);
     const playlistId = await canonicalSeriesId(providerId, found.sourceUrl);
     // ترحيل إدخال إرث: نفس المسلسل مخزّن تحت معرّف مرآة قديم — يُحذف
     // المفتاح القديم من الفهرس حتى لا يتكرر المسلسل، ثم يُستورد من جديد
@@ -1071,8 +1114,7 @@ async function importProviderSeries(env, providerId, sourceUrl, expectedTitle, o
       providerId,
       sourceUrl: episode.url || episode.sourceUrl,
       sourceType: "provider",
-      // موسم الحلقة (Shahiid): يُحفَظ كما جاء من دمج المواسم حتى لا
-      // تتداخل أرقام الحلقات في قوائم المواسم المدمجة (2026-12-08).
+      // موسم الحلقة إن صرّح به المصدر.
       ...(typeof episode.season === "number" ? { season: episode.season } : {}),
       ...(episode.seasonLabel ? { seasonLabel: episode.seasonLabel } : {}),
       ...(episode.unavailable ? { unavailable: true } : {}),
@@ -1085,6 +1127,9 @@ async function importProviderSeries(env, providerId, sourceUrl, expectedTitle, o
       sourceUrl: found.sourceUrl,
       title: found.title,
       thumbnail: found.thumbnail,
+      status: found.status || null,
+      year: typeof found.year === "number" ? found.year : null,
+      type: found.type || null,
       episodes,
       fetchedAt: new Date().toISOString(),
       truncated: found.episodeCount >= 2000,
@@ -1106,6 +1151,7 @@ async function importProviderSeries(env, providerId, sourceUrl, expectedTitle, o
         entry: {
           playlistId, providerId, sourceType: "provider", sourceUrl: found.sourceUrl,
           title: series.title, thumbnail: series.thumbnail,
+          status: series.status, year: series.year, type: series.type,
           episodeCount: episodes.length, truncated: series.truncated,
           fetchedAt: series.fetchedAt, addedAt: new Date().toISOString(),
         },
@@ -1118,6 +1164,7 @@ async function importProviderSeries(env, providerId, sourceUrl, expectedTitle, o
       const userEntry = {
         playlistId, providerId, sourceType: "provider", sourceUrl: found.sourceUrl,
         title: series.title, thumbnail: series.thumbnail,
+        status: series.status, year: series.year, type: series.type,
         episodeCount: episodes.length, truncated: series.truncated,
         fetchedAt: series.fetchedAt,
         addedAt: at >= 0 ? data.library[at].addedAt : new Date().toISOString(),
@@ -1138,6 +1185,9 @@ async function importProviderSeries(env, providerId, sourceUrl, expectedTitle, o
       sourceUrl: found.sourceUrl,
       title: series.title,
       thumbnail: series.thumbnail,
+      status: series.status,
+      year: series.year,
+      type: series.type,
       episodeCount: episodes.length,
       truncated: series.truncated,
       fetchedAt: series.fetchedAt,
@@ -1151,6 +1201,9 @@ async function importProviderSeries(env, providerId, sourceUrl, expectedTitle, o
       prevEntry.thumbnail === entry.thumbnail &&
       prevEntry.episodeCount === entry.episodeCount &&
       prevEntry.sourceUrl === entry.sourceUrl &&
+      prevEntry.status === entry.status &&
+      prevEntry.year === entry.year &&
+      prevEntry.type === entry.type &&
       prevEntry.truncated === entry.truncated;
     if (!entryUnchanged) {
       if (existingAt >= 0) freshIndex[existingAt] = entry;
@@ -1171,9 +1224,8 @@ async function handleImportProviderSeries(request, env, user) {
   const body = parsed.value || {};
   const providerId = typeof body.providerId === "string" ? body.providerId : "";
   const sourceUrl = typeof body.url === "string" ? body.url : "";
-  // D2: العنوان كما ظهر في نتيجة البحث — يُمرَّر للجلب فيتحقق من
-  // أن المسلسل المسترجع هو المطلوب فعلاً (Shahiid تربط "Naruto:
-  // Shippuuden" برابط ناروتو الأصلي نفسه).
+  // العنوان كما ظهر في نتيجة البحث/الرابط القديم — يُستخدم
+  // لربط مرجع مصدر محذوف ببديل WIT المطابق فقط.
   const expectedTitle = typeof body.expectedTitle === "string" ? body.expectedTitle : "";
   try {
     const { entry } = await importProviderSeries(env, providerId, sourceUrl, expectedTitle, { user });
@@ -1210,20 +1262,26 @@ function healthChanged(prev, next) {
 }
 
 async function refreshProviderCatalog(env) {
-  const results = await fetchAllProviderLatest();
-  // Free-tier (2026-12-09): أحدث الحلقات تتغير مرات قليلة في اليوم —
-  // يُكتب فقط المصدر الذي تغيرت قائمته فعلاً، لا الأربعة كل ساعة.
-  const changed = [];
+  const results = (await fetchAllProviderLatest()).filter((result) => isActiveProviderId(result.providerId));
+  const changedSeries = [];
   for (const result of results) {
     const key = "catalog:latest:" + result.providerId;
     const prev = await kvGetJson(env, key);
-    if (!latestChanged(prev, result)) continue;
-    await kvPutNonEssential(env, key, result);
-    changed.push(result);
+    const episodes = (result.episodes || []).map((episode) => ({
+      ...episode,
+      episodeNumber: typeof episode.episodeNumber === "number" ? episode.episodeNumber : parseEpisodeNumber(episode.title, episode.url),
+      seriesUrl: episode.seriesUrl || deriveSeriesUrlFromEpisode(result.providerId, episode.url),
+      seriesTitle: episode.seriesTitle || latestEpisodeSeriesTitle(episode),
+    }));
+    result.episodes = episodes;
+    // مقارنة قاعدة الكتالوج قبل التسخين: لا تُجلب صفحة عمل إلا
+    // إن ظهرت حلقة أكبر من العدد/الأحدث المخزّن فعلاً.
+    const changedUrls = await recordCatalogLatest(env, result.providerId, episodes).catch(() => []);
+    for (const seriesUrl of changedUrls) changedSeries.push({ providerId: result.providerId, seriesUrl });
+    if (latestChanged(prev, result)) {
+      await kvPutNonEssential(env, key, result);
+    }
   }
-  // تسخين بوسترات أحدث الحلقات في كاش KV قبل وصولها للموبايل:
-  // أول جلب من Anime4Up بطيء/محظور أحياناً فتظهر سوداء عند زياد
-  // (2026-12-14) رغم أن البروكسي يرد بعد التسخين.
   try {
     const thumbs = [];
     for (const result of results) {
@@ -1231,11 +1289,11 @@ async function refreshProviderCatalog(env) {
         if (ep && ep.thumbnail) thumbs.push(ep.thumbnail);
       }
     }
-    await Promise.all(thumbs.slice(0, 40).map((thumb) =>
+    await Promise.all(thumbs.slice(0, 30).map((thumb) =>
       handlePoster(env, new URL("https://anidoa.internal/poster?u=" + encodeURIComponent(thumb))).catch(() => null)
     ));
   } catch { /* التسخين تحسين فقط */ }
-  return results;
+  return { results, changedSeries };
 }
 
 function latestChanged(prev, next) {
@@ -1308,37 +1366,24 @@ async function runCatalogSync(env) {
     summary.health = { ok: false, error: (e && e.message) || "فشل فحص المرايا" };
   }
   try {
-    const results = await refreshProviderCatalog(env);
+    const { results, changedSeries } = await refreshProviderCatalog(env);
     summary.catalog = results.map((r) => ({
       providerId: r.providerId,
       episodes: (r.episodes || []).length,
       error: r.error || null,
     }));
-    // تسخين كاش صفحات مسلسلات أحدث الحلقات (2026-12-13): أول ضغطة
-    // على بطاقة السويبر كانت تجلب صفحة المسلسل حياً من أصل مخنوق
-    // فتضرب "تعذر فتح صفحة المسلسل" على هاتف المالك. تُسخَّن أعلى
-    // 3 مسلسلات من كل مصدر (12 كحد أقصى) في الكاش فتفتح فوراً؛
-    // الكتابة عند التغيّر فقط وعبر حارس الميزانية، والفشل يُتجاهل.
+    // تسخين صفحات الأعمال التي تغيّرت فعلاً بمقارنة قاعدة
+    // الكتالوج فقط — لا إعادة جلب كل أحدث الحلقات كل ساعة.
     try {
-      const warmTargets = [];
-      for (const record of results) {
-        const seen = new Set();
-        for (const episode of record.episodes || []) {
-          if (seen.size >= 3) break;
-          const seriesUrl = episode.seriesUrl || deriveSeriesUrlFromEpisode(record.providerId, episode.url);
-          if (!seriesUrl || seen.has(seriesUrl)) continue;
-          seen.add(seriesUrl);
-          warmTargets.push({ providerId: record.providerId, seriesUrl });
-        }
-      }
       let warmed = 0;
-      for (const target of warmTargets.slice(0, 4)) {
+      for (const target of changedSeries.slice(0, 4)) {
         try {
           await fetchProviderSeriesCached(env, target.providerId, target.seriesUrl);
           warmed++;
         } catch { /* التسخين تحسين فقط */ }
       }
       summary.warmedSeriesPages = warmed;
+      summary.changedSeries = changedSeries.length;
     } catch { /* التسخين تحسين فقط */ }
   } catch (e) {
     summary.catalog = [{ error: (e && e.message) || "فشل تحديث الكتالوج" }];
@@ -1353,10 +1398,14 @@ async function runCatalogSync(env) {
     const estimated = await estimateWritesToday(env);
     if (estimated < 100) {
       const pool = [];
-      for (const providerId of ["anime4up", "witanime", "shahiid", "animxin"]) {
+      for (const providerId of ACTIVE_PROVIDER_IDS) {
         const entries = await loadCatalogIndex(env, providerId).catch(() => ({}));
         for (const entry of Object.values(entries || {})) {
-          if (entry && entry.url && entry.kind === "series") {
+          if (
+            entry && entry.url && entry.kind === "series" &&
+            (!entry.status || typeof entry.episodeCount !== "number" ||
+              (typeof entry.latestEpisode === "number" && entry.latestEpisode > entry.episodeCount))
+          ) {
             pool.push({ providerId, url: entry.url, thumbnail: entry.thumbnail || "" });
           }
         }
@@ -1397,7 +1446,7 @@ async function runCatalogSync(env) {
   // الأرشيف الكامل يُبنى تدريجياً خلال يومين تقريباً ثم يُعاد أسبوعياً.
   try {
     const steps = [];
-    for (const providerId of ["anime4up", "witanime", "shahiid", "animxin"]) {
+    for (const providerId of ACTIVE_PROVIDER_IDS) {
       try {
         steps.push(await stepCatalogIndex(env, providerId));
       } catch (e) {
@@ -1419,7 +1468,7 @@ async function runCatalogSync(env) {
 
 async function refreshImportedProviderSeries(env) {
   const index = await listSeriesIndex(env);
-  const imported = index.filter((entry) => entry && entry.sourceType === "provider");
+  const imported = index.filter((entry) => entry && entry.sourceType === "provider" && isActiveProviderId(entry.providerId));
   if (imported.length === 0) return [];
   // نافذة دوّارة: كل تشغيل يحدّث مسلسلين تاليين حسب الأقدم، فيدور
   // التحديث على كل المكتبة بدل تحديث نفس الأقدم فقط إلى الأبد.
@@ -1438,12 +1487,34 @@ async function refreshImportedProviderSeries(env) {
   // D5: تحديثات الفهرس تُجمع هنا وتُطبَّق على قراءة طازجة في النهاية
   // (لا على قراءة بداية التشغيل — التحديث الساعي طويل فهي قديمة).
   const indexPatches = new Map();
+  const latestByProvider = new Map();
+  for (const providerId of ACTIVE_PROVIDER_IDS) {
+    const latest = await kvGetJson(env, "catalog:latest:" + providerId).catch(() => null);
+    latestByProvider.set(providerId, Array.isArray(latest && latest.episodes) ? latest.episodes : []);
+  }
   const outcomes = await Promise.all(candidates.map(async (entry) => {
     const existing = await kvGetJson(env, "playlist:" + entry.playlistId);
-    if (!existing || !existing.sourceUrl || !existing.providerId) return { playlistId: entry.playlistId, skipped: true };
+    if (!existing || !existing.sourceUrl || !isActiveProviderId(existing.providerId)) return { playlistId: entry.playlistId, skipped: true };
+    // مقارنة قبل الجلب: عمل مكتمل لا يُعاد جلبه، وعمل لم تظهر
+    // له حلقة أحدث في تغذية المصدر وفحصه حديث لا يُعاد جلبه.
+    if (existing.status === "completed" || entry.status === "completed") {
+      return { playlistId: entry.playlistId, episodeCount: (existing.episodes || []).length, unchanged: true, completed: true };
+    }
+    const knownLatest = (existing.episodes || []).reduce(
+      (max, ep) => typeof ep.episodeNumber === "number" ? Math.max(max, ep.episodeNumber) : max,
+      0
+    );
+    const feedLatest = (latestByProvider.get(existing.providerId) || [])
+      .filter((ep) => normalizeSeriesName(latestEpisodeSeriesTitle(ep)) === normalizeSeriesName(existing.title || ""))
+      .reduce((max, ep) => Math.max(max, parseEpisodeNumber(ep.title, ep.url) || 0), 0);
+    const fetchedAge = existing.fetchedAt ? Date.now() - Date.parse(existing.fetchedAt) : Infinity;
+    if (feedLatest <= knownLatest && fetchedAge < 12 * 60 * 60 * 1000) {
+      return { playlistId: entry.playlistId, episodeCount: (existing.episodes || []).length, unchanged: true };
+    }
     try {
       const fresh = await fetchProviderSeries(existing.providerId, existing.sourceUrl);
       if (!fresh.episodes.length) return { playlistId: entry.playlistId, skipped: true };
+      await recordCatalogSeries(env, existing.providerId, fresh).catch(() => false);
       const oldByUrl = new Map((existing.episodes || []).map((episode) => [episode.sourceUrl, episode]));
       const episodes = await Promise.all(fresh.episodes.map(async (episode) => {
         const old = oldByUrl.get(episode.url);
@@ -1469,6 +1540,9 @@ async function refreshImportedProviderSeries(env) {
         ...existing,
         title: fresh.title || existing.title,
         thumbnail: fresh.thumbnail || existing.thumbnail || "",
+        status: fresh.status || existing.status || null,
+        year: typeof fresh.year === "number" ? fresh.year : existing.year || null,
+        type: fresh.type || existing.type || null,
         episodes,
         fetchedAt: new Date().toISOString(),
         truncated: fresh.episodeCount >= 2000,
@@ -1482,12 +1556,13 @@ async function refreshImportedProviderSeries(env) {
         (existing.episodes || []).length === episodes.length &&
         (existing.episodes || []).every((ep, i) => ep && ep.videoId === episodes[i].videoId && ep.title === episodes[i].title) &&
         (existing.title || "") === (updated.title || "") &&
-        (existing.thumbnail || "") === (updated.thumbnail || "");
+        (existing.thumbnail || "") === (updated.thumbnail || "") &&
+        (existing.status || null) === (updated.status || null);
       if (episodesUnchanged) {
         return { playlistId: entry.playlistId, episodeCount: episodes.length, unchanged: true };
       }
       await kvPutNonEssential(env, "playlist:" + entry.playlistId, updated);
-      indexPatches.set(entry.playlistId, { title: updated.title, thumbnail: updated.thumbnail, episodeCount: episodes.length, truncated: updated.truncated, fetchedAt: updated.fetchedAt });
+      indexPatches.set(entry.playlistId, { title: updated.title, thumbnail: updated.thumbnail, status: updated.status, year: updated.year, type: updated.type, episodeCount: episodes.length, truncated: updated.truncated, fetchedAt: updated.fetchedAt });
       return { playlistId: entry.playlistId, episodeCount: episodes.length };
     } catch (error) {
       console.error("[AniDoa] Provider series refresh failed:", entry.playlistId, error && error.message);
@@ -1707,58 +1782,25 @@ async function enrichRelationsLinks(env, data, providerId) {
   const groups = ["previousSeason", "nextSeason", "movies", "related", "recommendations"];
   const entries = groups.flatMap((group) => (Array.isArray(data[group]) ? data[group] : []));
   if (!entries.length) return data;
-  const providerIds = providerId === "animxin" ? ["animxin"] : ["anime4up", "shahiid", "witanime"];
+  const targetProviderId = providerId === DONGHUA_PROVIDER_ID ? DONGHUA_PROVIDER_ID : ANIME_PROVIDER_ID;
+  const index = await loadCatalogIndex(env, targetProviderId).catch(() => ({}));
   const byTitle = new Map();
   const bySlug = new Map();
-  for (const id of providerIds) {
-    const index = await loadCatalogIndex(env, id).catch(() => ({}));
-    for (const entry of Object.values(index || {})) {
-      if (!entry || !entry.url || entry.kind !== "series" || !entry.title) continue;
-      const key = normalizeSeriesName(seriesSearchQuery(entry.title));
-      if (key && !byTitle.has(key)) byTitle.set(key, { providerId: id, url: entry.url });
-      // مطابقة بالسلَغ أيضاً: عنوان Shahiid المخزّن قد يختلف عن عنوان
-      // العلاقة (عربي/ترقيم) بينما سلَغ رابطه يطابق العنوان حرفياً —
-      // بدونها كانت بطاقة الموسم تسقط إلى WIT المحظور على هاتف المالك
-      // رغم وجود الموسم نفسه عند Shahiid (Tensei S2، 2026-12-14).
-      try {
-        const parts = new URL(entry.url).pathname.split("/").filter(Boolean);
-        const slug = parts.length ? decodeURIComponent(parts[parts.length - 1]).toLowerCase() : "";
-        if (slug && !bySlug.has(slug)) bySlug.set(slug, { providerId: id, url: entry.url });
-      } catch {}
-    }
+  for (const entry of Object.values(index || {})) {
+    if (!entry || !entry.url || entry.kind !== "series" || !entry.title) continue;
+    const key = normalizeSeriesName(seriesSearchQuery(entry.title));
+    if (key && !byTitle.has(key)) byTitle.set(key, entry.url);
+    const slug = String(entry.slug || legacySlugCandidate(entry.url) || "").toLowerCase();
+    if (slug && !bySlug.has(slug)) bySlug.set(slug, entry.url);
   }
   for (const entry of entries) {
-    let hit = byTitle.get(normalizeSeriesName(entry.title || ""));
-    const titleSlug = normalizeSeriesName(entry.title || "").replace(/\s+/g, "-");
-    const slugHit = titleSlug ? bySlug.get(titleSlug) : null;
-    // WIT آخر اختيار دائماً: أي بديل غيره بنفس السلَغ يتقدّم عليه.
-    if (slugHit && (!hit || (hit.providerId === "witanime" && slugHit.providerId !== "witanime"))) {
-      hit = slugHit;
-    }
-    // سلَغ Shahiid للموسم عربي الغلاف (أنمي-<slug>-الموسم-الثاني-مترجم)
-    // فيحتوي سلَغ العنوان داخله؛ أي مدخل فهرس غير WIT يحتويه يتقدّم.
-    if (hit && hit.providerId === "witanime" && titleSlug) {
-      for (const [slug, candidate] of bySlug) {
-        if (candidate.providerId !== "witanime" && slug.includes(titleSlug)) { hit = candidate; break; }
-      }
-    }
-    // Anime4Up هو المصدر الأول دائماً (طلب المالك 2026-12-14:
-    // مشغلات Shahiid لا تفتح عنده)؛ بحث حي عند Anime4Up قبل قبول
-    // Shahiid أو WIT، ثم Shahiid قبل WIT.
-    if (hit && hit.providerId !== "anime4up" && providerId !== "animxin") {
-      const wanted = normalizeSeriesName(entry.title || "");
-      for (const liveId of ["anime4up", "shahiid"]) {
-        if (hit.providerId === liveId) break;
-        try {
-          const live = await searchProviderCatalog(liveId, entry.title || "");
-          const liveHit = (live.results || []).find((item) => item && item.kind === "series" && item.url &&
-            normalizeSeriesName(seriesSearchQuery(item.title || "")) === wanted);
-          if (liveHit) { hit = { providerId: liveId, url: liveHit.url }; break; }
-        } catch {}
-      }
-    }
-    if (hit) {
-      entry.href = "/series?provider=" + encodeURIComponent(hit.providerId) + "&url=" + encodeURIComponent(hit.url);
+    const titleKey = normalizeSeriesName(entry.title || "");
+    const titleSlug = titleKey.replace(/\s+/g, "-");
+    const url = byTitle.get(titleKey) || bySlug.get(titleSlug) || "";
+    if (url) {
+      entry.href = "/series?provider=" + encodeURIComponent(targetProviderId) + "&url=" + encodeURIComponent(url);
+    } else {
+      delete entry.href;
     }
   }
   return data;
@@ -1767,9 +1809,8 @@ async function enrichRelationsLinks(env, data, providerId) {
 async function getSeriesRelations(env, playlistId) {
   const series = await kvGetJson(env, "playlist:" + playlistId);
   if (!series) return { matched: false, reason: "not-in-library" };
-  // v8: مطابقة بطاقات المواسم بالسلَغ وتقديم أي مصدر على WIT المحظور —
-  // نتائج v7 المخزّنة (بطاقات تودّي WIT) تُتجاهل وتُعاد تعبئتها.
-  const cacheKey = "relations:v12:" + playlistId;
+  // v13: بطاقات الأنمي تودّي WIT فقط والدونغهوا AnimXin فقط.
+  const cacheKey = "relations:v13:" + playlistId;
   const cached = await kvGetJson(env, cacheKey);
   if (cached && cached.fetchedAt) {
     const age = Date.now() - Date.parse(cached.fetchedAt);
@@ -1816,7 +1857,7 @@ const POPULAR_TTL_MS = 60 * 60 * 1000;
  * وتُحدَّث من المصدر عند انتهاء الصلاحية أو بطلب صريح — نفس نمط التصفح.
  */
 async function getPopularData(env, providerId, forceRefresh) {
-  const key = "popular:" + providerId;
+  const key = "popular:v2:" + providerId;
   const cached = await kvGetJson(env, key);
   if (!forceRefresh && cached && cached.fetchedAt && Array.isArray(cached.entries)) {
     const age = Date.now() - Date.parse(cached.fetchedAt);
@@ -1846,7 +1887,7 @@ async function getPopularData(env, providerId, forceRefresh) {
  * إدخالات بلا بوستر تُعرض ببطاقة بديلة حتى تُثري لاحقاً.
  */
 async function mergeIndexIntoBrowse(env, providerId, data) {
-  if (providerId !== "anime4up" && providerId !== "witanime" && providerId !== "shahiid" && providerId !== "animxin") return data;
+  if (!isActiveProviderId(providerId)) return data;
   try {
     const entries = await loadCatalogIndex(env, providerId);
     const keys = Object.keys(entries || {});
@@ -1854,6 +1895,24 @@ async function mergeIndexIntoBrowse(env, providerId, data) {
     const existing = new Set(
       (Array.isArray(data.series) ? data.series : []).map((item) => normalizeSeriesName(item.title))
     );
+    const dbByTitle = new Map(Object.entries(entries || {}));
+    data = {
+      ...data,
+      series: (Array.isArray(data.series) ? data.series : []).map((item) => {
+        const db = dbByTitle.get(normalizeSeriesName(item.title));
+        if (!db) return item;
+        return {
+          ...item,
+          slug: item.slug || db.slug || legacySlugCandidate(item.url),
+          thumbnail: item.thumbnail || db.thumbnail || "",
+          episodeCount: typeof item.episodeCount === "number" ? item.episodeCount : db.episodeCount,
+          latestEpisode: typeof item.latestEpisode === "number" ? item.latestEpisode : db.latestEpisode,
+          status: item.status || db.status || null,
+          year: typeof item.year === "number" ? item.year : db.year,
+          type: item.type || db.type || null,
+        };
+      }),
+    };
     const extra = [];
     for (const key of keys) {
       if (existing.has(key)) continue;
@@ -1861,10 +1920,16 @@ async function mergeIndexIntoBrowse(env, providerId, data) {
       if (!entry || !entry.url) continue;
       extra.push({
         providerId,
+        slug: entry.slug || legacySlugCandidate(entry.url),
         title: stripSlugGibberishSuffix(entry.title),
         url: entry.url,
         thumbnail: entry.thumbnail || "",
         kind: "series",
+        episodeCount: typeof entry.episodeCount === "number" ? entry.episodeCount : null,
+        latestEpisode: typeof entry.latestEpisode === "number" ? entry.latestEpisode : null,
+        status: entry.status || null,
+        year: typeof entry.year === "number" ? entry.year : null,
+        type: entry.type || null,
         fromIndex: true,
       });
     }
@@ -1880,7 +1945,7 @@ async function mergeIndexIntoBrowse(env, providerId, data) {
  * فوراً، وتُحدَّث من المصدر عند انتهاء الصلاحية أو بطلب صريح.
  */
 async function getBrowseData(env, providerId, forceRefresh) {
-  const key = "browse:" + providerId;
+  const key = "browse:v2:" + providerId;
   const cached = await kvGetJson(env, key);
   if (!forceRefresh && cached && cached.fetchedAt && Array.isArray(cached.series)) {
     const age = Date.now() - Date.parse(cached.fetchedAt);
@@ -1889,7 +1954,7 @@ async function getBrowseData(env, providerId, forceRefresh) {
   try {
     const fresh = await fetchProviderBrowse(providerId);
     // لا تُستبدل قائمة محفوظة صالحة بنتيجة فارغة: إن فشل التصفح الكامل
-    // (كل المسارات 404 — كما حدث لقائمة Anime4Up في 2026-12-08) كانت
+    // (كل المسارات 404) كانت
     // النتيجة الفارغة تُحفظ فوق القائمة الجيدة فتفرغ المكتبة حتى إصلاح
     // المصدر. تُعرض آخر نسخة محفوظة مع ملاحظة الخطأ بدل صفحة فارغة.
     if ((!fresh.series || fresh.series.length === 0) && cached && Array.isArray(cached.series) && cached.series.length > 0) {
@@ -1914,7 +1979,7 @@ async function getBrowseData(env, providerId, forceRefresh) {
  * قراءة فهرس مع إعادة محاولة واحدة: قراءة KV عابرة فاشلة كانت تُسقط
  * تعبئة الفهرس وشبكة الأمان معاً فيختفي المسلسل المطلوب من البحث
  * رغم وجوده (فحص متصفح 2026-12-13: "dragon ball z" بلا مسلسل
- * Anime4Up بينما الـ API يرجعه). قراءة KV رخيصة (100 ألف/يوم).
+ * المصدر بينما الـ API يرجعه). قراءة KV رخيصة (100 ألف/يوم).
  */
 async function loadCatalogIndexWithRetry(env, providerId) {
   try {
@@ -1926,12 +1991,9 @@ async function loadCatalogIndexWithRetry(env, providerId) {
 }
 
 /**
- * بحث مصدر مع استشارة فهرسه العميق: البحث الحي أولاً، ثم نتائج الفهرس
- * التي فاتها (عناوين قديمة يفشل بحث المصدر نفسه في إيجادها، مثل
- * "yu yu hakusho" على Anime4Up و"dragon-ball-z" على WIT). نتائج الفهرس
- * تفتح صفحة المسلسل الحقيقية — العدد والبوستر يُجلبان حياً من الصفحة.
- * AnimXin له فهرس مسلسلات من خريطته منذ 2026-12-13 فيُبحث بالفهرس
- * أيضاً، لا حياً فقط.
+ * بحث المصدر الوحيد لنوعه مع استشارة قاعدة كتالوجه: البحث الحي
+ * أولاً، ثم نتائج القاعدة التي فاتها (عناوين قديمة يفشل بحث
+ * المصدر نفسه في إيجادها، مثل "dragon-ball-z" على WIT).
  */
 async function searchWithIndex(env, providerId, query) {
   let live;
@@ -1950,7 +2012,7 @@ async function searchWithIndex(env, providerId, query) {
   if (live.results && live.results.length) {
     live = { ...live, results: filterIrrelevantLiveResults(live.results, query) };
   }
-  if (providerId === "anime4up" || providerId === "witanime" || providerId === "shahiid" || providerId === "animxin") {
+  if (isActiveProviderId(providerId)) {
     // تصحيح عناوين الفهرس المشوَّشة من هذا البحث الحي الناجح قبل
     // قراءة الفهرس — فشله لا يُفشل البحث أبداً.
     try {
@@ -1960,13 +2022,6 @@ async function searchWithIndex(env, providerId, query) {
     }
     try {
       const entries = await loadCatalogIndexWithRetry(env, providerId);
-      // Batch E (2026-12-08): حد 10 كان يقطع نتائج الفهرس عندما
-      // يرجع البحث الحي قائمة جزئية — "dragon ball z" له 15 مطابقة
-      // في فهرس Anime4Up (المسلسل + 14 فيلماً) فكان المسلسل نفسه
-      // أو بعض الأفلام يسقط حسب ترتيب الطول، وظهر البحث في المتصفح
-      // بـ 36 نتيجة بلا مسلسل Anime4Up بينما الـ API يرجع 37.
-      // 30 يغطي كل مطابقات استعلام عادي، والتطابق التام للعنوان
-      // مضمون أدناه فلا يسقط المسلسل المطلوب نفسه أبداً.
       const found = searchCatalogIndex(entries, query, 30);
       const have = new Set(
         (live.results || []).map((item) => normalizeSeriesName(item.title) + "|" + (item.kind || ""))
@@ -2012,71 +2067,74 @@ const GENRE_LIST = ["Action", "Adventure", "Comedy", "Drama", "Fantasy", "Horror
  */
 async function fetchGenreTitles(env, genre) {
   if (!GENRE_LIST.includes(genre)) return new Set();
-  const key = "genre:titles:v4:" + genre.toLowerCase().replace(/[^a-z]+/g, "-");
+  const key = "genre:titles:v5:" + genre.toLowerCase().replace(/[^a-z]+/g, "-");
   const cached = await kvGetJson(env, key);
   if (cached && Array.isArray(cached.titles) && cached.titles.length) return new Set(cached.titles);
   const titles = new Set();
-  for (const seedSlug of GENRE_SEED[genre] || []) { titles.add("slug:" + seedSlug); titles.add(normalizeSeriesName(seedSlug.replace(/-/g, " "))); }
-  // صفحات أنواع Anime4Up نفسها (مصدرنا، يرد من الـ Worker):
-  // المراجع الخارجية محجوبة أحياناً فكان الفلتر يرجع 0 عمل.
-  const arabicGenres = {"Action": ["أكشن"], "Adventure": ["مغامرات"], "Comedy": ["كوميدي"], "Drama": ["دراما"], "Fantasy": ["فنتازيا"], "Isekai": ["ايسيكاي"], "Harem": ["حريم"], "Martial Arts": ["فنون-قتالية"], "Magic": ["سحر"], "Super Power": ["قوى-خارقة"], "Romance": ["رومانسي"], "Horror": ["رعب"], "Mystery": ["غموض"], "Psychological": ["نفسي"], "Sci-Fi": ["خيال-علمي"], "Mecha": ["ميكا"], "Slice of Life": ["شريحة-من-الحياة"], "School": ["مدرسي"], "Sports": ["رياضي"], "Supernatural": ["خارق-للطبيعة"], "Thriller": ["اثارة"], "Historical": ["تاريخي"], "Military": ["حربي"], "Space": ["فضائي"], "Demons": ["شياطين"], "Vampires": ["مصاصي-دماء"], "Game": ["العاب"], "Music": ["موسيقي"], "Parody": ["محاكاة-ساخرة"], "Police": ["بوليسي"], "Samurai": ["ساموراي"], "Shounen": ["شونين"], "Shoujo": ["شوجو"], "Seinen": ["سينين"], "Josei": ["جوسي"]};
-  for (const label of arabicGenres[genre] || []) {
-    for (let page = 1; page <= 2; page++) {
-      try {
-        const genreUrl = "https://animee4up.com/anime-genre/" + encodeURIComponent(label) + "/" + (page > 1 ? "?page=" + page : "");
-        const response = await fetch(genreUrl, { headers: { Accept: "text/html,application/xhtml+xml", "Accept-Language": "ar,en-US;q=0.9", "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" }, signal: AbortSignal.timeout(10000) });
-        if (!response.ok) break;
-        const html = await response.text();
-        let found = 0;
-        for (const match of html.matchAll(/\/anime\/([a-z0-9][a-z0-9-]*)\//gi)) {
-          const itemSlug = match[1].toLowerCase();
-          if (itemSlug === "page") continue;
-          titles.add("slug:" + itemSlug);
-          titles.add(normalizeSeriesName(itemSlug.replace(/-/g, " ")));
-          found++;
-        }
-        if (!found) break;
-      } catch { break; }
+  const addTitle = (title, slug = "") => {
+    if (title) titles.add(normalizeSeriesName(title));
+    if (slug) {
+      titles.add("slug:" + String(slug).toLowerCase());
+      titles.add(normalizeSeriesName(String(slug).replace(/-/g, " ")));
     }
-    if (titles.size) break;
-  }
-  // Kitsu أولاً (الوحيد الذي يرد من مخرج الـ Worker حياً)، بدفعات
-  // صغيرة: 20 طلباً متوازياً كان يرجع فارغاً (429/مهلة) فيظهر
-  // الفلتر 0 عمل (شكوى المالك 2026-12-17 أكشن/رومانسي/خيال).
-  const slug = genre.toLowerCase().replace(/[^a-z]+/g, "-");
-  const kitsuPage = async (offset) => {
-    try {
-      const response = await fetch(
-        "https://kitsu.io/api/edge/anime?filter[categories]=" + slug +
-          "&sort=-userCount&page[limit]=20&page[offset]=" + offset,
-        { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(12000) }
-      );
-      if (!response.ok) return [];
-      const data = await response.json();
-      return Array.isArray(data.data) ? data.data : [];
-    } catch { return []; }
   };
-  for (let attempt = 0; attempt < 2 && titles.size < 20; attempt++) {
-    for (let base = 0; base < 200; base += 100) {
+  // AniList أولاً للبيانات الوصفية/التصنيفات، بلا تخمين.
+  try {
+    for (let page = 1; page <= 2 && titles.size < 100; page++) {
+      const response = await fetch("https://graphql.anilist.co", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          query: "query($genre:String,$page:Int){Page(page:$page,perPage:50){media(genre_in:[$genre],type:ANIME,sort:POPULARITY_DESC){title{romaji english}}}}",
+          variables: { genre, page },
+        }),
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!response.ok) break;
+      const data = await response.json();
+      const media = data && data.data && data.data.Page && data.data.Page.media;
+      if (!Array.isArray(media) || !media.length) break;
+      for (const item of media) {
+        const t = (item && item.title) || {};
+        addTitle(t.romaji, normalizeSeriesName(t.romaji || "").replace(/\s+/g, "-"));
+        addTitle(t.english);
+      }
+    }
+  } catch { /* بديل Kitsu أدناه */ }
+  // Kitsu عند حجب AniList من مخرج الـ Worker.
+  if (titles.size < 20) {
+    const slug = genre.toLowerCase().replace(/[^a-z]+/g, "-");
+    const kitsuPage = async (offset) => {
+      try {
+        const response = await fetch(
+          "https://kitsu.io/api/edge/anime?filter[categories]=" + slug +
+            "&sort=-userCount&page[limit]=20&page[offset]=" + offset,
+          { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(8000) }
+        );
+        if (!response.ok) return [];
+        const data = await response.json();
+        return Array.isArray(data.data) ? data.data : [];
+      } catch { return []; }
+    };
+    for (let base = 0; base < 200 && titles.size < 100; base += 100) {
       const pages = await Promise.all([0, 20, 40, 60, 80].map((o) => kitsuPage(base + o)));
       for (const items of pages) {
         for (const item of items) {
           const attrs = (item && item.attributes) || {};
-          if (attrs.canonicalTitle) titles.add(normalizeSeriesName(attrs.canonicalTitle));
+          addTitle(attrs.canonicalTitle, attrs.slug);
           const names = attrs.titles || {};
-          if (names.en) titles.add(normalizeSeriesName(names.en));
-          if (names.en_jp) titles.add(normalizeSeriesName(names.en_jp));
+          addTitle(names.en);
+          addTitle(names.en_jp);
         }
       }
-      if (titles.size && base === 0) continue;
     }
   }
-  if (!titles.size) {
-    // Jikan (MyAnimeList) بديل بلا مفتاح، بمعرّفات كل الأنواع.
+  // Jikan/MyAnimeList ملاذ أخير.
+  if (titles.size < 20) {
     const genreIds = { Action: 1, Adventure: 2, Comedy: 4, Drama: 8, Fantasy: 10, Horror: 14, Mecha: 18, Music: 19, Mystery: 7, Psychological: 40, Romance: 22, "Sci-Fi": 24, "Slice of Life": 36, Sports: 30, Supernatural: 37, Thriller: 41, "Martial Arts": 17, Shounen: 27, Shoujo: 25, Seinen: 42, Josei: 43, Harem: 35, School: 23, Historical: 13, Military: 38, Space: 29, Demons: 6, Vampires: 32, Game: 11, Parody: 20, Police: 39, Samurai: 21, "Super Power": 31, Magic: 16, Isekai: 62 };
     const genreId = genreIds[genre];
     if (genreId) {
-      for (let page = 1; page <= 4; page++) {
+      for (let page = 1; page <= 4 && titles.size < 100; page++) {
         try {
           const response = await fetch(
             "https://api.jikan.moe/v4/anime?genres=" + genreId + "&order_by=popularity&sort=asc&limit=25&page=" + page,
@@ -2087,37 +2145,13 @@ async function fetchGenreTitles(env, genre) {
           const items = data && Array.isArray(data.data) ? data.data : [];
           if (!items.length) break;
           for (const item of items) {
-            if (item.title) titles.add(normalizeSeriesName(item.title));
-            if (item.title_english) titles.add(normalizeSeriesName(item.title_english));
-            for (const synonym of item.title_synonyms || []) titles.add(normalizeSeriesName(synonym));
+            addTitle(item.title);
+            addTitle(item.title_english);
+            for (const synonym of item.title_synonyms || []) addTitle(synonym);
           }
         } catch { break; }
       }
     }
-  }
-  if (!titles.size) {
-    try {
-      for (let page = 1; page <= 2; page++) {
-        const response = await fetch("https://graphql.anilist.co", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({
-            query: "query($genre:String,$page:Int){Page(page:$page,perPage:50){media(genre_in:[$genre],type:ANIME,sort:POPULARITY_DESC){title{romaji english}}}}",
-            variables: { genre, page },
-          }),
-          signal: AbortSignal.timeout(4000),
-        });
-        if (!response.ok) break;
-        const data = await response.json();
-        const media = data && data.data && data.data.Page && data.data.Page.media;
-        if (!Array.isArray(media) || !media.length) break;
-        for (const item of media) {
-          const t = (item && item.title) || {};
-          if (t.romaji) titles.add(normalizeSeriesName(t.romaji));
-          if (t.english) titles.add(normalizeSeriesName(t.english));
-        }
-      }
-    } catch { /* لا بيانات تصنيف حقيقية، لا اختراع */ }
   }
   if (titles.size) {
     await kvPutNonEssential(env, key, { titles: [...titles] }, { expirationTtl: 7 * 24 * 60 * 60 }).catch(() => {});
@@ -2151,7 +2185,7 @@ async function fetchSeriesMeta(env, title) {
     return shared / Math.max(wantedTokens.size, gotTokens.size) >= 0.75;
   };
   if (!clean) return null;
-  const key = "seriesmeta:v8:" + (await stableSourceId("", clean.toLowerCase()));
+  const key = "seriesmeta:v9:" + (await stableSourceId("", clean.toLowerCase()));
   const cached = await kvGetJson(env, key);
   if (cached && typeof cached === "object") return cached.meta || null;
   let meta = null;
@@ -2164,7 +2198,7 @@ async function fetchSeriesMeta(env, title) {
         query: "query($s:String){Media(search:$s,type:ANIME){title{romaji english} genres averageScore seasonYear status episodes description(asHtml:false) trailer{id site} nextAiringEpisode{airingAt episode} startDate{year month day} endDate{year month day}}}",
         variables: { s: clean },
       }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(8000),
     });
     if (response.ok) {
       const data = await response.json();
@@ -2189,7 +2223,7 @@ async function fetchSeriesMeta(env, title) {
     try {
       const response = await fetch(
         "https://api.jikan.moe/v4/anime?q=" + encodeURIComponent(clean) + "&limit=1",
-        { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15000) }
+        { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8000) }
       );
       if (response.ok) {
         const data = await response.json();
@@ -2216,7 +2250,7 @@ async function fetchSeriesMeta(env, title) {
       const response = await fetch(
         "https://kitsu.io/api/edge/anime?filter[text]=" + encodeURIComponent(clean) +
           "&page[limit]=1&include=categories",
-        { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(15000) }
+        { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(8000) }
       );
       if (response.ok) {
         const data = await response.json();
@@ -2258,7 +2292,7 @@ async function fetchSeriesMeta(env, title) {
         if (!kitsuId) {
           const search = await fetch(
             "https://kitsu.io/api/edge/anime?filter[text]=" + encodeURIComponent(clean) + "&page[limit]=1",
-            { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(15000) }
+            { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(8000) }
           );
           if (search.ok) {
             const found = await search.json();
@@ -2276,7 +2310,7 @@ async function fetchSeriesMeta(env, title) {
           const firstRes = await fetch(
             "https://kitsu.io/api/edge/anime/" + encodeURIComponent(kitsuId) +
               "/episodes?page[limit]=10",
-            { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(15000) }
+            { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(8000) }
           );
           if (firstRes.ok) {
             epsData = await firstRes.json();
@@ -2291,7 +2325,7 @@ async function fetchSeriesMeta(env, title) {
                 const lastRes = await fetch(
                   "https://kitsu.io/api/edge/anime/" + encodeURIComponent(kitsuId) +
                     "/episodes?page[limit]=10&page[offset]=" + offset,
-                  { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(15000) }
+                  { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(8000) }
                 );
                 if (!lastRes.ok) break;
                 const page = await lastRes.json();
@@ -2406,7 +2440,7 @@ async function handleLibrary(kind, env, page, user, filters) {
   // نفسها لكل الزوار عدا أفاتار الهيدر، فتُكاشَج 30 دقيقة لكل
   // حالة مستخدم — قراءة KV واحدة بدل عشرات وحساب ثقيل.
   const cacheFilters = filters || {};
-  const cacheKey = "libpage:v4:" + kind + ":" + (page || 1) + ":" +
+  const cacheKey = "libpage:v5:" + kind + ":" + (page || 1) + ":" +
     (Array.isArray(cacheFilters.genre) ? cacheFilters.genre.join(",") : cacheFilters.genre || "") + ":" +
     (cacheFilters.source || "") + ":" + (cacheFilters.order || "") + ":" +
     (user ? user.username : "guest");
@@ -2414,7 +2448,7 @@ async function handleLibrary(kind, env, page, user, filters) {
     const cachedHtml = await env.ANIDOA_KV.get(cacheKey);
     if (cachedHtml && !cachedHtml.includes("المكتبة: 0 عمل")) return htmlResponse(cachedHtml);
   } catch { /* يُبنى حياً */ }
-  const providerIds = kind === "donghua" ? ["animxin"] : ["anime4up", "witanime", "shahiid"];
+  const providerIds = kind === "donghua" ? [DONGHUA_PROVIDER_ID] : [ANIME_PROVIDER_ID];
   const results = await Promise.all(providerIds.map(async (id) => {
     try {
       return await getBrowseData(env, id, false);
@@ -2438,7 +2472,7 @@ async function handleLibrary(kind, env, page, user, filters) {
   const filtered = kind === "anime"
     ? allSeries.filter((item) => !isDonghuaTitle(item.title, donghuaSet))
     : allSeries;
-  // المسلسل نفسه في مصدرين بطاقة واحدة: يُدمج عبر المصادر قبل العرض.
+  // إزالة تكرار العمل نفسه داخل مصدره الوحيد قبل العرض.
   const deduped = dedupeCatalogItems(filtered).filter((item) => {
     // إدخالات خردة من فهارس المصادر (روابط wp-cron وعناوين تنقّل
     // مثل «&laquo;») كانت تظهر كبطاقات تضرب 404 عند الضغط.
@@ -2551,6 +2585,9 @@ function sameSeriesPage(prev, next) {
   // background-image لـ WIT) كان يبقى فارغاً للأبد ما دامت
   // الحلقات ثابتة (2026-12-13).
   if ((prev.thumbnail || "") !== (next.thumbnail || "")) return false;
+  if ((prev.status || null) !== (next.status || null)) return false;
+  if ((prev.year || null) !== (next.year || null)) return false;
+  if ((prev.type || null) !== (next.type || null)) return false;
   const prevEps = Array.isArray(prev.episodes) ? prev.episodes : [];
   const nextEps = Array.isArray(next.episodes) ? next.episodes : [];
   if (prevEps.length !== nextEps.length) return false;
@@ -2559,13 +2596,17 @@ function sameSeriesPage(prev, next) {
 }
 
 async function fetchProviderSeriesCached(env, providerId, sourceUrl) {
+  if (!isActiveProviderId(providerId)) throw new Error("مصدر المسلسل غير معروف.");
   // مفتاح الكاش يستخدم الرابط المطبَّع (انظر normalizeProviderSeriesUrl)
   // حتى لا ينشئ /Anime/ و/anime/ إدخالين منفصلين لنفس الصفحة.
   const normalizedUrl = normalizeProviderSeriesUrl(sourceUrl);
-  const key = "seriespage:v1:" + (await stableSourceId("", providerId + ":" + normalizedUrl));
+  const key = "seriespage:v2:" + (await stableSourceId("", providerId + ":" + normalizedUrl));
   const cached = await kvGetJson(env, key);
+  const cacheTtl = cached && cached.found && cached.found.status === "completed"
+    ? 7 * 24 * 60 * 60 * 1000
+    : SERIES_PAGE_TTL_MS;
   const fresh = cached && cached.fetchedAt && Array.isArray(cached.found && cached.found.episodes) && cached.found.episodes.length > 0 &&
-    Number.isFinite(Date.now() - Date.parse(cached.fetchedAt)) && (Date.now() - Date.parse(cached.fetchedAt)) < SERIES_PAGE_TTL_MS;
+    Number.isFinite(Date.now() - Date.parse(cached.fetchedAt)) && (Date.now() - Date.parse(cached.fetchedAt)) < cacheTtl;
   if (fresh) return cached.found;
   try {
     const found = await fetchProviderSeries(providerId, sourceUrl);
@@ -2579,9 +2620,10 @@ async function fetchProviderSeriesCached(env, providerId, sourceUrl) {
       }
       throw new Error("تعذر قراءة حلقات المسلسل");
     }
+    await recordCatalogSeries(env, providerId, found).catch(() => false);
     try {
-      // Free-tier (2026-12-09): تُكتب فقط عند تغيّر المحتوى فعلاً
-      // (عدد/عناوين الحلقات) — لا عند كل انتهاء TTL لمجرد طابع جديد.
+      // تُكتب فقط عند تغيّر المحتوى فعلاً (عدد/عناوين الحلقات
+      // أو الحالة/السنة/النوع) — لا لمجرد طابع جديد.
       if (!sameSeriesPage(cached && cached.found, found)) {
         await kvPutNonEssential(env, key, { fetchedAt: new Date().toISOString(), found }, { expirationTtl: SERIES_PAGE_CACHE_TTL_SECONDS });
       }
@@ -2908,7 +2950,7 @@ async function findSeriesRefByPlaylistId(env, playlistId, user) {
   // لكنه ليس في أي مكتبة وسجل حلقاته لم يُحفظ (حد كتابة KV) كان
   // رابطه العاري 404 رغم وجوده (Battle Through حياً 2026-12-17).
   // المعرف القانوني من السلَغ، فيُحسب لإدخالات الفهرس ويُطابَق.
-  for (const providerId of ["animxin", "anime4up", "witanime", "shahiid"]) {
+  for (const providerId of ACTIVE_PROVIDER_IDS) {
     try {
       const entries = await loadCatalogIndexWithRetry(env, providerId);
       const seriesEntries = Object.values(entries || {}).filter((e) => e && e.kind === "series" && e.url);
@@ -2955,6 +2997,28 @@ async function handleSeries(env, url, user) {
         404
       );
     }
+    if (isRemovedAnimeProviderId(series.providerId)) {
+      const equivalent = await findWitEquivalent(env, {
+        title: series.title,
+        url: series.sourceUrl,
+        episodeUrl: Array.isArray(series.episodes) && series.episodes[0] ? series.episodes[0].sourceUrl : "",
+      }).catch(() => null);
+      if (equivalent) {
+        const range = url.searchParams.get("range");
+        return new Response(null, {
+          status: 302,
+          headers: { Location: "/series?provider=witanime&url=" + encodeURIComponent(equivalent.url) + (range ? "&range=" + encodeURIComponent(range) : "") },
+        });
+      }
+      return htmlResponse(renderErrorPage(
+        "المصدر القديم اتشال",
+        "العمل ده محفوظ في مكتبتك، لكن مصدره القديم اتشال نهائياً ومفيش نسخة مؤكدة منه على WIT. سجل مكتبتك زي ما هو وماتمسحش.",
+        user
+      ), 410);
+    }
+    if (series.providerId && !isActiveProviderId(series.providerId)) {
+      return htmlResponse(renderErrorPage("تعذر فتح المسلسل", "مصدر العمل ده غير معروف حالياً، وسجل مكتبتك محفوظ زي ما هو.", user), 410);
+    }
     const merged = await mergeLatestEpisodesIntoSeries(env, series.providerId, series.title, series.episodes);
     const episodes = merged.episodes;
     if (episodes.length === 0) {
@@ -2985,6 +3049,24 @@ async function handleSeries(env, url, user) {
   if (!providerId) {
     return htmlResponse(renderErrorPage("لم يتم تحديد المسلسل", "ارجع إلى الرئيسية واختر مسلسلاً.", user), 400);
   }
+  if (isRemovedAnimeProviderId(providerId)) {
+    const equivalent = await findWitEquivalent(env, { url: sourceUrl, episodeUrl }).catch(() => null);
+    if (equivalent) {
+      const range = url.searchParams.get("range");
+      return new Response(null, {
+        status: 302,
+        headers: { Location: "/series?provider=witanime&url=" + encodeURIComponent(equivalent.url) + (range ? "&range=" + encodeURIComponent(range) : "") },
+      });
+    }
+    return htmlResponse(renderErrorPage(
+      "المصدر القديم اتشال",
+      "الرابط ده من مصدر قديم اتشال نهائياً، ومفيش نسخة مؤكدة من نفس العمل على WIT. ابحث عنه في مكتبة الأنمي.",
+      user
+    ), 410);
+  }
+  if (!isActiveProviderId(providerId)) {
+    return htmlResponse(renderErrorPage("مصدر غير معروف", "ارجع إلى الرئيسية واختر مسلسلاً.", user), 400);
+  }
   try {
     let found = null;
     if (sourceUrl) {
@@ -2997,10 +3079,7 @@ async function handleSeries(env, url, user) {
         if (canonicalUrl) {
           found = await fetchProviderSeriesCached(env, providerId, canonicalUrl);
         } else if (episodeUrl) {
-          // مرشحات مشتقة من سلَغ الحلقة أولاً: موسم Shahiid يعيش
-          // في /seasons/<slug>/ بينما الرابط المشتق القديم
-          // /series/<slug>-3rd-season/ ميت، وصفحة الحلقة تربط
-          // صفحة الموسم الأول المدمجة (Tensei S3 كان يفتح S1).
+          // مرشحات مشتقة من سلَغ الحلقة عند موت رابط المسلسل.
           for (const candidate of deriveSeriesUrlCandidates(providerId, episodeUrl)) {
             if (normalizeProviderSeriesUrl(candidate) === normalizeProviderSeriesUrl(sourceUrl)) continue;
             try {
@@ -3090,7 +3169,12 @@ async function handleSeries(env, url, user) {
     const computedPlaylistId = await canonicalSeriesId(providerId, found.sourceUrl);
     const foundEntry = await findSeriesByCanonicalOrLegacy(env, providerId, found.sourceUrl);
     if (foundEntry.series) {
-      let storedSeries = foundEntry.series;
+      let storedSeries = {
+        ...foundEntry.series,
+        status: foundEntry.series.status || found.status || null,
+        year: typeof foundEntry.series.year === "number" ? foundEntry.series.year : found.year,
+        type: foundEntry.series.type || found.type || null,
+      };
       if (foundEntry.legacyPlaylistId) {
         storedSeries = await migrateSeriesPlaylistId(env, storedSeries, foundEntry.legacyPlaylistId, computedPlaylistId);
       }
@@ -3159,8 +3243,7 @@ async function handleSeries(env, url, user) {
       providerId,
       sourceUrl: episode.url || episode.sourceUrl,
       sourceType: "provider",
-      // موسم الحلقة (Shahiid): يُحفَظ كما جاء من دمج المواسم حتى لا
-      // تتداخل أرقام الحلقات في قوائم المواسم المدمجة (2026-12-08).
+      // موسم الحلقة إن صرّح به المصدر.
       ...(typeof episode.season === "number" ? { season: episode.season } : {}),
       ...(episode.seasonLabel ? { seasonLabel: episode.seasonLabel } : {}),
       ...(episode.unavailable ? { unavailable: true } : {}),
@@ -3173,6 +3256,9 @@ async function handleSeries(env, url, user) {
       sourceUrl: found.sourceUrl,
       title: found.title,
       thumbnail: found.thumbnail,
+      status: found.status || null,
+      year: typeof found.year === "number" ? found.year : null,
+      type: found.type || null,
       episodes,
       fetchedAt: new Date().toISOString(),
       truncated: found.episodeCount >= 2000,
@@ -3189,35 +3275,35 @@ async function handleSeries(env, url, user) {
     }));
   } catch (error) {
     console.error("[AniDoa] Series page failed:", error && error.message);
-    // صفحة المصدر ميتة (سكرين المالك 2026-12-13: Shahiid HTTP 404):
-    // نفس العمل عند مصدر آخر من فهرسنا يُفتح بدل صفحة الخطأ.
+    // صفحة المصدر ميتة: لا بديل من مصدر آخر. للأنمي WIT وحده،
+    // وللدونغهوا AnimXin وحده؛ تطابق تام فقط إن وُجد رابط قانوني.
     try {
       const rawUrl = sourceUrl || episodeUrl;
       const parts = new URL(rawUrl).pathname.split("/").filter(Boolean);
       const slug = parts.length ? decodeURIComponent(parts[parts.length - 1]) : "";
       const slugTitle = stripSlugGibberishSuffix(slug.replace(/-\d+$/, "").replace(/-/g, " ").trim());
-      const wanted = normalizeSeriesName(slugTitle);
-      if (wanted && wanted.length >= 3) {
-        for (const otherId of ["anime4up", "shahiid", "witanime", "animxin"]) {
-          if (otherId === providerId) continue;
-          const entries = await loadCatalogIndexWithRetry(env, otherId).catch(() => []);
-          const hit = (entries || []).find((entry) =>
-            entry && entry.kind === "series" && entry.url &&
-            normalizeSeriesName(entry.title) === wanted);
-          if (hit) {
-            return new Response(null, {
-              status: 302,
-              headers: { Location: "/series?provider=" + otherId + "&url=" + encodeURIComponent(hit.url) },
-            });
-          }
-        }
+      let hit = null;
+      if (providerId === ANIME_PROVIDER_ID) {
+        hit = await findWitEquivalent(env, { title: slugTitle, url: sourceUrl, episodeUrl }).catch(() => null);
+      } else if (providerId === DONGHUA_PROVIDER_ID && slugTitle) {
+        const results = await searchWithIndex(env, DONGHUA_PROVIDER_ID, slugTitle).catch(() => []);
+        hit = (results || []).find((entry) =>
+          entry && entry.kind === "series" && entry.url &&
+          normalizeSeriesName(entry.title) === normalizeSeriesName(slugTitle)) || null;
+      }
+      if (hit && hit.url && normalizeProviderSeriesUrl(hit.url).replace(/\/+$/, "") !==
+          normalizeProviderSeriesUrl(rawUrl).replace(/\/+$/, "")) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: "/series?provider=" + providerId + "&url=" + encodeURIComponent(hit.url) },
+        });
       }
     } catch {
       // يُعرض الخطأ الأصلي أدناه.
     }
     return htmlResponse(renderErrorPage(
       "تعذر فتح صفحة المسلسل",
-      "صفحة المسلسل عند المصدر مش متاحة دلوقتي، وملقيناش نفس العمل عند مصدر تاني. دوس «إعادة المحاولة» بعد شوية أو ابحث عنه في المكتبة.",
+      "صفحة المسلسل عند مصدره الوحيد مش متاحة دلوقتي. دوس «إعادة المحاولة» بعد شوية أو ابحث عنه في المكتبة.",
       user
     ), 502);
   }
@@ -3231,6 +3317,9 @@ async function handleSeries(env, url, user) {
  * مُصفّاة بحقول عامة فقط — لا مفاتيح ولا بيانات داخلية.
  */
 async function handleWatchAlternatives(env, url, user) {
+  // توافق خلفي لروابط/صفحات قديمة: لا بدائل من مصادر أخرى.
+  // الرد سيرفرات المصدر الوحيد للعمل فقط (WIT للأنمي، AnimXin
+  // للدونغهوا)، من كاش الأساسي أو جلب حي عند الحاجة.
   const playlistId = url.searchParams.get("playlist") || "";
   const videoId = url.searchParams.get("episode") || "";
   if (!isValidPlaylistId(playlistId) || !isValidVideoId(videoId)) {
@@ -3239,31 +3328,23 @@ async function handleWatchAlternatives(env, url, user) {
   let series = await kvGetJson(env, "playlist:" + playlistId);
   if (!series) {
     const ref = await findSeriesRefByPlaylistId(env, playlistId, user);
-    if (ref) {
+    if (ref && isActiveProviderId(ref.providerId)) {
       try { series = await recoverSeriesRecord(env, ref.providerId, ref.sourceUrl); } catch { series = null; }
     }
   }
   if (!series) return errorResponse("تعذر فتح المسلسل حالياً — جرّب تحديث الصفحة.", 404);
+  if (!isActiveProviderId(series.providerId)) {
+    return errorResponse("المصدر القديم اتشال ومفيش بديل من مصدر آخر.", 410);
+  }
   const mergedForWatch = await mergeLatestEpisodesIntoSeries(env, series.providerId, series.title, series.episodes);
   const episode = (mergedForWatch.episodes || []).find((ep) => ep.videoId === videoId) || null;
   if (!episode) return errorResponse("الحلقة غير موجودة.", 404);
-  const altCacheKey = "watchalt:v3:" + playlistId + ":" + videoId;
-  const cachedAlt = await kvGetJson(env, altCacheKey);
-  if (cachedAlt && Array.isArray(cachedAlt.players) && cachedAlt.players.length &&
-      typeof cachedAlt.at === "number" && Date.now() - cachedAlt.at <= PRIMARY_PLAYERS_CACHE_TTL_SECONDS * 1000) {
-    return jsonResponse({ players: cachedAlt.players, sources: cachedAlt.sources || [] });
-  }
   const providerId = series.providerId || episode.providerId;
   const providerName = (getProvider(providerId) && getProvider(providerId).name) || providerId || "المصدر";
   const episodeNumber = typeof episode.episodeNumber === "number"
     ? episode.episodeNumber
     : parseEpisodeNumber(episode.title, episode.sourceUrl);
-  const [cachedPrimary, alternatives] = await Promise.all([
-    loadCachedPrimaryPlayers(env, playlistId, videoId).catch(() => null),
-    fetchEpisodeAlternatives({ seriesTitle: series.title, episodeNumber, excludeProviderId: providerId })
-      .catch(() => ({ players: [], sources: [] })),
-  ]);
-  let primaryPlayers = cachedPrimary || [];
+  let primaryPlayers = await loadCachedPrimaryPlayers(env, playlistId, videoId).catch(() => null) || [];
   if (!primaryPlayers.length && episode.sourceUrl) {
     try {
       const player = await fetchProviderEpisode(providerId, episode.sourceUrl, fetch, yandexKvCache(env));
@@ -3277,16 +3358,16 @@ async function handleWatchAlternatives(env, url, user) {
       primaryPlayers = [];
     }
   }
-  const merged = mergePlayerLists(primaryPlayers, (alternatives && alternatives.players) || [], episodeNumber);
+  const merged = mergePlayerLists(primaryPlayers, [], episodeNumber);
   if (!merged.length) {
-    return errorResponse("تعذر إيجاد مشغل لهذه الحلقة.", 502, { sources: (alternatives && alternatives.sources) || [] });
+    return errorResponse("تعذر إيجاد مشغل لهذه الحلقة عند مصدرها الوحيد.", 502, {
+      sources: [{ providerId, providerName, status: "no-players", players: 0 }],
+    });
   }
-  const payload = {
+  return jsonResponse({
     players: merged.map(publicPlayer),
-    sources: (alternatives && alternatives.sources) || [],
-  };
-  await kvPutNonEssential(env, altCacheKey, { ...payload, at: Date.now() }, { expirationTtl: PRIMARY_PLAYERS_CACHE_TTL_SECONDS }).catch(() => {});
-  return jsonResponse(payload);
+    sources: [{ providerId, providerName, status: "ok", players: merged.length }],
+  });
 }
 
 async function handleWatch(env, url, user, ctx) {
@@ -3307,6 +3388,7 @@ async function handleWatch(env, url, user, ctx) {
     );
   }
   let series = await kvGetJson(env, "playlist:" + playlistId);
+  let recoveredFromRemovedProvider = false;
   if (!series) {
     // استرجاع المشاهدة (فحص 2026-12-13): روابط حلقات صفحة مسلسل
     // غير مضاف تحمل provider+url — يُستورد المسلسل خادمياً ثم
@@ -3323,6 +3405,7 @@ async function handleWatch(env, url, user, ctx) {
           const imported = await importProviderSeries(env, recoverProvider, recoverUrl, "", { addToLibrary: false });
           series = imported.series;
           playlistId = imported.entry.playlistId;
+          recoveredFromRemovedProvider = isRemovedAnimeProviderId(recoverProvider);
         } catch (error) {
           return htmlResponse(
             renderErrorPage(
@@ -3346,6 +3429,7 @@ async function handleWatch(env, url, user, ctx) {
         try {
           series = await recoverSeriesRecord(env, ref.providerId, ref.sourceUrl);
           playlistId = series.playlistId;
+          recoveredFromRemovedProvider = isRemovedAnimeProviderId(ref.providerId);
         } catch (error) {
           return htmlResponse(
             renderErrorPage(
@@ -3369,6 +3453,53 @@ async function handleWatch(env, url, user, ctx) {
       404
     );
   }
+  if (isRemovedAnimeProviderId(series.providerId)) {
+    const oldEpisodes = Array.isArray(series.episodes) ? series.episodes : [];
+    const oldEpisode = (videoId ? oldEpisodes.find((ep) => ep && ep.videoId === videoId) : null) ||
+      oldEpisodes[oldEpisodes.length - 1] || null;
+    const wantedNumber = oldEpisode
+      ? (typeof oldEpisode.episodeNumber === "number"
+        ? oldEpisode.episodeNumber
+        : parseEpisodeNumber(oldEpisode.title, oldEpisode.sourceUrl))
+      : null;
+    const equivalent = await findWitEquivalent(env, {
+      title: series.title,
+      url: series.sourceUrl,
+      episodeUrl: oldEpisode ? oldEpisode.sourceUrl : "",
+    }).catch(() => null);
+    if (equivalent) {
+      try {
+        const imported = await importProviderSeries(env, ANIME_PROVIDER_ID, equivalent.url, "", { addToLibrary: false });
+        const witEpisodes = Array.isArray(imported.series.episodes) ? imported.series.episodes : [];
+        const witEpisode = typeof wantedNumber === "number"
+          ? witEpisodes.find((ep) => {
+              const n = typeof ep.episodeNumber === "number" ? ep.episodeNumber : parseEpisodeNumber(ep.title, ep.sourceUrl);
+              return n === wantedNumber;
+            })
+          : null;
+        if (witEpisode) {
+          return new Response(null, {
+            status: 302,
+            headers: { Location: "/watch?playlist=" + encodeURIComponent(imported.series.playlistId) + "&episode=" + encodeURIComponent(witEpisode.videoId) },
+          });
+        }
+        return new Response(null, {
+          status: 302,
+          headers: { Location: "/series?provider=witanime&url=" + encodeURIComponent(equivalent.url) },
+        });
+      } catch {
+        // يُعرض تنبيه المصدر القديم أدناه.
+      }
+    }
+    return htmlResponse(renderErrorPage(
+      "المصدر القديم اتشال",
+      "الحلقة دي كانت من مصدر قديم اتشال نهائياً، ومفيش نسخة مؤكدة منها على WIT. سجل مكتبتك محفوظ زي ما هو وماتمسحش.",
+      user
+    ), 410);
+  }
+  if (series.providerId && !isActiveProviderId(series.providerId) && series.sourceType === "provider") {
+    return htmlResponse(renderErrorPage("تعذر فتح المسلسل", "مصدر العمل ده غير معروف حالياً، وسجل مكتبتك محفوظ زي ما هو.", user), 410);
+  }
   // حلقة أحدث من صفحة المصدر (Touch 69 بينما الصفحة عند 53):
   // تُدمج حلقات تغذية الأحدث قبل البحث حتى لا تضرب المشاهدة 404.
   const mergedForWatch = await mergeLatestEpisodesIntoSeries(env, series.providerId, series.title, series.episodes);
@@ -3383,6 +3514,15 @@ async function handleWatch(env, url, user, ctx) {
     }
     episode = episodes.find((ep) => ep.videoId === videoId) || null;
     if (!episode) {
+      // رابط قديم من مصدر اتشال وسجل تشغيله غائب: معرف حلقته لا
+      // يقابل معرف WIT، ولا نعرف رقمها من المعرف وحده. نفتح صفحة
+      // العمل على WIT ليختار الحلقة بدل 404 ميت أو حلقة خاطئة.
+      if (recoveredFromRemovedProvider && series.providerId === ANIME_PROVIDER_ID && series.sourceUrl) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: "/series?provider=witanime&url=" + encodeURIComponent(series.sourceUrl) },
+        });
+      }
       return htmlResponse(
         renderErrorPage("الحلقة غير موجودة", "هذه الحلقة ليست ضمن حلقات المسلسل حالياً — افتح صفحة المسلسل واختر حلقة من الشبكة.", user),
         404
@@ -3435,10 +3575,7 @@ async function handleWatch(env, url, user, ctx) {
     // أزرار ما قبل وصول البدائل تشير لقائمة الأساسي وحدها.
     const primaryOnly = url.searchParams.get("primary") === "1";
     // الدونغهوا مصدرها الوحيد AnimXin — لا بدائل من نوع آخر.
-    const alternativesUrlFor = (candidate) => providerId === "animxin"
-      ? ""
-      : "/api/watch-alternatives?playlist=" + encodeURIComponent(series.playlistId) +
-        "&episode=" + encodeURIComponent(candidate.videoId);
+    const alternativesUrlFor = () => ""; // لا بدائل: مصدر واحد لكل نوع.
     const rememberPrimaryPlayers = (candidate, primary) => {
       if (!primary || !primary.ok) return;
       const players = (primary.player.players || []).map((item) => ({
@@ -3480,13 +3617,7 @@ async function handleWatch(env, url, user, ctx) {
         ? Math.max(0, Math.min(requestedPlayer, merged.length - 1))
         : isBadDefaultPlayer(merged[0]) ? -1 : 0;
       const selectedPlayer = playerIndex >= 0 ? merged[playerIndex] : {};
-      // مشغل أساسي من غير WIT/Shahiid والبدائل في الطريق: لا يُحمَّل
-      // iframe حتى تصل البدائل، فلا يهدر بيانات الهاتف على سيرفر
-      // قد يُستبدل فوراً بـ WIT السليم/Shahiid (Psyren 8 حياً).
-      const deferPlayer = !!alternativesUrl && !explicitPlayer && playerIndex >= 0 &&
-        selectedPlayer.sourceProviderId !== "witanime" &&
-        selectedPlayer.sourceProviderId !== "shahiid" &&
-        !(selectedPlayer.playerType === "dailymotion" && selectedPlayer.hasArabicTrack);
+      const deferPlayer = false;
       return htmlResponse(renderExternalWatchPage(series, candidate, episodes, {
         ...(primary && primary.player ? primary.player : {}),
         ...selectedPlayer,
@@ -3504,51 +3635,12 @@ async function handleWatch(env, url, user, ctx) {
         alternativesUrl: alternativesUrl || "",
       }));
     };
-    // المسار السريع يفتح بالمشغل الأساسي فوراً — إلا لو الأساسي
-    // كله بايظ افتراضياً (Mega/MegaMax/anime4up محجوب/Ok.ru محظور)
-    // فتُجلب البدائل فوراً حتى تفتح الصفحة على مشغل شغال فعلاً
-    // (WIT السليم ثم Shahiid) بدل شاشة حجب (2026-12-15).
-    const renderFastOrFull = async (candidate, primary) => {
-      const primaryPlayers = primary && primary.ok
-        ? (primary.player.players || []).map((item) => ({
-          ...item,
-          sourceProviderId: providerId,
-          sourceProviderName: primary.player.providerName || providerName,
-        }))
-        : [];
-      const ranked = mergePlayerLists(primaryPlayers, [], episodeNumberOf(candidate));
-      if (!ranked.length || !isBadDefaultPlayer(ranked[0])) {
-        // بدائل مكاشة من زيارة قريبة: تُدمج فوراً حتى يكون
-        // الافتراضي WIT السليم/Shahiid من أول رندر، لا مشغل
-        // "باقي السيرفرات" الأساسي (2026-12-15).
-        const cachedAlt = await kvGetJson(env, "watchalt:v3:" + series.playlistId + ":" + candidate.videoId).catch(() => null);
-        if (cachedAlt && Array.isArray(cachedAlt.players) && cachedAlt.players.length &&
-            typeof cachedAlt.at === "number" && Date.now() - cachedAlt.at <= PRIMARY_PLAYERS_CACHE_TTL_SECONDS * 1000) {
-          const rendered = renderMergedWatch(candidate, primary, { players: cachedAlt.players, sources: cachedAlt.sources || [] });
-          if (rendered) return rendered;
-        }
-        return renderMergedWatch(candidate, primary, { players: [], sources: [] }, alternativesUrlFor(candidate));
-      }
-      const alternatives = await fetchEpisodeAlternatives({
-        seriesTitle: series.title,
-        episodeNumber: episodeNumberOf(candidate),
-        excludeProviderId: providerId,
-      }).catch(() => ({ players: [], sources: [] }));
-      return renderMergedWatch(candidate, primary, alternatives) ||
-        renderMergedWatch(candidate, primary, { players: [], sources: [] }, alternativesUrlFor(candidate));
-    };
-    const alternativesNote = (alternatives) =>
-      (alternatives && Array.isArray(alternatives.sources) && alternatives.sources.length
-        ? " البدائل التي جُرّبت: " + alternatives.sources.map((source) => {
-          const label = source.providerName || source.providerId;
-          if (source.status === "ok") return label + " يعمل (" + source.players + " مشغل)";
-          if (source.status === "no-series") return label + " لا يحمل هذا المسلسل";
-          if (source.status === "no-episode") return label + " لا يحمل هذه الحلقة";
-          if (source.status === "timeout") return label + " انتهت مهلته";
-          if (source.status === "error" || source.status === "no-players") return label + " بلا مشغل قابل للتضمين" + (source.detail ? " (" + source.detail.slice(0, 200) + ")" : "");
-          return label + " " + source.status;
-        }).join("؛ ")
-        : "");
+    // المسار السريع: سيرفرات المصدر الوحيد فوراً، بلا انتظار
+    // بدائل من مصادر أخرى. إن كان كل المتاح محجوباً افتراضياً
+    // تبقى الأزرار للاختيار اليدوي ويجرّب متصفح الزائر WIT الأصلي.
+    const renderFastOrFull = async (candidate, primary) =>
+      renderMergedWatch(candidate, primary, { players: [], sources: [] }, "");
+    const alternativesNote = () => "";
     const episodeNumberOf = (candidate) =>
       typeof candidate.episodeNumber === "number"
         ? candidate.episodeNumber
@@ -3569,8 +3661,7 @@ async function handleWatch(env, url, user, ctx) {
         primaryUnavailable: true,
         primaryProviderName: providerName,
         alternativeSources: (alternatives && alternatives.sources) || [],
-        noPlayerMessage: "لا يوجد سيرفر شغال لهذه الحلقة حالياً — المصدر مش بيرد أو مشغلات الحلقة محذوفة/محجوبة عنده." +
-          alternativesNote(alternatives) +
+        noPlayerMessage: "لا يوجد سيرفر شغال لهذه الحلقة حالياً عند مصدرها الوحيد — المصدر مش بيرد أو مشغلات الحلقة محذوفة/محجوبة عنده." +
           " جرّب حلقة تانية من الشبكة أسفل، أو أعد المحاولة بعد شوية." +
           (detail ? " (" + detail + ")" : ""),
       }, {
@@ -3596,9 +3687,7 @@ async function handleWatch(env, url, user, ctx) {
           const fastRendered = await renderFastOrFull(episode, primary);
           if (fastRendered) return fastRendered;
         }
-        // سقوط الأساسي مع وجود بديل كان يعرض البديل فوراً بلا إعادة
-        // محاولة (Psyren 8: Ok.ru Shahiid فقط، 2026-12-14) — إعادة
-        // محاولة واحدة للأساسي، ثم كاش مشغلاته إن وجد، قبل البدائل.
+        // إعادة محاولة واحدة للأساسي، ثم كاش مشغلاته إن وجد.
         await new Promise((resolve) => setTimeout(resolve, 1200));
         const retryPrimary = await fetchProviderEpisode(providerId, episode.sourceUrl, fetch, yandexKvCache(env))
           .then((player) => ({ ok: true, player }))
@@ -3609,15 +3698,13 @@ async function handleWatch(env, url, user, ctx) {
           if (retryRendered) return retryRendered;
         }
         const cachedPrimary = await loadCachedPrimaryPlayers(env, series.playlistId, episode.videoId).catch(() => null);
-        const alternatives = await fetchEpisodeAlternatives({ seriesTitle: series.title, episodeNumber: episodeNumberOf(episode), excludeProviderId: providerId })
-          .catch(() => ({ players: [], sources: [] }));
+        const alternatives = { players: [], sources: [] };
         const cachedAsPrimary = cachedPrimary && cachedPrimary.length
           ? { ok: true, player: { players: cachedPrimary, providerName: providerName } }
           : primary;
         const rendered = renderMergedWatch(episode, cachedAsPrimary, alternatives);
         if (rendered) {
-          // تشخيص سقوط الأساسي في تعليق HTML: بلا هذا كان سبب فشل
-          // Psyren 8 غير مرئي أصلاً من الفحص الحي.
+          // تشخيص سقوط الأساسي في تعليق HTML للفحص الحي.
           const diag = String((retryPrimary.error && retryPrimary.error.message) || (primary.error && primary.error.message) || "")
             .replace(/--/g, "-").slice(0, 600);
           if (diag && !(cachedAsPrimary && cachedAsPrimary.ok)) {
@@ -3630,13 +3717,10 @@ async function handleWatch(env, url, user, ctx) {
         if (retryRendered) return retryRendered;
         return renderNoPlayerWatch(episode, alternatives);
       }
-      const [primary, alternatives] = await Promise.all([
-        fetchProviderEpisode(providerId, episode.sourceUrl, fetch, yandexKvCache(env))
-          .then((player) => ({ ok: true, player }))
-          .catch((error) => ({ ok: false, error })),
-        fetchEpisodeAlternatives({ seriesTitle: series.title, episodeNumber: episodeNumberOf(episode), excludeProviderId: providerId })
-          .catch(() => ({ players: [], sources: [] })),
-      ]);
+      const primary = await fetchProviderEpisode(providerId, episode.sourceUrl, fetch, yandexKvCache(env))
+        .then((player) => ({ ok: true, player }))
+        .catch((error) => ({ ok: false, error }));
+      const alternatives = { players: [], sources: [] };
       if (primary.ok) rememberPrimaryPlayers(episode, primary);
       const rendered = renderMergedWatch(episode, primary, alternatives);
       if (rendered) return rendered;
@@ -3664,11 +3748,7 @@ async function handleWatch(env, url, user, ctx) {
           const fastRendered = await renderFastOrFull(candidate, { ok: true, player });
           if (fastRendered) return fastRendered;
         }
-        const alternatives = await fetchEpisodeAlternatives({
-          seriesTitle: series.title,
-          episodeNumber: episodeNumberOf(candidate),
-          excludeProviderId: series.providerId || candidate.providerId,
-        }).catch(() => ({ players: [], sources: [] }));
+        const alternatives = { players: [], sources: [] };
         const rendered = renderMergedWatch(candidate, { ok: true, player }, alternatives);
         if (rendered) return rendered;
       } catch (error) {
@@ -3676,14 +3756,9 @@ async function handleWatch(env, url, user, ctx) {
         attempted.push((candidate.title || candidate.videoId) + " — " + (candidate.sourceUrl || "بلا رابط"));
       }
     }
-    // كل الحلقات الأحدث فشلت في المصدر الأساسي: جرّب بدائل أحدث حلقة
-    // من المصادر الأخرى قبل إعلان الفشل.
+    // كل الحلقات الأحدث فشلت عند المصدر الوحيد: رسالة صادقة.
     const newest = candidates[0] || episode;
-    const fallbackAlternatives = await fetchEpisodeAlternatives({
-      seriesTitle: series.title,
-      episodeNumber: episodeNumberOf(newest),
-      excludeProviderId: providerId,
-    }).catch(() => ({ players: [], sources: [] }));
+    const fallbackAlternatives = { players: [], sources: [] };
     const fallbackRendered = renderMergedWatch(newest, { ok: false, error: lastError }, fallbackAlternatives);
     if (fallbackRendered) return fallbackRendered;
     return renderNoPlayerWatch(newest, fallbackAlternatives);
@@ -3693,7 +3768,7 @@ async function handleWatch(env, url, user, ctx) {
   return htmlResponse(
     renderErrorPage(
       "هذا المسلسل غير مدعوم بعد الآن",
-      "هذا المسلسل أُضيف من يوتيوب، وتشغيل يوتيوب أُزيل من AniDoa. أعد إضافته من كتالوج المصادر (Anime4Up أو WIT أو AnimXin) لمشاهدته داخل الموقع.",
+      "هذا المسلسل أُضيف من يوتيوب، وتشغيل يوتيوب أُزيل من AniDoa. أعد إضافته من كتالوج المصادر (WIT للأنمي أو AnimXin للدونغهوا) لمشاهدته داخل الموقع.",
       user
     ),
     410
@@ -3770,9 +3845,17 @@ export default {
         const body = parsed.value || {};
         const listName = body.list === "favorites" ? "favorites" : body.list === "watchLater" ? "watchLater" : "";
         if (!listName) return errorResponse("قائمة غير معروفة.", 400);
-        const ref = sanitizeSeriesRef(body.ref);
-        if (!ref) return errorResponse("بيانات المسلسل غير صالحة.", 400);
+        let ref = sanitizeSeriesRef(body.ref);
         const data = await loadUserData(env, user.username);
+        if (!ref && body.action === "remove" && body.ref && typeof body.ref === "object") {
+          // إزالة مرجع قديم من مصدر اتشال: مطابقة تامة مع المحفوظ
+          // فقط، بلا إضافة جديدة وبلا جلب من المصدر القديم.
+          const raw = body.ref;
+          ref = (data[listName] || []).find((item) => item &&
+            item.providerId === raw.providerId &&
+            item.url === raw.url) || null;
+        }
+        if (!ref) return errorResponse("بيانات المسلسل غير صالحة.", 400);
         const result = toggleSeriesRef(data[listName], ref, body.action === "remove" ? "remove" : "add");
         data[listName] = result.list;
         await saveUserData(env, user.username, data);
@@ -3910,13 +3993,11 @@ export default {
       }
 
       if (path === "/api/catalog/latest" && method === "GET") {
-        const providers = ["anime4up", "witanime", "animxin", "shahiid"];
+        const providers = [...ACTIVE_PROVIDER_IDS];
         let results = await Promise.all(providers.map((id) => kvGetJson(env, "catalog:latest:" + id)));
         let syncState = await getSyncState(env);
-        // حلقات WIT الجديدة لا تصل (2026-12-17): حد كتابة KV المضروب
-        // جمّد كاش الأحدث من العصر، والمزامنة تتخطى نفسها عند نفاد
-        // الميزانية فلا تُكتب القوائم الجديدة أبداً. إن قَدُمت المزامنة
-        // عن 70 دقيقة نجلب الأحدث حياً من كل المصادر ونعرضه فوراً،
+        // إن قَدُمت المزامنة عن 70 دقيقة نجلب الأحدث حياً من
+        // المصدرين الوحيدين (WIT/AnimXin) ونعرضه فوراً،
         // والكتابة في KV محاولة عند التغيّر فقط عبر الحارس — فشلها
         // (حد اليوم) لا يحجب الحلقات الجديدة عن الرئيسية.
         const syncAgeMs = syncState && syncState.ranAt ? Date.now() - Date.parse(syncState.ranAt) : Infinity;
@@ -3929,7 +4010,8 @@ export default {
             if (Array.isArray(live) && live.some((r) => r && (r.episodes || []).length)) {
               const byId = new Map(results.filter(Boolean).map((r) => [r.providerId, r]));
               for (const record of live) {
-                if (!record || !(record.episodes || []).length) continue;
+                if (!record || !isActiveProviderId(record.providerId) || !(record.episodes || []).length) continue;
+                await recordCatalogLatest(env, record.providerId, record.episodes).catch(() => []);
                 if (latestChanged(byId.get(record.providerId), record)) {
                   kvPutNonEssential(env, "catalog:latest:" + record.providerId, record).catch(() => {});
                 }
@@ -3958,8 +4040,7 @@ export default {
             return out;
           });
         }
-        // نفس الحلقة من مصدرين بطاقة واحدة في الرئيسية.
-        return jsonResponse({ providers: dedupeLatestAcrossProviders(results.filter(Boolean)), sync: syncState });
+        return jsonResponse({ providers: results.filter(Boolean), sync: syncState });
       }
 
       if (path === "/api/catalog/refresh-latest" && method === "POST") {
@@ -3969,7 +4050,7 @@ export default {
 
       if (path === "/api/catalog/index-step" && method === "POST") {
         const only = url.searchParams.get("provider") || "";
-        const targets = only ? [only] : ["anime4up", "witanime", "shahiid", "animxin"];
+        const targets = only ? (isActiveProviderId(only) ? [only] : []) : [...ACTIVE_PROVIDER_IDS];
         const steps = [];
         for (const providerId of targets) {
           try {
@@ -3982,7 +4063,7 @@ export default {
       }
 
       if (path === "/api/catalog/index-status" && method === "GET") {
-        const providers = ["anime4up", "witanime", "shahiid", "animxin"];
+        const providers = [...ACTIVE_PROVIDER_IDS];
         const metas = {};
         for (const providerId of providers) {
           metas[providerId] = (await kvGetJson(env, INDEX_META_KEY(providerId))) || null;
@@ -3997,10 +4078,12 @@ export default {
         // صفحات المسلسلات غير المضافة بعد تجلب علاقاتها بالعنوان مباشرة،
         // مع تلميح لصفحة المصدر كاحتياطي أخير للملخص والعلاقات.
         if (title.trim().length >= 2) {
+          const hintProvider = url.searchParams.get("provider") || "";
+          const safeHintProvider = isActiveProviderId(hintProvider) ? hintProvider : "";
           const relations = await enrichRelationsLinks(env, await fetchSeriesRelations(title.trim().slice(0, 200), fetch, {
-            providerId: url.searchParams.get("provider") || "",
-            sourceUrl: url.searchParams.get("url") || "",
-          }), url.searchParams.get("provider") || "");
+            providerId: safeHintProvider,
+            sourceUrl: safeHintProvider ? (url.searchParams.get("url") || "") : "",
+          }), safeHintProvider);
           // قسم التوصيات لا يبقى فارغاً أبداً: يُملأ من المصدر نفسه
           // عند غياب توصيات/أعمال مرتبطة (Batch 2).
           return jsonResponse(relations);
@@ -4048,7 +4131,13 @@ export default {
         const provider = url.searchParams.get("provider") || "";
         const sourceUrl = url.searchParams.get("url") || "";
         try {
-          const series = await fetchProviderSeries(provider, sourceUrl);
+          if (isRemovedAnimeProviderId(provider)) {
+            const equivalent = await findWitEquivalent(env, { url: sourceUrl });
+            if (!equivalent) return errorResponse("المصدر القديم اتشال ومفيش نسخة مؤكدة على WIT.", 410);
+            return jsonResponse(await fetchProviderSeriesCached(env, ANIME_PROVIDER_ID, equivalent.url));
+          }
+          if (!isActiveProviderId(provider)) return errorResponse("مصدر غير معروف.", 400);
+          const series = await fetchProviderSeriesCached(env, provider, sourceUrl);
           return jsonResponse(series);
         } catch (error) {
           return errorResponse(error && error.message ? error.message : "تعذر جلب حلقات المسلسل.", 400);
@@ -4059,18 +4148,14 @@ export default {
         const provider = url.searchParams.get("provider") || "";
         const query = url.searchParams.get("q") || "";
         try {
-          // بحث المكتبات (طلب المالك 2026-12-13): provider=anime
-          // يبحث مصادر الأنمي فقط، وprovider=donghua الدونغهوا فقط.
+          // بحث المكتبات: الأنمي WIT فقط، والدونغهوا AnimXin فقط.
           const scopedProviders =
-            provider === "anime" ? ["anime4up", "witanime", "shahiid"]
-            : provider === "donghua" ? ["animxin"]
-            : provider === "all" ? ["anime4up", "witanime", "animxin", "shahiid"]
+            provider === "anime" ? [ANIME_PROVIDER_ID]
+            : provider === "donghua" ? [DONGHUA_PROVIDER_ID]
+            : provider === "all" ? [...ACTIVE_PROVIDER_IDS]
             : null;
           if (scopedProviders) {
-            // "كل المصادر": يُوسَّع خادمياً إلى كل المصادر وتُدمج
-            // النتائج مع إزالة التكرار (نفس العنوان+النوع مرة واحدة،
-            // ويُفضَّل الإدخال الذي يحمل بوستراً) — حتى لا يفشل البحث
-            // إن أرسل أي عميل (أو صفحة مخزّنة) provider=all حرفياً.
+            // provider=all يعني WIT + AnimXin فقط، مع إزالة التكرار.
             const batches = await Promise.all(
               scopedProviders.map(async (providerId) => {
                 try {
@@ -4082,9 +4167,7 @@ export default {
             );
             const allItems = batches.flatMap((batch) => batch.results || []);
             const merged = dedupeCatalogItems(allItems);
-            // Batch F (2026-12-09): العنوان التام يجب أن يبقى — دمج
-            // الأسماء قد يُسقط مسلسل Anime4Up حين يفوز إدخال WIT
-            // الحي (مع بوستر) على إدخال الفهرس (بلا بوستر).
+            // العنوان التام يجب أن يبقى بعد دمج النتائج الحية والقاعدة.
             const restored = ensureExactTitleSeries(allItems, merged, query);
             // Batch G (2026-12-09): شبكة أمان أخيرة — إن غاب العنوان
             // التام حتى بعد الاستعادة (بحث حي جزئي + تعبئة فهرس
@@ -4096,7 +4179,7 @@ export default {
               restored
             );
             // مواسم العمل نفسه بطاقة واحدة مع منتقي مواسم (Batch 2).
-            return jsonResponse({ providerId: provider, providerName: provider === "anime" ? "مصادر الأنمي" : provider === "donghua" ? "مصادر الدونغهوا" : "كل المصادر", query, results: groupSeasonEntries(withIndex) });
+            return jsonResponse({ providerId: provider, providerName: provider === "anime" ? "WIT" : provider === "donghua" ? "AnimXin" : "WIT + AnimXin", query, results: groupSeasonEntries(withIndex) });
           }
           const result = await searchWithIndex(env, provider, query);
           // Batch E: نفس دمج الأسماء في مسار provider=all — إدخال
@@ -4109,7 +4192,7 @@ export default {
           const singleRestored = ensureExactTitleSeries(singleItems, dedupeCatalogItems(singleItems), query);
           const singleWithIndex = await ensureExactTitleFromIndex(
             (providerId) => loadCatalogIndex(env, providerId),
-            ["anime4up", "witanime", "shahiid", "animxin"].includes(provider) ? [provider] : [],
+            isActiveProviderId(provider) ? [provider] : [],
             query,
             singleRestored
           );

@@ -207,7 +207,7 @@ export function sanitizeSeriesRef(ref) {
   if (!ref || typeof ref !== "object") return null;
   const providerId = String(ref.providerId || "");
   const url = String(ref.url || "");
-  if (!["animxin", "anime4up", "witanime", "shahiid"].includes(providerId)) return null;
+  if (!["animxin", "witanime"].includes(providerId)) return null;
   let parsed;
   try {
     parsed = new URL(url);

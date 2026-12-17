@@ -225,3 +225,56 @@ describe("fetchSeriesRelations provider fallback", () => {
     assert.equal(result.matched, false);
   });
 });
+
+describe("fetchSeriesRelations Arabic-wrapped WIT title", () => {
+  it("strips the wrapper so Kitsu matches and previous season appears", async () => {
+    let kitsuQuery = null;
+    const fetchImpl = async (url) => {
+      const target = String(url);
+      if (target.includes("graphql.anilist.co") || target.includes("api.jikan.moe")) {
+        return new Response("blocked", { status: 500 });
+      }
+      if (target.includes("/media-relationships")) {
+        return Response.json({
+          data: [{
+            attributes: { role: "prequel" },
+            relationships: { destination: { data: { type: "anime", id: "2" } } },
+          }],
+          included: [{
+            id: "2",
+            attributes: {
+              canonicalTitle: "Tensei Kizoku Kantei Skill de Nariagaru 2nd Season",
+              subtype: "TV", status: "finished", episodeCount: 12,
+              posterImage: { small: "https://media.kitsu.io/poster.jpg" },
+            },
+          }],
+        });
+      }
+      if (target.includes("kitsu.io")) {
+        kitsuQuery = new URL(target).searchParams.get("filter[text]");
+        return Response.json({
+          data: [{
+            id: "3",
+            attributes: {
+              canonicalTitle: "Tensei Kizoku Kantei Skill de Nariagaru 3rd Season",
+              titles: {}, synopsis: "Third season.", subtype: "TV",
+              status: "finished", episodeCount: 12, averageRating: "75.0",
+              posterImage: { small: "https://media.kitsu.io/poster3.jpg" },
+            },
+          }],
+        });
+      }
+      return new Response("unexpected", { status: 500 });
+    };
+    const result = await fetchSeriesRelations(
+      "جميع حلقات انمي Tensei Kizoku Kantei Skill de Nariagaru 3rd Season مترجمة اون لاين",
+      fetchImpl,
+      { providerId: "witanime", sourceUrl: "https://witanime.onl/anime/tensei-kizoku-kantei-skill-de-nariagaru-3rd-season/" }
+    );
+    assert.equal(kitsuQuery, "Tensei Kizoku Kantei Skill de Nariagaru 3rd Season");
+    assert.equal(result.matched, true);
+    assert.equal(result.source, "kitsu");
+    assert.equal(result.previousSeason.length, 1);
+    assert.match(result.previousSeason[0].title, /2nd Season/);
+  });
+});

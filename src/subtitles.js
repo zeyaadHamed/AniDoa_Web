@@ -4,7 +4,7 @@
  * يوتيوب لسحب ترجمته.
  *
  * قاعدة المصادر (قرار صاحب الموقع):
- * - WIT وAnime4Up يوفران ترجمة عربية أصلية مدمجة في مشغل المصدر نفسه —
+ * - WIT يوفر ترجمة عربية أصلية مدمجة في مشغل المصدر نفسه —
  *   تُفعَّل مباشرة من المشغل ولا تحتاج أي ترجمة ذكاء اصطناعي.
  * - AnimeXin وحدها تحتاج سحب ملف ترجمة وترجمته: عربيته آلية، ومعظم
  *   حلقاته Hardsub إنجليزي/إندونيسي بلا ملف ترجمة. لحلقات AnimeXin
@@ -1011,7 +1011,7 @@ async function searchInnertubeForEpisode(query, debug) {
  */
 export function stripProviderSuffix(title) {
   return String(title || "")
-    .replace(/\s*[-–—|]\s*(?:animexin|animxin|anime4up|witanime|wit)\b.*$/i, "")
+    .replace(/\s*[-–—|]\s*(?:animexin|animxin|witanime|wit|anime4up|shahiid(?: anime)?)\b.*$/i, "")
     .replace(/\s+animxin\s*$/i, "")
     .trim();
 }

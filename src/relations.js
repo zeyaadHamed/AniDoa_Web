@@ -400,7 +400,7 @@ async function fetchFromKitsu(title, fetchImpl) {
  * نفسها هي التي يقرأها AniDoa أصلاً.
  */
 async function fetchFromProvider(title, providerId, sourceUrl, fetchImpl) {
-  if (!providerId || !sourceUrl) return { matched: false, source: "provider", reason: "no-source" };
+  if ((providerId !== "witanime" && providerId !== "animxin") || !sourceUrl) return { matched: false, source: "provider", reason: "no-source" };
   const series = await fetchProviderSeries(providerId, sourceUrl, fetchImpl);
   const synopsis =
     typeof series.synopsis === "string" && series.synopsis.trim().length > 3
@@ -415,8 +415,8 @@ async function fetchFromProvider(title, providerId, sourceUrl, fetchImpl) {
     source: "provider",
     matchedTitle: series.title || title,
     synopsis,
-    format: null,
-    status: null,
+    format: series.type || null,
+    status: series.status || null,
     episodes: typeof series.episodeCount === "number" ? series.episodeCount : null,
     genres: [],
     score: null,
@@ -435,8 +435,8 @@ async function fetchFromProvider(title, providerId, sourceUrl, fetchImpl) {
  * providerHint اختياري: { providerId, sourceUrl } لصفحة المسلسل في المصدر.
  */
 export async function fetchSeriesRelations(title, fetchImpl = fetch, providerHint) {
-  // نفس تجريد الغلاف العربي المستعمل في بحث البدائل: عنوان Anime4Up
-  // المخزّن "جميع حلقات انمي X مترجمة اون لاين" كان يفشل في مطابقة
+  // نفس تجريد الغلاف العربي المستعمل في بحث البدائل: عنوان قديم
+  // مخزّن "جميع حلقات انمي X مترجمة اون لاين" كان يفشل في مطابقة
   // Kitsu/AniList (تشابه منخفض) فتختفي المواسم السابقة/التالية كلها.
   const query = seriesSearchQuery(typeof title === "string" ? title.trim().slice(0, 200) : "");
   if (query.length < 2) return { matched: false, reason: "title-too-short" };

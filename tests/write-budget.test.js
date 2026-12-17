@@ -109,8 +109,8 @@ test("non-essential deletes are skipped past the budget", async () => {
 
 const SITEMAP_XML =
   '<?xml version="1.0"?><urlset>' +
-  '<url><loc>https://animee4up.com/anime/one-piece-gfjgfh/</loc></url>' +
-  '<url><loc>https://animee4up.com/anime/naruto-shippuden/</loc></url></urlset>';
+  '<url><loc>https://animxin.asia/anime/one-piece/</loc></url>' +
+  '<url><loc>https://animxin.asia/anime/naruto-shippuden/</loc></url></urlset>';
 
 function sitemapFetch() {
   return async () => ({ ok: true, status: 200, text: async () => SITEMAP_XML });
@@ -119,35 +119,35 @@ function sitemapFetch() {
 test("stepCatalogIndex writes the index when a step adds entries", async () => {
   const kv = makeCountingKv();
   const env = { ANIDOA_KV: kv };
-  const step = await stepCatalogIndex(env, "anime4up", sitemapFetch());
+  const step = await stepCatalogIndex(env, "animxin", sitemapFetch());
   assert.equal(step.added, 2);
   assert.equal(step.next, 1);
-  assert.ok(kv.puts.includes("catalog:index:anime4up"));
-  assert.ok(kv.puts.includes(INDEX_META_KEY("anime4up")));
+  assert.ok(kv.puts.includes("catalog:index:animxin"));
+  assert.ok(kv.puts.includes(INDEX_META_KEY("animxin")));
 });
 
 test("stepCatalogIndex skips the index write when a step adds nothing", async () => {
   const kv = makeCountingKv();
   const env = { ANIDOA_KV: kv };
-  const first = await stepCatalogIndex(env, "anime4up", sitemapFetch());
+  const first = await stepCatalogIndex(env, "animxin", sitemapFetch());
   assert.equal(first.added, 2);
   // Simulate a re-walk/retry of the same sitemap file: reset only the
   // cursor so the same file is walked again with the same entries.
-  const meta = JSON.parse(kv.store.get(INDEX_META_KEY("anime4up")));
-  kv.store.set(INDEX_META_KEY("anime4up"), JSON.stringify({ ...meta, next: 0 }));
+  const meta = JSON.parse(kv.store.get(INDEX_META_KEY("animxin")));
+  kv.store.set(INDEX_META_KEY("animxin"), JSON.stringify({ ...meta, next: 0, done: false, completedAt: null }));
   kv.puts.length = 0;
-  const second = await stepCatalogIndex(env, "anime4up", sitemapFetch());
+  const second = await stepCatalogIndex(env, "animxin", sitemapFetch());
   assert.equal(second.added, 0);
   assert.equal(second.next, 1);
-  assert.ok(!kv.puts.includes("catalog:index:anime4up"));
-  assert.ok(kv.puts.includes(INDEX_META_KEY("anime4up")));
+  assert.ok(!kv.puts.includes("catalog:index:animxin"));
+  assert.ok(kv.puts.includes(INDEX_META_KEY("animxin")));
 });
 
 test("stepCatalogIndex skips entirely when the write budget is exhausted", async () => {
   const kv = makeCountingKv();
   seedBudget(kv, WRITE_BUDGET_SAFE_LIMIT);
   const env = { ANIDOA_KV: kv };
-  const step = await stepCatalogIndex(env, "anime4up", sitemapFetch());
+  const step = await stepCatalogIndex(env, "animxin", sitemapFetch());
   assert.equal(step.skipped, "write-budget");
   assert.equal(step.added, 0);
   assert.equal(kv.puts.length, 0);

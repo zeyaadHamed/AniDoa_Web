@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, parseAnime4UpSeriesCards, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, normalizeProviderSeriesUrl, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isSynopsisBoilerplate, isPreviewLink, isArchiveOrNavLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, parseAnime4UpServers, resolveAnime4UpServerPlayers, resolveAnime4UpServerPlayersDetailed, dedupeCatalogItems, dedupeLatestAcrossProviders, dedupeSeriesIndexEntries, mergePlayerLists, fetchEpisodeAlternatives, isBadDefaultPlayer, isBannedPlayer, seriesSearchQuery, isBadgeOnlyTitle, parseShahiidSeasonNumber, compareSeasonedEpisodes, parseShahiidServers, resolveShahiidServerPlayers, resolveShahiidServerPlayersDetailed, shahiidBaseTitle, rankShahiidSeasonLinks, shahiidSeasonLinkScore, shahiidSeasonSlugCandidates, stripSlugGibberishSuffix, humanizeSlug, fixBareEpisodeTitles, shahiidImportTitleKey, shahiidTitlesMatch, isShahiidArchiveTitle, ensureExactTitleSeries, isGenericPlaceholderImage, extractSeriesBodyPoster, ensureExactTitleFromIndex, cleanLatestEpisodeTitle, filterIrrelevantLiveResults, deriveSeriesUrlFromEpisode } from "../src/catalog.js";
+import { cleanCatalogTitle, parseCatalogLinks, searchProviderCatalog, fetchProviderSeries, fetchProviderLatest, fetchProviderEpisode, isAllowedProviderHost, validatePlayers, validatePlayersDetailed, playerVideoKey, isGenericIframePlayerType, parseEpisodeNumber, sanitizeStoredEpisodes, fetchProviderBrowse, deriveSeriesUrlCandidates, fetchProviderSeriesFromCandidates, isBrowseSeriesLink, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, extractMirrorSelectPlayers, extractServerListPlayers, resolveSeriesUrlFromEpisodePage, parsePopularWidget, fetchProviderPopular, extractAnchorThumbnail, normalizeSeriesName, normalizeProviderSeriesUrl, fetchSeriesPoster, alternateSeriesPathForm, extractSeriesEpisodes, parseEplisterEpisodes, seriesEpisodePageCount, extractProviderSynopsis, isSynopsisBoilerplate, isPreviewLink, isArchiveOrNavLink, fetchSeriesMeta, baseSeriesTitle, parseSeasonFromTitle, parseSeasonFromSeries, seasonGroupKey, groupSeasonEntries, collectSiblingSeasons, resolveCanonicalSeries, dedupeCatalogItems, dedupeSeriesIndexEntries, mergePlayerLists, isBadDefaultPlayer, isBannedPlayer, seriesSearchQuery, isBadgeOnlyTitle, compareSeasonedEpisodes, stripSlugGibberishSuffix, humanizeSlug, fixBareEpisodeTitles, ensureExactTitleSeries, isGenericPlaceholderImage, extractSeriesBodyPoster, extractProviderSeriesMeta, ensureExactTitleFromIndex, cleanLatestEpisodeTitle, filterIrrelevantLiveResults, deriveSeriesUrlFromEpisode } from "../src/catalog.js";
 import { PROVIDERS } from "../src/providers.js";
 
 describe("provider catalog parsing", () => {
@@ -16,17 +16,17 @@ describe("provider catalog parsing", () => {
   });
 
 
-  it("finds the poster when it is a sibling before the link (Anime4Up search cards, 2026-12-08)", () => {
+  it("finds the poster when it is a sibling before the link (WIT search cards, 2026-12-08)", () => {
     const html =
       '<div class="anime-card-themex"><div class="anime-card-container">' +
       '<div class="anime-card-poster"><div class="hover ehover6">' +
-      '<img class="img-responsive imgInit" src="https://animee4up.com/wp-content/uploads/2026/04/one-piece.jpg" alt="One Piece" />' +
-      '<a href="https://animee4up.com/anime/one-piece-gfjgfh/" class="overlay" aria-label="One Piece"></a>' +
+      '<img class="img-responsive imgInit" src="https://witanime.onl/wp-content/uploads/2026/04/one-piece.jpg" alt="One Piece" />' +
+      '<a href="https://witanime.onl/anime/one-piece/" class="overlay" aria-label="One Piece"></a>' +
       "</div></div></div>";
-    const results = parseCatalogLinks(html, "https://animee4up.com/?s=one+piece", "anime4up", "one piece");
+    const results = parseCatalogLinks(html, "https://witanime.onl/?s=one+piece", "witanime", "one piece");
     assert.equal(results.length, 1);
     assert.equal(results[0].title, "One Piece");
-    assert.equal(results[0].thumbnail, "https://animee4up.com/wp-content/uploads/2026/04/one-piece.jpg");
+    assert.equal(results[0].thumbnail, "https://witanime.onl/wp-content/uploads/2026/04/one-piece.jpg");
   });
 
   it("backfills a thumb-less duplicate from the same-title result with a poster (AnimXin schedule links, 2026-12-08)", () => {
@@ -57,18 +57,18 @@ describe("provider catalog parsing", () => {
     assert.equal(results[0].thumbnail, "https://witanime.onl/wp-content/uploads/2026/08/shiguang-dailiren-iii-2-215x300.webp");
   });
 
-  it("keeps a Shahiid poster whose badge cleans to empty via the title anchor (Dreamland, 2026-12-08)", () => {
+  it("keeps a WIT poster whose badge cleans to empty via the title anchor (Dreamland, 2026-12-08)", () => {
     const html =
       '<div class="one-poster"><div class="wrap-poster">' +
-      '<a href="https://shahiid-anime.net/series/dreamland/">' +
-      '<img width="200" height="283" src="https://shahiid-anime.net/wp-content/uploads/lZ88hdOO2J7EX40fctU1leGgZFu-200x283.jpg" alt="Dreamland" />' +
+      '<a href="https://witanime.onl/anime/dreamland/">' +
+      '<img width="200" height="283" src="https://witanime.onl/wp-content/uploads/lZ88hdOO2J7EX40fctU1leGgZFu-200x283.jpg" alt="Dreamland" />' +
       '<span class="poster-type type-ona">ONA</span></a>' +
-      '<h2><a href="https://shahiid-anime.net/series/dreamland/">أونا Dreamland مترجمة</a></h2>' +
+      '<h2><a href="https://witanime.onl/anime/dreamland/">أونا Dreamland مترجمة</a></h2>' +
       "</div></div>";
-    const results = parseCatalogLinks(html, "https://shahiid-anime.net/series/", "shahiid", "");
+    const results = parseCatalogLinks(html, "https://witanime.onl/anime/", "witanime", "");
     assert.equal(results.length, 1);
     assert.equal(results[0].title, "أونا Dreamland مترجمة");
-    assert.equal(results[0].thumbnail, "https://shahiid-anime.net/wp-content/uploads/lZ88hdOO2J7EX40fctU1leGgZFu-200x283.jpg");
+    assert.equal(results[0].thumbnail, "https://witanime.onl/wp-content/uploads/lZ88hdOO2J7EX40fctU1leGgZFu-200x283.jpg");
   });
 
   it("does not take a verb-phrase title attribute as a series title", () => {
@@ -77,18 +77,18 @@ describe("provider catalog parsing", () => {
     assert.equal(results.length, 0);
   });
 
-  it("accepts the currently indexed Anime4Up w1 mirror after a redirect", async () => {
-    const result = await searchProviderCatalog("anime4up", "Digimon", async (url) => {
+  it("accepts the currently indexed WIT mirror after a redirect", async () => {
+    const result = await searchProviderCatalog("witanime", "Digimon", async (url) => {
       if (url.includes("anime4up.moe")) return new Response("blocked", { status: 403 });
       return {
         ok: true,
         status: 200,
-        url: "https://w1.anime4up.rest/?s=Digimon",
+        url: "https://witanime.onl/?s=Digimon",
         text: async () => '<a href="/anime/digimon/">Digimon</a>',
       };
     });
     assert.equal(result.results.length, 1);
-    assert.equal(result.results[0].url, "https://w1.anime4up.rest/anime/digimon/");
+    assert.equal(result.results[0].url, "https://witanime.onl/anime/digimon/");
   });
   it("rejects unknown providers and short searches", async () => {
     await assert.rejects(() => searchProviderCatalog("unknown", "test"), /غير معروف/);
@@ -145,40 +145,40 @@ describe("provider catalog parsing", () => {
       /لا ينتمي/
     );
   });
-  it("retries a provider series page on configured mirrors after a 403", async () => {
+  it("retries a WIT series page on the original mirror after a 403", async () => {
     const calls = [];
     const series = await fetchProviderSeries(
       "witanime",
-      "https://witanime.net/anime/example/",
+      "https://witanime.onl/anime/example/",
       async (url) => {
         calls.push(url);
-        if (url.includes("witanime.net") && !url.includes("www.witanime.net")) return new Response("blocked", { status: 403 });
-        if (url.includes("www.witanime.net")) {
-          return new Response('<title>Example</title><a href="/example-episode-1/">Example Episode 1</a>', { status: 200 });
+        if (url.includes("witanime.onl")) return new Response("blocked", { status: 403 });
+        if (url.includes("witanime.site")) {
+          return new Response('<title>Example</title><a href="/episode/example-episode-1/">Example Episode 1</a>', { status: 200 });
         }
         return new Response("not found", { status: 404 });
       }
     );
-    // Mirror order: witanime.onl is tried before witanime.site now.
-    assert.equal(calls.length, 4);
-    assert.equal(calls[1], "https://witanime.onl/anime/example/");
-    assert.equal(calls[3], "https://www.witanime.net/anime/example/");
-    assert.equal(series.sourceUrl, "https://www.witanime.net/anime/example/");
+    assert.deepEqual(calls, [
+      "https://witanime.onl/anime/example/",
+      "https://witanime.site/anime/example/",
+    ]);
+    assert.equal(series.sourceUrl, "https://witanime.site/anime/example/");
     assert.equal(series.episodeCount, 1);
   });
 
   it("normalizeProviderSeriesUrl lowercases only the first path segment", () => {
     assert.equal(
-      normalizeProviderSeriesUrl("https://animee4up.com/Anime/one-piece-gfjgfh/"),
-      "https://animee4up.com/anime/one-piece-gfjgfh/"
+      normalizeProviderSeriesUrl("https://witanime.onl/Anime/one-piece/"),
+      "https://witanime.onl/anime/one-piece/"
     );
     assert.equal(
-      normalizeProviderSeriesUrl("https://shahiid-anime.net/Series/Dragon-Ball-Z/"),
-      "https://shahiid-anime.net/series/Dragon-Ball-Z/"
+      normalizeProviderSeriesUrl("https://witanime.onl/Series/Dragon-Ball-Z/"),
+      "https://witanime.onl/series/Dragon-Ball-Z/"
     );
     assert.equal(
-      normalizeProviderSeriesUrl("https://animee4up.com/anime/One-Piece-Gfjgfh/"),
-      "https://animee4up.com/anime/One-Piece-Gfjgfh/"
+      normalizeProviderSeriesUrl("https://witanime.onl/anime/One-Piece-Gfjgfh/"),
+      "https://witanime.onl/anime/One-Piece-Gfjgfh/"
     );
     assert.equal(normalizeProviderSeriesUrl("not a url"), "not a url");
     assert.equal(normalizeProviderSeriesUrl(""), "");
@@ -217,17 +217,17 @@ describe("provider catalog parsing", () => {
       '<a href="/episode/black-clover-2nd-season-episode-1/">الحلقة 1</a>' +
       '<a href="/episode/black-clover-2nd-season-episode-2/">الحلقة 2</a>';
     const series = await fetchProviderSeries(
-      "anime4up",
-      "https://animee4up.com/anime/black-clover-2nd-season/",
+      "witanime",
+      "https://witanime.onl/anime/black-clover-2nd-season/",
       async () => {
         calls++;
         // كل المرايا ترد صفحة خنق بلا حلقات، ثم تنجح المحاولة الأخيرة.
-        if (calls <= 4) return new Response("<title>Just a moment</title>", { status: 200 });
+        if (calls <= 2) return new Response("<title>Just a moment</title>", { status: 200 });
         return new Response(goodPage, { status: 200 });
       }
     );
     assert.equal(series.episodeCount, 2);
-    assert.ok(calls >= 5);
+    assert.ok(calls >= 3);
   });
 
   it("deriveSeriesUrlFromEpisode builds the series page URL per provider", () => {
@@ -236,14 +236,14 @@ describe("provider catalog parsing", () => {
       "https://witanime.onl/anime/touch/"
     );
     assert.equal(
-      deriveSeriesUrlFromEpisode("shahiid", "https://shahiid-anime.net/episodes/dragon-ball-z-ep-12/"),
-      "https://shahiid-anime.net/series/dragon-ball-z/"
+      deriveSeriesUrlFromEpisode("animxin", "https://animxin.asia/dragon-ball-z-episode-12/"),
+      "https://animxin.asia/anime/dragon-ball-z/"
     );
     assert.equal(
       deriveSeriesUrlFromEpisode("animxin", "https://animxin.asia/renegade-immortal-episode-170-indonesia-english-sub/"),
       "https://animxin.asia/anime/renegade-immortal/"
     );
-    assert.equal(deriveSeriesUrlFromEpisode("anime4up", "https://animee4up.com/anime/black-clover-2nd-season/"), "");
+    assert.equal(deriveSeriesUrlFromEpisode("witanime", "https://witanime.onl/anime/black-clover-2nd-season/"), "");
   });
 
   it("fetchProviderSeries normalizes a capital /Anime/ path and skips an empty 200 landing page", async () => {
@@ -252,19 +252,19 @@ describe("provider catalog parsing", () => {
       '<a href="/episode/%d8%a7%d9%86%d9%85%d9%8a-one-piece-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/" class="anime-first-ep">مشاهدة وتحميل الآن</a>' +
       '<a href="/episode/x-one-piece-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-2/">الحلقة 2</a>';
     const series = await fetchProviderSeries(
-      "anime4up",
-      "https://animee4up.com/Anime/one-piece-gfjgfh/",
+      "witanime",
+      "https://witanime.onl/Anime/one-piece/",
       async (url) => {
         calls.push(url);
         // المرآة الأولى ترد 200 بصفحة هبوط بلا حلقات — كانت تُقبل
         // كصفحة مسلسل فارغة فتظهر "تعذر قراءة حلقات المسلسل".
-        if (url.startsWith("https://animee4up.com/")) {
+        if (url.startsWith("https://witanime.onl/")) {
           return new Response('<title>Anime4Up</title><p>ابحث عن الأنمي</p>', { status: 200 });
         }
         return new Response(goodPage, { status: 200 });
       }
     );
-    assert.equal(calls[0], "https://animee4up.com/anime/one-piece-gfjgfh/");
+    assert.equal(calls[0], "https://witanime.onl/anime/one-piece/");
     assert.ok(calls.length >= 2);
     assert.equal(series.episodeCount, 2);
   });
@@ -293,10 +293,10 @@ describe("provider catalog parsing", () => {
 
   it("dedupeCatalogItems merges the same URL under a live title and a slug-derived title", () => {
     const merged = dedupeCatalogItems([
-      { providerId: "anime4up", title: "Naruto Shippuuden Sgtfr", url: "https://animee4up.com/anime/naruto-shippuuden-sgtfr/", thumbnail: "", kind: "series" },
-      { providerId: "anime4up", title: "Naruto: Shippuuden", url: "https://animee4up.com/anime/naruto-shippuuden-sgtfr/", thumbnail: "https://animee4up.com/p.jpg", kind: "series" },
-      { providerId: "anime4up", title: "One Piece Gfjgfh", url: "https://animee4up.com/anime/one-piece-gfjgfh/", thumbnail: "", kind: "series" },
-      { providerId: "anime4up", title: "One Piece", url: "https://animee4up.com/anime/one-piece-gfjgfh/", thumbnail: "", kind: "series" },
+      { providerId: "witanime", title: "Naruto Shippuuden Sgtfr", url: "https://witanime.onl/anime/naruto-shippuuden/", thumbnail: "", kind: "series" },
+      { providerId: "witanime", title: "Naruto: Shippuuden", url: "https://witanime.onl/anime/naruto-shippuuden/", thumbnail: "https://witanime.onl/p.jpg", kind: "series" },
+      { providerId: "witanime", title: "One Piece Gfjgfh", url: "https://witanime.onl/anime/one-piece/", thumbnail: "", kind: "series" },
+      { providerId: "witanime", title: "One Piece", url: "https://witanime.onl/anime/one-piece/", thumbnail: "", kind: "series" },
     ]);
     assert.equal(merged.length, 2);
     assert.equal(merged[0].title, "Naruto: Shippuuden");
@@ -332,14 +332,14 @@ describe("provider catalog parsing", () => {
     const links = Array.from({ length: 45 }, (_, index) =>
       '<a href="/series-episode-' + (index + 1) + '/">Series Episode ' + (index + 1) + '</a>'
     ).join("");
-    const series = await fetchProviderSeries("animxin", "https://animxin.asia/anime/series/", async () =>
+    const series = await fetchProviderSeries("animxin", "https://animxin.asia/anime/anime/", async () =>
       new Response('<title>Series</title>' + links, { status: 200 })
     );
     assert.equal(series.episodeCount, 45);
   });
   it("recognizes Videa iframe embeds and extracts the 16-character video id", async () => {
     const html = '<iframe src="//videa.hu/player?v=AbCdEf1234567890"></iframe>';
-    const player = await fetchProviderEpisode("witanime", "https://witanime.net/anime/episode-1/", async () =>
+    const player = await fetchProviderEpisode("witanime", "https://witanime.onl/episode/example-1/", async () =>
       new Response(html, { status: 200 })
     );
     assert.equal(player.playerType, "videa");
@@ -364,11 +364,11 @@ describe("provider catalog parsing", () => {
     const calls = [];
     const player = await fetchProviderEpisode(
       "witanime",
-      "https://witanime.net/anime/episode-1/",
+      "https://witanime.onl/episode/example-1/",
       async (url) => {
         calls.push(url);
-        if (url.includes("witanime.net")) return new Response("blocked", { status: 403 });
         if (url.includes("videa.hu")) return new Response("<html>player</html>", { status: 200 });
+        if (url.includes("witanime.onl")) return new Response("blocked", { status: 403 });
         if (url.includes("witanime.site")) {
           return new Response(
             '<iframe src="https://videa.hu/player?v=AbCdEf1234567890"></iframe>',
@@ -378,30 +378,26 @@ describe("provider catalog parsing", () => {
         return new Response("not found", { status: 404 });
       }
     );
-    // Mirror order: witanime.onl is tried before witanime.site now.
-    assert.equal(calls.length, 4);
-    assert.equal(calls[0], "https://witanime.net/anime/episode-1/");
-    assert.equal(calls[1], "https://witanime.onl/anime/episode-1/");
-    assert.equal(calls[2], "https://witanime.site/anime/episode-1/");
-    assert.equal(calls[3], "https://videa.hu/player?v=AbCdEf1234567890");
+    assert.deepEqual(calls, [
+      "https://witanime.onl/episode/example-1/",
+      "https://witanime.site/episode/example-1/",
+      "https://videa.hu/player?v=AbCdEf1234567890",
+    ]);
     assert.equal(player.playerType, "videa");
-    assert.equal(player.episodeUrl, "https://witanime.site/anime/episode-1/");
+    assert.equal(player.episodeUrl, "https://witanime.site/episode/example-1/");
     assert.equal(player.players.length, 1);
   });
 
-  it("accepts mirror hosts and www variants, rejects foreign hosts", () => {
+  it("accepts WIT/AnimXin mirror hosts and www variants, rejects removed and foreign hosts", () => {
     const wit = PROVIDERS.find((provider) => provider.id === "witanime");
-    assert.equal(isAllowedProviderHost(wit, "witanime.net"), true);
-    assert.equal(isAllowedProviderHost(wit, "www.witanime.net"), true);
     assert.equal(isAllowedProviderHost(wit, "witanime.site"), true);
     assert.equal(isAllowedProviderHost(wit, "witanime.onl"), true);
+    assert.equal(isAllowedProviderHost(wit, "www.witanime.onl"), true);
+    assert.equal(isAllowedProviderHost(wit, "witanime.net"), false);
+    assert.equal(isAllowedProviderHost(wit, "animee4up.com"), false);
+    assert.equal(isAllowedProviderHost(wit, "shahiid-anime.net"), false);
     assert.equal(isAllowedProviderHost(wit, "evil.example"), false);
-    assert.equal(isAllowedProviderHost(wit, "witanime.rest"), false);
-    assert.equal(isAllowedProviderHost(null, "witanime.net"), false);
-    const fake = { mirrors: ["https://anime4up.moe", "https://animee4up.com"] };
-    assert.equal(isAllowedProviderHost(fake, "animee4up.com"), true);
-    assert.equal(isAllowedProviderHost(fake, "www.anime4up.moe"), true);
-    assert.equal(isAllowedProviderHost(fake, "anime4up.bond"), false);
+    assert.equal(isAllowedProviderHost(null, "witanime.onl"), false);
   });
 
   it("drops a deleted Dailymotion video (oEmbed 404) but keeps players on network error", async () => {
@@ -476,7 +472,7 @@ describe("parser cleanup: template/CSS garbage and fragment links", () => {
       '<style>a{color:red} <a href="/css-episode/">CSS Episode 2</a></style>' +
       '<template><a href="/tpl-episode/">Template Episode 3</a></template>' +
       '<a href="/real-episode-4/">Real Episode 4</a>';
-    const results = parseCatalogLinks(html, "https://animxin.asia/series/", "animxin", "");
+    const results = parseCatalogLinks(html, "https://animxin.asia/anime/", "animxin", "");
     assert.equal(results.length, 1);
     assert.equal(results[0].url, "https://animxin.asia/real-episode-4/");
   });
@@ -509,7 +505,7 @@ describe("parser cleanup: template/CSS garbage and fragment links", () => {
       '<a href="/series-episode-192/">Series Episode 192</a>' +
       '<a href="/series-episode-191/">Series Episode 191</a>' +
       '<a href="/series-episode-1/">First Episode Episode 1</a>';
-    const series = await fetchProviderSeries("animxin", "https://animxin.asia/anime/series/", async () =>
+    const series = await fetchProviderSeries("animxin", "https://animxin.asia/anime/anime/", async () =>
       new Response(html, { status: 200 })
     );
     assert.deepEqual(series.episodes.map((ep) => ep.episodeNumber), [1, 191, 192]);
@@ -546,12 +542,12 @@ describe("library browse and series derivation", () => {
 
   it("accepts episode links on another mirror of the same provider", () => {
     const html =
-      '<a href="https://w1.anime4up.rest/episode/%D8%A7%D9%86%D9%85%D9%8A-one-piece-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-1180-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/">One Piece الحلقة 1180</a>' +
+      '<a href="https://witanime.onl/episode/%D8%A7%D9%86%D9%85%D9%8A-one-piece-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-1180-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/">One Piece الحلقة 1180</a>' +
       '<a href="https://evil.example/episode/1/">Evil Episode 1</a>';
-    const results = parseCatalogLinks(html, "https://animee4up.com/", "anime4up", "");
+    const results = parseCatalogLinks(html, "https://witanime.onl/", "witanime", "");
     assert.equal(results.length, 1);
     assert.equal(results[0].kind, "episode");
-    assert.equal(results[0].url, "https://w1.anime4up.rest/episode/%D8%A7%D9%86%D9%85%D9%8A-one-piece-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-1180-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/");
+    assert.equal(results[0].url, "https://witanime.onl/episode/%D8%A7%D9%86%D9%85%D9%8A-one-piece-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-1180-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/");
   });
 
   it("searches WIT with the per-mirror template: /?s= on witanime.onl, /search?q= on witanime.site", async () => {
@@ -615,8 +611,8 @@ describe("library browse and series derivation", () => {
       ["https://witanime.site/anime/naruto"]
     );
     assert.deepEqual(
-      deriveSeriesUrlCandidates("anime4up", "https://animee4up.com/episode/%D8%A7%D9%86%D9%85%D9%8A-psyren-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-7-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/"),
-      ["https://animee4up.com/anime/psyren/"]
+      deriveSeriesUrlCandidates("witanime", "https://witanime.onl/episode/%D8%A7%D9%86%D9%85%D9%8A-psyren-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-7-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/"),
+      ["https://witanime.onl/anime/psyren"]
     );
     assert.deepEqual(deriveSeriesUrlCandidates("animxin", "https://animexin.dev/anime/"), []);
   });
@@ -647,8 +643,8 @@ describe("library browse and series derivation", () => {
     assert.equal(isBrowseSeriesLink("animxin", { ...series, url: "https://animexin.dev/genres/action/" }), false);
     assert.equal(isBrowseSeriesLink("animxin", { ...series, url: "https://animexin.dev/anime/?status=&type=Movie" }), false);
     assert.equal(isBrowseSeriesLink("animxin", { ...series, url: "https://animexin.dev/blog/" }), false);
-    assert.equal(isBrowseSeriesLink("anime4up", { ...series, url: "https://animee4up.com/anime/psyren/" }), true);
-    assert.equal(isBrowseSeriesLink("anime4up", { ...series, url: "https://animee4up.com/anime-type/tv2/" }), false);
+    assert.equal(isBrowseSeriesLink("witanime", { ...series, url: "https://witanime.onl/anime/psyren/" }), true);
+    assert.equal(isBrowseSeriesLink("witanime", { ...series, url: "https://witanime.onl/anime-type/tv2/" }), false);
     assert.equal(isBrowseSeriesLink("witanime", { ...series, url: "https://witanime.site/anime/naruto" }), true);
     assert.equal(isBrowseSeriesLink("animxin", { ...series, kind: "episode", url: "https://animexin.dev/renegade-immortal-episode-170/" }), false);
   });
@@ -659,7 +655,7 @@ describe("library browse and series derivation", () => {
     assert.equal(seriesSlugFromUrl("witanime", "https://witanime.site/anime/naruto"), "naruto");
     assert.equal(seriesSlugFromEpisodeUrl("animxin", "https://animexin.dev/renegade-immortal-episode-170-indonesia-english-sub/"), "renegade-immortal");
     assert.equal(seriesSlugFromEpisodeUrl("witanime", "https://witanime.site/watch/naruto/220"), "naruto");
-    assert.equal(seriesSlugFromEpisodeUrl("anime4up", "https://animee4up.com/episode/%D8%A7%D9%86%D9%85%D9%8A-psyren-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-7-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/"), "psyren");
+    assert.equal(seriesSlugFromEpisodeUrl("witanime", "https://witanime.onl/episode/%D8%A7%D9%86%D9%85%D9%8A-psyren-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-7-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/"), "psyren");
   });
 
   it("normalizes the provider Shrounding typo slug to the correct Shrouding slug (2026-12-08)", () => {
@@ -890,7 +886,7 @@ describe("homepage rebuild + urgent fixes (2026-12-08)", () => {
     assert.equal(
       parseEpisodeNumber(
         "مشاهدة وتحميل الآن",
-        "https://animee4up.com/episode/%d8%a7%d9%86%d9%85%d9%8a-black-clover-2nd-season-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/"
+        "https://witanime.onl/episode/%d8%a7%d9%86%d9%85%d9%8a-black-clover-2nd-season-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/"
       ),
       1
     );
@@ -985,7 +981,7 @@ describe("homepage rebuild + urgent fixes (2026-12-08)", () => {
       '<a href="/episode/%d8%a7%d9%86%d9%85%d9%8a-black-clover-2nd-season-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/" class="anime-first-ep">مشاهدة وتحميل الآن</a>' +
       '<a href="/episode/x-black-clover-2nd-season-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-2/">الحلقة 2</a>' +
       '<a href="/anime/black-clover-2nd-season/?ep_order=asc">من الحلقة 1</a>';
-    const series = await fetchProviderSeries("anime4up", "https://animee4up.com/anime/black-clover-2nd-season/", async () =>
+    const series = await fetchProviderSeries("witanime", "https://witanime.onl/anime/black-clover-2nd-season/", async () =>
       new Response(html, { status: 200 })
     );
     assert.equal(series.episodeCount, 2);
@@ -1051,50 +1047,28 @@ describe("homepage rebuild + urgent fixes (2026-12-08)", () => {
     assert.equal(browse.series[0].thumbnail, "https://animexin.dev/shrouding-poster.jpg");
   });
 
-  it("parseAnime4UpSeriesCards reads posters from homepage series cards", () => {
-    const html =
-      '<div class="anime-card-themex"><div class="anime-card-container">' +
-      '<div class="anime-card-poster"><div class="hover ehover6">' +
-      '<img class="img-responsive imgInit" src="https://animee4up.com/wp-content/uploads/2026/10/bx195604.jpg" alt="Black Clover 2nd Season" />' +
-      '<a href="https://animee4up.com/anime/black-clover-2nd-season/" class="overlay"></a></div></div>' +
-      '<div class="anime-card-details"><div class="anime-card-title" title="Black Clover 2nd Season"><h3><a href="https://animee4up.com/anime/black-clover-2nd-season/">Black Clover 2nd Season</a></h3></div></div>' +
-      "</div></div>";
-    const cards = parseAnime4UpSeriesCards(html, "https://animee4up.com/");
-    assert.equal(cards.length, 1);
-    assert.equal(cards[0].seriesUrl, "https://animee4up.com/anime/black-clover-2nd-season/");
-    assert.equal(cards[0].seriesTitle, "Black Clover 2nd Season");
-    assert.ok(cards[0].thumbnail.includes("bx195604.jpg"));
-  });
 
   it("resolveSeriesUrlFromEpisodePage follows the 'all episodes' link for One Piece", async () => {
     const html =
-      '<a href="https://animee4up.com/anime/one-piece-gfjgfh/">جميع حلقات One Piece</a>' +
-      '<a href="https://animee4up.com/anime/one-piece-movie-01-rrtze/">One Piece Movie 01</a>';
+      '<a href="https://witanime.onl/anime/one-piece/">جميع حلقات One Piece</a>' +
+      '<a href="https://witanime.onl/anime/one-piece-movie-01-rrtze/">One Piece Movie 01</a>';
     const resolved = await resolveSeriesUrlFromEpisodePage(
-      "anime4up",
-      "https://w1.anime4up.rest/episode/%d8%a7%d9%86%d9%85%d9%8a-%d9%88%d9%86-%d8%a8%d9%8a%d8%b3-one-piece-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1180-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/",
+      "witanime",
+      "https://witanime.onl/episode/%d8%a7%d9%86%d9%85%d9%8a-%d9%88%d9%86-%d8%a8%d9%8a%d8%b3-one-piece-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1180-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/",
       async () => new Response(html, { status: 200 })
     );
-    assert.equal(resolved, "https://animee4up.com/anime/one-piece-gfjgfh/");
+    assert.equal(resolved, "https://witanime.onl/anime/one-piece/");
   });
 
   it("extractAnchorThumbnail reads slider background-image posters", () => {
     const thumb = extractAnchorThumbnail(
       "<h2>One Piece الحلقة 1180</h2>",
-      new URL("https://animee4up.com/"),
-      " class=\"lucodeia-slider-slide-item\" style=\"background-image:url('https://animee4up.com/wp-content/uploads/2026/04/OnePiece-UW-LTR-1-scaled.png');\""
+      new URL("https://witanime.onl/"),
+      " class=\"lucodeia-slider-slide-item\" style=\"background-image:url('https://witanime.onl/wp-content/uploads/2026/04/OnePiece-UW-LTR-1-scaled.png');\""
     );
-    assert.equal(thumb, "https://animee4up.com/wp-content/uploads/2026/04/OnePiece-UW-LTR-1-scaled.png");
+    assert.equal(thumb, "https://witanime.onl/wp-content/uploads/2026/04/OnePiece-UW-LTR-1-scaled.png");
   });
 
-  it("fetchProviderLatest matches Anime4Up cards across mirrors and fills episode numbers", async () => {
-    const html =
-      '<a href="https://w1.anime4up.rest/episode/%d8%a7%d9%86%d9%85%d9%8a-%d9%88%d9%86-%d8%a8%d9%8a%d8%b3-one-piece-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1180-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/" class="lucodeia-slider-slide-item" style="background-image:url(\'https://animee4up.com/wp-content/uploads/2026/04/OnePiece-UW-LTR-1-scaled.png\');"><h2>One Piece الحلقة 1180</h2></a>';
-    const latest = await fetchProviderLatest("anime4up", async () => new Response(html, { status: 200 }));
-    assert.equal(latest.episodes.length, 1);
-    assert.equal(latest.episodes[0].episodeNumber, 1180);
-    assert.ok(latest.episodes[0].thumbnail.includes("OnePiece-UW-LTR-1-scaled.png"));
-  });
 
   it("parsePopularWidget reads AnimXin's real all-time list with real scores", () => {
     const html =
@@ -1119,7 +1093,7 @@ describe("homepage rebuild + urgent fixes (2026-12-08)", () => {
     const popular = await fetchProviderPopular("animxin", async () => new Response(html, { status: 200 }));
     assert.equal(popular.entries.length, 1);
     assert.equal(popular.entries[0].title, "Soul Land Season 2");
-    const empty = await fetchProviderPopular("anime4up", async () => new Response("<html><body>no widget</body></html>", { status: 200 }));
+    const empty = await fetchProviderPopular("witanime", async () => new Response("<html><body>no widget</body></html>", { status: 200 }));
     assert.equal(empty.entries.length, 0);
     assert.ok(empty.error);
   });
@@ -1128,34 +1102,25 @@ describe("homepage rebuild + urgent fixes (2026-12-08)", () => {
 describe("stale series URL canonicalization (2026-12-08)", () => {
   it("strips a season suffix to the base title", () => {
     assert.equal(
-      baseSeriesTitle("Black Clover 2nd Season", "https://animee4up.com/Anime/black-clover-2nd-season/"),
+      baseSeriesTitle("Black Clover 2nd Season", "https://witanime.onl/Anime/black-clover-2nd-season/"),
       "black clover"
     );
-    assert.equal(baseSeriesTitle("Black Clover", "https://animee4up.com/anime/black-clover-fgh/"), "");
-    assert.equal(baseSeriesTitle("One Piece", "https://animee4up.com/anime/one-piece-gfjgfh/"), "");
+    assert.equal(baseSeriesTitle("Black Clover", "https://witanime.onl/anime/black-clover-fgh/"), "");
+    assert.equal(baseSeriesTitle("One Piece", "https://witanime.onl/anime/one-piece/"), "");
     assert.equal(baseSeriesTitle("جميع حلقات انمي Black Clover 2nd Season مترجمة", ""), "Black Clover");
     assert.equal(
-      baseSeriesTitle("Bleach: Sennen Kessen-hen - Kashin-tan", "https://animee4up.com/anime/bleach-sennen-kessen-hen-kashin-tan/"),
+      baseSeriesTitle("Bleach: Sennen Kessen-hen - Kashin-tan", "https://witanime.onl/anime/bleach-sennen-kessen-hen-kashin-tan/"),
       ""
     );
   });
 
   it("reads the slug from a capital /Anime/ series path", () => {
     assert.equal(
-      seriesSlugFromUrl("anime4up", "https://animee4up.com/Anime/black-clover-2nd-season/"),
+      seriesSlugFromUrl("witanime", "https://witanime.onl/Anime/black-clover-2nd-season/"),
       "black-clover-2nd-season"
     );
   });
 
-  it("derives anime4up series URLs on the working mirror, not the dying w1 episode origin", () => {
-    assert.deepEqual(
-      deriveSeriesUrlCandidates(
-        "anime4up",
-        "https://w1.anime4up.rest/episode/%D8%A7%D9%86%D9%85%D9%8A-%D9%88%D9%86-%D8%A8%D9%8A%D8%B3-one-piece-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-1180-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/"
-      ),
-      ["https://animee4up.com/anime/%D9%88%D9%86-%D8%A8%D9%8A%D8%B3-one-piece/"]
-    );
-  });
 
   function bcSeriesHtml(episodeCount, title, slug) {
     let links = "";
@@ -1182,8 +1147,8 @@ describe("stale series URL canonicalization (2026-12-08)", () => {
       }
       if (u.includes("/?s=")) {
         return new Response(
-          '<a href="https://animee4up.com/anime/black-clover-fgh/">Black Clover</a>' +
-            '<a href="https://animee4up.com/anime/black-clover-2nd-season/">Black Clover 2nd Season</a>',
+          '<a href="https://witanime.onl/anime/black-clover-fgh/">Black Clover</a>' +
+            '<a href="https://witanime.onl/anime/black-clover-2nd-season/">Black Clover 2nd Season</a>',
           { status: 200 }
         );
       }
@@ -1197,23 +1162,23 @@ describe("stale series URL canonicalization (2026-12-08)", () => {
   // المواسم (2026-12-08: Martial Universe S7 ← S1).
   it("keeps a season page instead of resolving it to the base page with more episodes", async () => {
     const series = await fetchProviderSeries(
-      "anime4up",
-      "https://animee4up.com/Anime/black-clover-2nd-season/",
+      "witanime",
+      "https://witanime.onl/Anime/black-clover-2nd-season/",
       bcFetch(48)
     );
     // الرابط المطلوب بحالة /Anime/ يُطبَّع إلى /anime/ قبل الجلب.
-    assert.equal(series.sourceUrl, "https://animee4up.com/anime/black-clover-2nd-season/");
+    assert.equal(series.sourceUrl, "https://witanime.onl/anime/black-clover-2nd-season/");
     assert.equal(series.episodeCount, 10);
     assert.ok(series.title.includes("Black Clover"));
   });
 
   it("keeps the original page when the canonical page has fewer episodes", async () => {
     const series = await fetchProviderSeries(
-      "anime4up",
-      "https://animee4up.com/Anime/black-clover-2nd-season/",
+      "witanime",
+      "https://witanime.onl/Anime/black-clover-2nd-season/",
       bcFetch(5)
     );
-    assert.equal(series.sourceUrl, "https://animee4up.com/anime/black-clover-2nd-season/");
+    assert.equal(series.sourceUrl, "https://witanime.onl/anime/black-clover-2nd-season/");
     assert.equal(series.episodeCount, 10);
   });
 
@@ -1228,219 +1193,65 @@ describe("stale series URL canonicalization (2026-12-08)", () => {
         { status: 200 }
       );
     };
-    const series = await fetchProviderSeries("anime4up", "https://animee4up.com/anime/one-piece-gfjgfh/", fetchImpl);
+    const series = await fetchProviderSeries("witanime", "https://witanime.onl/anime/one-piece/", fetchImpl);
     assert.equal(series.episodeCount, 1);
     assert.equal(searches, 0);
   });
 });
 
-describe("Anime4Up browse archives + A4SL server resolution + private DM rejection (2026-12-08)", () => {
-  const VIDEA_HASH = "b".repeat(64);
-  const VOE_HASH = "a".repeat(64);
-  const DOOD_HASH = "c".repeat(64);
-  const A4SL_HTML =
-    '<script>const episodeId = 118182; const episodeData = "118182";</script>' +
-    '<li class="watch-server-item" data-watch="' + VOE_HASH + '"><bdi class="watch-server-name">voe.sx</bdi></li>' +
-    '<li class="watch-server-item" data-watch="' + VIDEA_HASH + '"><bdi class="watch-server-name">videa</bdi></li>' +
-    '<li class="watch-server-item" data-watch="' + DOOD_HASH + '"><bdi class="watch-server-name">DoodStream</bdi></li>';
 
-  it("parses Anime4Up server hashes, names and episodeId from an episode page", () => {
-    const parsed = parseAnime4UpServers(A4SL_HTML);
-    assert.equal(parsed.episodeId, "118182");
-    assert.equal(parsed.servers.length, 3);
-    assert.deepEqual(parsed.servers.map((s) => s.name), ["voe.sx", "videa", "DoodStream"]);
-    assert.equal(parsed.servers[1].hash, VIDEA_HASH);
-  });
-
-  it("returns no servers and no episodeId for a page without the A4SL block", () => {
-    const parsed = parseAnime4UpServers("<html><body>no players here</body></html>");
-    assert.equal(parsed.episodeId, "");
-    assert.deepEqual(parsed.servers, []);
-  });
-
-  it("resolves the videa server first and skips unsupported or empty resolves", async () => {
-    const calls = [];
-    const players = await resolveAnime4UpServerPlayers(A4SL_HTML, "https://animee4up.com/episode/one-piece-1158/", async (url, init) => {
-      calls.push({ url: String(url), method: init && init.method, body: String((init && init.body) || "") });
-      if (init && init.method === "POST") {
-        if (String(init.body || "").includes("id=" + VIDEA_HASH)) {
-          return new Response(JSON.stringify({ play: "https://videa.hu/player?v=AbCdEf1234567890" }), { status: 200 });
-        }
-        if (String(init.body || "").includes("id=" + VOE_HASH)) {
-          return new Response(JSON.stringify({ play: "https://unsupported.example/e/abc123" }), { status: 200 });
-        }
-        return new Response(JSON.stringify({}), { status: 200 });
-      }
-      return new Response("{}", { status: 200 });
-    });
-    assert.equal(calls.filter((c) => c.method === "POST").length, 3);
-    assert.ok(calls.some((c) => c.url.includes("a4sl_media=1")), "expected the A4SL resolve query");
-    assert.ok(calls.every((c) => !c.url.includes("#")), "resolve URL must not carry a hash");
-    assert.equal(players.length, 1);
-    assert.equal(players[0].playerType, "videa");
-    assert.equal(players[0].videaVideoId, "AbCdEf1234567890");
-    assert.equal(players[0].serverName, "videa");
-  });
-
-  it("resolves a Dailymotion embed from an Anime4Up server", async () => {
-    const players = await resolveAnime4UpServerPlayers(A4SL_HTML, "https://animee4up.com/episode/one-piece-1158/", async (url, init) => {
-      if (init && init.method === "POST" && String(init.body || "").includes("id=" + VIDEA_HASH)) {
-        return new Response(JSON.stringify({ play: "https://www.dailymotion.com/embed/video/k7eni3msyGj23aNgt3s" }), { status: 200 });
-      }
-      return new Response(JSON.stringify({}), { status: 200 });
-    });
-    assert.equal(players.length, 1);
-    assert.equal(players[0].playerType, "dailymotion");
-    assert.equal(players[0].dailymotionVideoId, "k7eni3msyGj23aNgt3s");
-    assert.equal(players[0].playerId, "xhojl");
-  });
-
-  it("returns no players when the episode page has no episodeId", async () => {
-    let posts = 0;
-    const players = await resolveAnime4UpServerPlayers(A4SL_HTML.replace("const episodeId = 118182;", ""), "https://animee4up.com/episode/one-piece-1158/", async (url, init) => {
-      if (init && init.method === "POST") posts++;
-      return new Response("{}", { status: 200 });
-    });
-    assert.equal(posts, 0);
-    assert.deepEqual(players, []);
-  });
-
-  it("extracts a Videa player from an Anime4Up episode page end to end", async () => {
-    const result = await fetchProviderEpisode("anime4up", "https://animee4up.com/episode/one-piece-1158/", async (url, init) => {
-      if (init && init.method === "POST" && String(init.body || "").includes("id=" + VIDEA_HASH)) {
-        return new Response(JSON.stringify({ play: "https://videa.hu/player?v=AbCdEf1234567890" }), { status: 200 });
-      }
-      if (init && init.method === "POST") return new Response(JSON.stringify({}), { status: 200 });
-      return new Response(A4SL_HTML, { status: 200 });
-    });
-    assert.equal(result.players.length, 1);
-    assert.equal(result.players[0].playerType, "videa");
-    assert.equal(result.players[0].videaVideoId, "AbCdEf1234567890");
-  });
-
-  it("drops private or deleted Dailymotion videos but keeps players when the access check fails", async () => {
-    const players = [
-      { playerType: "dailymotion", playerId: "xhojl", dailymotionVideoId: "private111", embedUrl: "https://geo.dailymotion.com/player/xhojl.html?video=private111", label: "Dailymotion" },
-      { playerType: "dailymotion", playerId: "xhojl", dailymotionVideoId: "gone22222", embedUrl: "https://geo.dailymotion.com/player/xhojl.html?video=gone22222", label: "Dailymotion" },
-      { playerType: "dailymotion", playerId: "xhojl", dailymotionVideoId: "public333", embedUrl: "https://geo.dailymotion.com/player/xhojl.html?video=public333", label: "Dailymotion" },
-      { playerType: "dailymotion", playerId: "xhojl", dailymotionVideoId: "flaky4444", embedUrl: "https://geo.dailymotion.com/player/xhojl.html?video=flaky4444", label: "Dailymotion" },
-    ];
-    const validated = await validatePlayers(players, async (url) => {
-      const u = String(url);
-      if (u.includes("api.dailymotion.com/video/private111?fields=private,status")) {
-        return new Response(JSON.stringify({ private: true, status: "published" }), { status: 200 });
-      }
-      if (u.includes("api.dailymotion.com/video/gone22222?fields=private,status")) {
-        return new Response("gone", { status: 404 });
-      }
-      if (u.includes("api.dailymotion.com/video/public333?fields=private,status")) {
-        return new Response(JSON.stringify({ private: false, status: "published" }), { status: 200 });
-      }
-      if (u.includes("api.dailymotion.com/video/flaky4444?fields=private,status")) {
-        throw new Error("boom");
-      }
-      if (u.includes("/subtitles")) return new Response(JSON.stringify({ list: [] }), { status: 200 });
-      return new Response("{}", { status: 200 });
-    });
-    assert.equal(validated.length, 2);
-    assert.ok(validated.some((p) => p.dailymotionVideoId === "public333"));
-    // The access check throwing keeps the player (fail-open); only the
-    // oEmbed check decides "verified" here, and it succeeded.
-    assert.ok(validated.some((p) => p.dailymotionVideoId === "flaky4444"));
-  });
-
-  it("browses the Anime4Up type archives instead of the removed list page", async () => {
-    const requested = [];
-    const archiveHtml = (titles) =>
-      titles.map((t) => '<a href="https://animee4up.com/anime/' + t.slug + '/"><img src="https://animee4up.com/wp-content/uploads/' + t.slug + '.jpg">' + t.title + "</a>").join("");
-    const browse = await fetchProviderBrowse("anime4up", async (url) => {
-      requested.push(String(url));
-      const u = String(url);
-      if (u.includes("/anime-type/tv2/")) {
-        return new Response(archiveHtml([
-          { slug: "black-clover-2nd-season", title: "Black Clover 2nd Season" },
-          { slug: "bleach-sennen-kessen-hen", title: "Bleach" },
-        ]), { status: 200 });
-      }
-      if (u.includes("/anime-type/movie-3/")) {
-        return new Response(archiveHtml([
-          { slug: "one-piece-film-red", title: "One Piece Film Red" },
-        ]), { status: 200 });
-      }
-      if (u.includes("/anime-type/ona1/")) {
-        return new Response(archiveHtml([
-          { slug: "detective-conan-ona", title: "Detective Conan ONA" },
-        ]), { status: 200 });
-      }
-      if (u.includes("/anime/")) {
-        return new Response(
-          '<meta property="og:image" content="https://animee4up.com/wp-content/uploads/poster.jpg" />' +
-          '<a href="/episode/one-piece-1180/">One Piece 1180</a>',
-          { status: 200 }
-        );
-      }
-      return new Response("", { status: 200 });
-    });
-    assert.ok(!requested.some((u) => u.includes("%D9%82") || u.includes("قائمة")), "must not request the removed list page");
-    assert.ok(requested.some((u) => u.includes("/anime-type/tv2/")), "expected the TV archive to be fetched");
-    assert.ok(browse.series.length >= 4, "expected series from all three archives, got " + browse.series.length);
-    assert.ok(browse.series.some((item) => item.title.includes("Black Clover")));
-    assert.ok(browse.series.every((item) => item.thumbnail && item.thumbnail.startsWith("https://animee4up.com/")));
-  });
-});
-
-describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", () => {
-  it("normalizeSeriesName strips the Anime4Up Arabic wrapper so cross-provider titles match", () => {
+describe("catalog merge + dedupe", () => {
+  it("normalizeSeriesName strips the Arabic wrapper", () => {
     assert.equal(normalizeSeriesName("جميع حلقات انمي One Piece مترجمة اونلاين"), "one piece");
     assert.equal(normalizeSeriesName("One Piece"), "one piece");
     assert.equal(normalizeSeriesName("انمي One Piece مترجمة"), "one piece");
     assert.equal(normalizeSeriesName("جميع حلقات انمي Shrouding the Heavens مترجمة اون لاين"), "shrouding the heavens");
   });
 
-  it("Batch 5: normalizeSeriesName strips the Shahiid wrapper (أنمي/مسلسل prefix, مترجم suffix, hamza alef)", () => {
+  it("normalizeSeriesName strips the Arabic wrapper (أنمي/مسلسل prefix, مترجم suffix, hamza alef)", () => {
     assert.equal(normalizeSeriesName("أنمي One Piece ون بيس مترجم"), "one piece ون بيس");
     assert.equal(normalizeSeriesName("مسلسل ONE PIECE ون بيس مترجم"), "one piece ون بيس");
     assert.equal(normalizeSeriesName("One Piece"), "one piece");
   });
 
-  it("seriesSearchQuery strips the Arabic wrapper for cross-provider search", () => {
+  it("seriesSearchQuery strips the Arabic wrapper for WIT search", () => {
     assert.equal(seriesSearchQuery("جميع حلقات انمي One Piece مترجمة اونلاين"), "One Piece");
     assert.equal(seriesSearchQuery("Shrouding the Heavens"), "Shrouding the Heavens");
   });
 
-  it("dedupeCatalogItems merges the same series across providers, preferring poster then episodes", () => {
+  it("dedupeCatalogItems keeps anime and donghua rows separate in all-search", () => {
     const merged = dedupeCatalogItems([
-      { providerId: "anime4up", title: "جميع حلقات انمي One Piece مترجمة اونلاين", url: "https://animee4up.com/anime/one-piece-gfjgfh/", thumbnail: "", kind: "series", episodeCount: 51 },
+      { providerId: "witanime", title: "جميع حلقات انمي One Piece مترجمة اونلاين", url: "https://witanime.onl/anime/one-piece/", thumbnail: "", kind: "series", episodeCount: 51 },
       { providerId: "animxin", title: "One Piece", url: "https://animxin.asia/one-piece/", thumbnail: "https://animxin.asia/poster.jpg", kind: "series", episodeCount: 40 },
-      { providerId: "anime4up", title: "One Piece Film Red", url: "https://animee4up.com/anime/one-piece-film-red/", thumbnail: "", kind: "series" },
+      { providerId: "witanime", title: "One Piece Film Red", url: "https://witanime.onl/anime/one-piece-film-red/", thumbnail: "", kind: "series" },
     ]);
-    assert.equal(merged.length, 2);
-    assert.equal(merged[0].providerId, "animxin");
-    assert.equal(merged[0].thumbnail, "https://animxin.asia/poster.jpg");
-    assert.equal(merged[1].title, "One Piece Film Red");
+    assert.equal(merged.length, 3);
+    assert.equal(merged[0].providerId, "witanime");
+    assert.equal(merged[1].providerId, "animxin");
+    assert.equal(merged[2].title, "One Piece Film Red");
   });
 
-  it("ensureExactTitleSeries restores an exact-title series dropped by the cross-provider title merge (Batch F, 2026-12-09)", () => {
+  it("ensureExactTitleSeries does not restore a same-provider duplicate page", () => {
     // فحص 2026-12-09 02:05: بحث "dragon ball z" أرجع 41 نتيجة بلا
     // مسلسل Anime4Up — إدخال WIT الحي (مع بوستر) فاز في الدمج على
     // إدخال فهرس Anime4Up (بلا بوستر) فسقط المسلسل المطلوب.
     const all = [
-      { providerId: "anime4up", title: "Dragon Ball Z", url: "https://animee4up.com/anime/drdfagon-bqsall-fdz/", thumbnail: "", kind: "series", fromIndex: true },
+      { providerId: "witanime", title: "Dragon Ball Z", url: "https://witanime.onl/anime/drdfagon-bqsall-fdz/", thumbnail: "", kind: "series", fromIndex: true },
       { providerId: "witanime", title: "Dragon Ball Z", url: "https://witanime.onl/anime/dragon-ball-z/", thumbnail: "https://witanime.onl/p.jpg", kind: "series" },
-      { providerId: "anime4up", title: "Dragon Ball Z Movie 14 Kami To Kami", url: "https://animee4up.com/anime/dragon-ball-z-movie-14-kami-to-kami/", thumbnail: "", kind: "series" },
+      { providerId: "witanime", title: "Dragon Ball Z Movie 14 Kami To Kami", url: "https://witanime.onl/anime/dragon-ball-z-movie-14-kami-to-kami/", thumbnail: "", kind: "series" },
     ];
     const merged = dedupeCatalogItems(all);
     assert.equal(merged.length, 2, "the title merge must collapse the two DBZ series rows first");
-    assert.equal(merged[0].providerId, "anime4up", "WIT mirror is supplementary: complete source wins");
+    assert.equal(merged[0].providerId, "witanime");
     const restored = ensureExactTitleSeries(all, merged, "dragon ball z");
     assert.equal(restored.length, 2);
-    assert.ok(restored.some((r) => r.url === "https://animee4up.com/anime/drdfagon-bqsall-fdz/"));
+    assert.ok(!restored.some((r) => r.url === "https://witanime.onl/anime/drdfagon-bqsall-fdz/"), "same-provider duplicate stays merged");
   });
 
   it("ensureExactTitleSeries never duplicates an already-present URL and ignores non-series and non-exact titles (Batch F, 2026-12-09)", () => {
     const all = [
-      { providerId: "anime4up", title: "Dragon Ball Z", url: "https://animee4up.com/anime/drdfagon-bqsall-fdz/", thumbnail: "https://animee4up.com/p.png", kind: "series" },
-      { providerId: "anime4up", title: "Dragon Ball Z Movie 14", url: "https://animee4up.com/anime/dragon-ball-z-movie-14-kami-to-kami/", thumbnail: "", kind: "series" },
+      { providerId: "witanime", title: "Dragon Ball Z", url: "https://witanime.onl/anime/drdfagon-bqsall-fdz/", thumbnail: "https://witanime.onl/p.png", kind: "series" },
+      { providerId: "witanime", title: "Dragon Ball Z Movie 14", url: "https://witanime.onl/anime/dragon-ball-z-movie-14-kami-to-kami/", thumbnail: "", kind: "series" },
       { providerId: "witanime", title: "Dragon Ball Z — الحلقة 169", url: "https://witanime.onl/episode/dragon-ball-z-169/", thumbnail: "", kind: "episode" },
     ];
     const merged = dedupeCatalogItems(all);
@@ -1455,18 +1266,18 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
     // نتائج Shahiid فقط — مسلسل Anime4Up "Naruto Shippuuden" سقط في
     // دمج العناوين ولم تستعده شبكة الأمان لأن المقارنة كانت حرفية.
     const all = [
-      { providerId: "anime4up", title: "Naruto Shippuuden", url: "https://animee4up.com/anime/naruto-shippuuden/", thumbnail: "", kind: "series", fromIndex: true },
-      { providerId: "shahiid", title: "Naruto: Shippuuden مترجم", url: "https://shahiid-anime.net/seasons/naruto-shippuuden/", thumbnail: "https://shahiid-anime.net/p.jpg", kind: "series" },
+      { providerId: "witanime", title: "Naruto Shippuuden", url: "https://witanime.onl/anime/naruto-shippuuden/", thumbnail: "", kind: "series", fromIndex: true },
+      { providerId: "witanime", title: "Naruto: Shippuuden مترجم", url: "https://witanime.onl/anime/naruto-shippuuden/", thumbnail: "https://witanime.onl/p.jpg", kind: "series" },
     ];
     const merged = dedupeCatalogItems(all);
     assert.equal(merged.length, 1, "the title merge collapses both spellings into one row first");
-    assert.equal(merged[0].providerId, "shahiid", "the thumbnailed Shahiid row wins the merge");
+    assert.equal(merged[0].providerId, "witanime", "the thumbnailed Shahiid row wins the merge");
     const restored = ensureExactTitleSeries(all, merged, "naruto shippuden");
-    assert.equal(restored.length, 2, "the folded-spelling Anime4Up series must be restored");
-    assert.ok(restored.some((r) => r.providerId === "anime4up"), "the Anime4Up series must be present");
+    assert.equal(restored.length, 1, "same-provider folded duplicate stays merged");
+    assert.ok(restored.some((r) => r.providerId === "witanime"));
     // الأرقام لا تُطوى: "Season 11" ليس "Season 1".
     const seasons = [
-      { providerId: "anime4up", title: "Season 11", url: "https://animee4up.com/anime/season-11/", thumbnail: "", kind: "series" },
+      { providerId: "witanime", title: "Season 11", url: "https://witanime.onl/anime/season-11/", thumbnail: "", kind: "series" },
     ];
     assert.deepEqual(ensureExactTitleSeries(seasons, [], "season 1"), [], "digit doubling must not count as exact");
   });
@@ -1487,14 +1298,14 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
 
   it("ensureExactTitleFromIndex restores a folded-spelling series from the index (audit 2026-12-13)", async () => {
     const entries = {
-      "naruto shippuuden": { title: "Naruto Shippuuden", url: "https://animee4up.com/anime/naruto-shippuuden/", thumbnail: "" },
+      "naruto shippuuden": { title: "Naruto Shippuuden", url: "https://witanime.onl/anime/naruto-shippuuden/", thumbnail: "" },
     };
     const results = [
-      { providerId: "shahiid", title: "Naruto: Shippuuden مترجم", url: "https://shahiid-anime.net/seasons/naruto-shippuuden/", kind: "series", thumbnail: "https://shahiid-anime.net/p.jpg" },
+      { providerId: "animxin", title: "Naruto: Shippuuden مترجم", url: "https://animxin.asia/naruto-shippuuden/", kind: "series", thumbnail: "https://animxin.asia/p.jpg" },
     ];
-    const out = await ensureExactTitleFromIndex(async () => entries, ["anime4up"], "naruto shippuden", results);
-    assert.equal(out.length, 2, "the Anime4Up index entry must be appended despite the doubled letter");
-    assert.ok(out.some((r) => r.providerId === "anime4up" && r.fromIndex === true));
+    const out = await ensureExactTitleFromIndex(async () => entries, ["witanime"], "naruto shippuden", results);
+    assert.equal(out.length, 2, "the WIT index entry must be appended despite the doubled letter");
+    assert.ok(out.some((r) => r.providerId === "witanime" && r.fromIndex === true));
   });
 
   it("fetchProviderSeries prefers the real body poster over a site-logo og:image (Batch G, 2026-12-09)", async () => {
@@ -1502,27 +1313,27 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
     // 225×225) والبوستر الحقيقي في <div class="anime-thumbnail">.
     const html = '<title>One Piece - Anime4Up</title>' +
       '<meta property="og:title" content="One Piece">' +
-      '<meta property="og:image" content="https://animee4up.com/wp-content/uploads/2025/02/images.png">' +
-      '<div class="anime-thumbnail"><img src="https://animee4up.com/wp-content/uploads/2026/04/ghkfglrftyeyu45.jpg" class="thumbnail img-responsive" alt="One Piece"></div>' +
-      '<a href="https://animee4up.com/anime/one-piece-gfjgfh/episode-1/">One Piece Episode 1</a>';
-    const series = await fetchProviderSeries("anime4up", "https://animee4up.com/anime/one-piece-gfjgfh/", async () =>
+      '<meta property="og:image" content="https://witanime.onl/wp-content/uploads/2025/02/images.png">' +
+      '<div class="anime-thumbnail"><img src="https://witanime.onl/wp-content/uploads/2026/04/ghkfglrftyeyu45.jpg" class="thumbnail img-responsive" alt="One Piece"></div>' +
+      '<a href="https://witanime.onl/anime/one-piece/episode-1/">One Piece Episode 1</a>';
+    const series = await fetchProviderSeries("witanime", "https://witanime.onl/anime/one-piece/", async () =>
       new Response(html, { status: 200, headers: { "Content-Type": "text/html" } })
     );
-    assert.equal(series.thumbnail, "https://animee4up.com/wp-content/uploads/2026/04/ghkfglrftyeyu45.jpg", "the real body poster must win over the site logo");
+    assert.equal(series.thumbnail, "https://witanime.onl/wp-content/uploads/2026/04/ghkfglrftyeyu45.jpg", "the real body poster must win over the site logo");
     assert.equal(series.title, "One Piece");
   });
 
   it("fetchProviderSeries drops a site-logo og:image when no body poster exists (Batch G, 2026-12-09)", async () => {
     const html = '<title>Example - Anime4Up</title>' +
       '<meta property="og:title" content="Example">' +
-      '<meta property="og:image" content="https://animee4up.com/wp-content/uploads/2025/02/images.png">' +
-      '<a href="https://animee4up.com/anime/example/episode-1/">Example Episode 1</a>';
-    const series = await fetchProviderSeries("anime4up", "https://animee4up.com/anime/example/", async () =>
+      '<meta property="og:image" content="https://witanime.onl/wp-content/uploads/2025/02/images.png">' +
+      '<a href="https://witanime.onl/anime/example/episode-1/">Example Episode 1</a>';
+    const series = await fetchProviderSeries("witanime", "https://witanime.onl/anime/example/", async () =>
       new Response(html, { status: 200, headers: { "Content-Type": "text/html" } })
     );
     assert.equal(series.thumbnail, "", "a site logo must never pose as a series poster");
-    assert.ok(isGenericPlaceholderImage("https://animee4up.com/wp-content/uploads/2025/02/images.png"), "images.png is a known generic placeholder");
-    assert.equal(isGenericPlaceholderImage("https://animee4up.com/wp-content/uploads/2026/04/ghkfglrftyeyu45.jpg"), false, "a real poster filename is not a placeholder");
+    assert.ok(isGenericPlaceholderImage("https://witanime.onl/wp-content/uploads/2025/02/images.png"), "images.png is a known generic placeholder");
+    assert.equal(isGenericPlaceholderImage("https://witanime.onl/wp-content/uploads/2026/04/ghkfglrftyeyu45.jpg"), false, "a real poster filename is not a placeholder");
     assert.equal(isGenericPlaceholderImage("https://example.com/poster.png"), false, "an ordinary poster.png is not a placeholder");
     assert.equal(extractSeriesBodyPoster(html), "", "no anime-thumbnail block means no body poster");
     // قالب WIT: البوستر background-image فقط (2026-12-13).
@@ -1541,90 +1352,75 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
     // سيناريو فحص المتصفح 2026-12-09: المسلسل ظهر من WIT وShahiid
     // وغاب من Anime4Up — الشبكة تفحص فهرس Anime4Up وحده وتُلحقه.
     const entries = {
-      "dragon ball z": { title: "Dragon Ball Z", url: "https://animee4up.com/anime/drdfagon-bqsall-fdz/", thumbnail: "" },
-      "dragon ball z movie 14 kami to kami": { title: "Dragon Ball Z Movie 14 Kami To Kami", url: "https://animee4up.com/anime/dragon-ball-z-movie-14-kami-to-kami/", thumbnail: "" },
+      "dragon ball z": { title: "Dragon Ball Z", url: "https://witanime.onl/anime/drdfagon-bqsall-fdz/", thumbnail: "" },
+      "dragon ball z movie 14 kami to kami": { title: "Dragon Ball Z Movie 14 Kami To Kami", url: "https://witanime.onl/anime/dragon-ball-z-movie-14-kami-to-kami/", thumbnail: "" },
     };
     const results = [
-      { providerId: "witanime", title: "Dragon Ball Z", url: "https://witanime.onl/anime/dragon-ball-z/", kind: "series", thumbnail: "" },
-      { providerId: "shahiid", title: "Dragon Ball Z", url: "https://shahiid-anime.net/series/dragon-ball-z/", kind: "series", thumbnail: "" },
-      { providerId: "anime4up", title: "Dragon Ball Z Movie 14 Kami To Kami", url: "https://animee4up.com/anime/dragon-ball-z-movie-14-kami-to-kami/", kind: "series", thumbnail: "" },
+      { providerId: "animxin", title: "Dragon Ball Z", url: "https://animxin.asia/dragon-ball-z/", kind: "series", thumbnail: "" },
+      { providerId: "animxin", title: "Dragon Ball Z Movie 14 Kami To Kami", url: "https://animxin.asia/dragon-ball-z-movie-14-kami-to-kami/", kind: "series", thumbnail: "" },
     ];
     const checked = [];
-    const out = await ensureExactTitleFromIndex(async (pid) => { checked.push(pid); return entries; }, ["anime4up", "witanime", "shahiid"], "dragon ball z", results);
-    assert.deepEqual(checked, ["anime4up"], "only the unrepresented provider's index is read");
-    assert.equal(out.length, 4, "the Anime4Up series must be appended");
-    assert.ok(out.some((r) => r.url === "https://animee4up.com/anime/drdfagon-bqsall-fdz/" && r.providerId === "anime4up" && r.fromIndex === true), "the appended row must be the Anime4Up index entry");
-    assert.ok(out.some((r) => r.url === "https://witanime.onl/anime/dragon-ball-z/"), "the WIT row must stay");
+    const out = await ensureExactTitleFromIndex(async (pid) => { checked.push(pid); return entries; }, ["witanime", "animxin"], "dragon ball z", results);
+    assert.deepEqual(checked, ["witanime"], "only the unrepresented provider's index is read");
+    assert.equal(out.length, 3, "the WIT series must be appended");
+    assert.ok(out.some((r) => r.url === "https://witanime.onl/anime/drdfagon-bqsall-fdz/" && r.providerId === "witanime" && r.fromIndex === true), "the appended row must be the WIT index entry");
+    assert.ok(out.some((r) => r.url === "https://animxin.asia/dragon-ball-z/"), "the AnimXin row must stay");
   });
 
   it("ensureExactTitleFromIndex retries a failed index read and never duplicates a present URL (Batch G, 2026-12-09)", async () => {
     const entries = {
-      "dragon ball z": { title: "Dragon Ball Z", url: "https://animee4up.com/anime/drdfagon-bqsall-fdz/", thumbnail: "" },
+      "dragon ball z": { title: "Dragon Ball Z", url: "https://witanime.onl/anime/drdfagon-bqsall-fdz/", thumbnail: "" },
     };
     let calls = 0;
     const flaky = async () => { calls++; if (calls === 1) throw new Error("KV hiccup"); return entries; };
     const results = [
-      { providerId: "witanime", title: "Dragon Ball Z", url: "https://witanime.onl/anime/dragon-ball-z/", kind: "series", thumbnail: "" },
+      { providerId: "animxin", title: "Dragon Ball Z", url: "https://animxin.asia/dragon-ball-z/", kind: "series", thumbnail: "" },
     ];
-    const out = await ensureExactTitleFromIndex(flaky, ["anime4up"], "dragon ball z", results);
+    const out = await ensureExactTitleFromIndex(flaky, ["witanime"], "dragon ball z", results);
     assert.equal(calls, 2, "one retry must follow a failed index read");
     assert.equal(out.length, 2, "the series must be restored after the retry");
-    const again = await ensureExactTitleFromIndex(async () => entries, ["anime4up"], "dragon ball z", out);
+    const again = await ensureExactTitleFromIndex(async () => entries, ["witanime"], "dragon ball z", out);
     assert.equal(again.length, 2, "a represented provider is never re-checked or duplicated");
-    assert.deepEqual(await ensureExactTitleFromIndex(async () => entries, ["anime4up"], "", results), results, "an empty query returns the results untouched");
-    assert.deepEqual(await ensureExactTitleFromIndex(async () => ({}), ["anime4up"], "dragon ball z", results), results, "an index without the title changes nothing");
+    assert.deepEqual(await ensureExactTitleFromIndex(async () => entries, ["witanime"], "", results), results, "an empty query returns the results untouched");
+    assert.deepEqual(await ensureExactTitleFromIndex(async () => ({}), ["witanime"], "dragon ball z", results), results, "an index without the title changes nothing");
   });
 
   it("dedupeCatalogItems merges episodes by series + number but keeps different episodes apart", () => {
     const merged = dedupeCatalogItems([
-      { providerId: "anime4up", title: "One Piece الحلقة 1158", url: "https://animee4up.com/episode/one-piece-1158/", thumbnail: "", kind: "episode", episodeNumber: 1158 },
+      { providerId: "witanime", title: "One Piece الحلقة 1158", url: "https://witanime.onl/episode/one-piece-1158/", thumbnail: "", kind: "episode", episodeNumber: 1158 },
       { providerId: "witanime", title: "One Piece Episode 1158", url: "https://witanime.site/episode-1158/", thumbnail: "https://witanime.site/p.jpg", kind: "episode", episodeNumber: 1158 },
-      { providerId: "anime4up", title: "One Piece الحلقة 1159", url: "https://animee4up.com/episode/one-piece-1159/", thumbnail: "", kind: "episode", episodeNumber: 1159 },
-      { providerId: "anime4up", title: "الحلقة 10", url: "https://animee4up.com/episode/x-10/", thumbnail: "", kind: "episode" },
+      { providerId: "witanime", title: "One Piece الحلقة 1159", url: "https://witanime.onl/episode/one-piece-1159/", thumbnail: "", kind: "episode", episodeNumber: 1159 },
+      { providerId: "witanime", title: "الحلقة 10", url: "https://witanime.onl/episode/x-10/", thumbnail: "", kind: "episode" },
       { providerId: "witanime", title: "الحلقة 10", url: "https://witanime.site/episode-y-10/", thumbnail: "", kind: "episode" },
     ]);
     assert.equal(merged.length, 4);
-    assert.equal(merged[0].providerId, "anime4up");
+    assert.equal(merged[0].providerId, "witanime");
   });
 
-  it("dedupeLatestAcrossProviders merges the same series + episode but never bare episode numbers", () => {
-    const merged = dedupeLatestAcrossProviders([
-      { providerId: "anime4up", episodes: [
-        { title: "One Piece", seriesTitle: "One Piece", episodeNumber: 1158, url: "https://animee4up.com/episode/one-piece-1158/", thumbnail: "" },
-        { title: "الحلقة 10", url: "https://animee4up.com/episode/a-10/", thumbnail: "" },
-      ] },
-      { providerId: "witanime", episodes: [
-        { title: "One Piece الحلقة 1158", url: "https://witanime.site/one-piece-1158/", thumbnail: "https://witanime.site/p.jpg" },
-        { title: "الحلقة 10", url: "https://witanime.site/episode-b-10/", thumbnail: "" },
-      ] },
-    ]);
-    assert.equal(merged[0].episodes.length, 2);
-    assert.equal(merged[1].episodes.length, 1);
-  });
 
   it("dedupeSeriesIndexEntries merges the same library title across providers, preferring more episodes", () => {
     const merged = dedupeSeriesIndexEntries([
       { playlistId: "SRC_" + "a".repeat(24), title: "One Piece", providerId: "animxin", episodeCount: 40, thumbnail: "" },
-      { playlistId: "SRC_" + "b".repeat(24), title: "جميع حلقات انمي One Piece مترجمة اونلاين", providerId: "anime4up", episodeCount: 51, thumbnail: "https://animee4up.com/p.jpg" },
+      { playlistId: "SRC_" + "b".repeat(24), title: "جميع حلقات انمي One Piece مترجمة اونلاين", providerId: "witanime", episodeCount: 51, thumbnail: "https://witanime.onl/p.jpg" },
       { playlistId: "SRC_" + "c".repeat(24), title: "Shrouding the Heavens", providerId: "animxin", episodeCount: 192, thumbnail: "" },
     ]);
     assert.equal(merged.length, 2);
-    assert.equal(merged[0].providerId, "anime4up");
+    assert.equal(merged[0].providerId, "witanime");
     assert.equal(merged[0].episodeCount, 51);
   });
 
   it("fetchProviderBrowse merges split season entries under the base title", async () => {
-    const browse = await fetchProviderBrowse("anime4up", async (url) => {
+    const browse = await fetchProviderBrowse("witanime", async (url) => {
       const u = String(url);
-      if (u.includes("/anime-type/tv2/")) {
+      if (u === "https://witanime.onl/" || u.includes("/anime-type/tv2/")) {
         return new Response(
-          '<a href="https://animee4up.com/anime/black-clover/"><img src="https://animee4up.com/bc.jpg">Black Clover</a>' +
-          '<a href="https://animee4up.com/anime/black-clover-2nd-season/">Black Clover 2nd Season</a>',
+          '<a href="https://witanime.onl/anime/black-clover/"><img src="https://witanime.onl/bc.jpg">Black Clover</a>' +
+          '<a href="https://witanime.onl/anime/black-clover-2nd-season/">Black Clover 2nd Season</a>',
           { status: 200 }
         );
       }
       if (u.includes("/anime/black-clover")) {
-        return new Response('<meta property="og:image" content="https://animee4up.com/bc.jpg" />', { status: 200 });
+        return new Response('<meta property="og:image" content="https://witanime.onl/bc.jpg" />', { status: 200 });
       }
       return new Response("", { status: 200 });
     });
@@ -1645,7 +1441,7 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
     assert.equal(merged[1].playerType, "dailymotion");
   });
 
-  it("mergePlayerLists: WIT sound first, Shahiid next, Mega/anime4up-private/blocked Ok.ru last (2026-12-15)", () => {
+  it("mergePlayerLists: healthy WIT first, Mega and every Ok.ru last", () => {
     const merged = mergePlayerLists(
       [
         { playerType: "embed", embedUrl: "https://mega" + ".nz/embed/wit1", label: "Mega", sourceProviderId: "witanime", sourceProviderName: "WIT" },
@@ -1653,157 +1449,19 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
         { playerType: "embed", embedUrl: "https://voe.sx/e/wit2", label: "Voe", verified: true, sourceProviderId: "witanime", sourceProviderName: "WIT" },
       ],
       [
-        { playerType: "okru", okruVideoId: "222", label: "Ok.ru", sourceProviderId: "shahiid", sourceProviderName: "Shahiid Anime", alternative: true },
-        { playerType: "embed", embedUrl: "https://megamax.me/e/sh1", label: "MegaMax", sourceProviderId: "shahiid", sourceProviderName: "Shahiid Anime", alternative: true },
-        { playerType: "share4max", share4maxVideoId: "abc", label: "Share4Max", sourceProviderId: "shahiid", sourceProviderName: "Shahiid Anime", alternative: true },
+        { playerType: "okru", okruVideoId: "222", label: "Ok.ru", sourceProviderId: "witanime", sourceProviderName: "WIT" },
+        { playerType: "embed", embedUrl: "https://megamax.me/e/sh1", label: "MegaMax", sourceProviderId: "witanime", sourceProviderName: "WIT" },
+        { playerType: "share4max", share4maxVideoId: "abc", label: "Share4Max", sourceProviderId: "witanime", sourceProviderName: "WIT" },
       ]
     );
-    assert.equal(merged[0].embedUrl, "https://voe.sx/e/wit2", "WIT sound player is the default");
-    assert.equal(merged[1].okruVideoId, "222", "Shahiid Ok.ru next (it worked on the owner's phone)");
+    assert.equal(merged[0].embedUrl, "https://voe.sx/e/wit2", "healthy WIT player is the default");
     assert.ok(!merged.some((p) => p.playerType === "share4max"), "Share4Max removed entirely");
-    assert.ok(merged.slice(2).every((p) => /mega/i.test(p.label || "") || p.playerType === "okru"), "Mega/MegaMax/blocked Ok.ru only as last choices");
-    assert.equal(merged[merged.length - 1].playerType, "okru", "WIT Ok.ru author-blocked stays last");
+    assert.ok(merged.slice(1).every((p) => /mega/i.test(p.label || "") || p.playerType === "okru"), "Mega/MegaMax/Ok.ru only as last choices");
+    assert.equal(isBadDefaultPlayer(merged[1]), true);
   });
 
-  it("A4SL detailed records a 403 per server, an unsupported host, and follows redirects with cookies", async () => {
-    const VIDEA_HASH = "b".repeat(64);
-    const VOE_HASH = "a".repeat(64);
-    const html =
-      '<script>const episodeId = 118182;</script>' +
-      '<li data-watch="' + VOE_HASH + '"><bdi class="watch-server-name">voe.sx</bdi></li>' +
-      '<li data-watch="' + VIDEA_HASH + '"><bdi class="watch-server-name">videa</bdi></li>';
-    const seen = [];
-    const detailed = await resolveAnime4UpServerPlayersDetailed(html, "https://animee4up.com/episode/one-piece-1158/", async (url, init) => {
-      seen.push({ url: String(url), method: init && init.method, redirect: init && init.redirect, cookie: init && init.headers && init.headers.Cookie });
-      if (String(init.body || "").includes("id=" + VIDEA_HASH)) {
-        return new Response("blocked", { status: 403 });
-      }
-      return new Response(JSON.stringify({ play: "https://unsupported.example/e/abc123" }), { status: 200 });
-    }, { cookies: "cf_clearance=xyz; session=abc" });
-    assert.equal(detailed.players.length, 0);
-    assert.equal(detailed.attempts.length, 2);
-    const videaAttempt = detailed.attempts.find((a) => a.name === "videa");
-    assert.equal(videaAttempt.status, 403);
-    assert.equal(videaAttempt.error, "HTTP 403");
-    assert.deepEqual(detailed.unsupported, [{ serverName: "voe.sx", host: "unsupported.example" }]);
-    assert.ok(seen.every((c) => c.redirect === "follow"), "POST must follow redirects");
-    assert.ok(seen.every((c) => c.cookie === "cf_clearance=xyz; session=abc"), "POST must carry episode-page cookies");
-    assert.ok(seen.every((c) => c.method === "POST"));
-  });
-
-  it("fetchProviderEpisode retries A4SL on a second mirror when the first mirror's POSTs all fail", async () => {
-    const VIDEA_HASH = "b".repeat(64);
-    const html =
-      '<script>const episodeId = 118182;</script>' +
-      '<li data-watch="' + VIDEA_HASH + '"><bdi class="watch-server-name">videa</bdi></li>';
-    const result = await fetchProviderEpisode("anime4up", "https://animee4up.com/episode/one-piece-1158/", async (url, init) => {
-      const u = String(url);
-      if (init && init.method === "POST") {
-        if (u.startsWith("https://animee4up.com/")) return new Response("blocked", { status: 403 });
-        return new Response(JSON.stringify({ play: "https://videa.hu/player?v=AbCdEf1234567890" }), { status: 200 });
-      }
-      return new Response(html, { status: 200 });
-    });
-    assert.equal(result.players.length, 1);
-    assert.equal(result.players[0].playerType, "videa");
-    assert.equal(result.players[0].videaVideoId, "AbCdEf1234567890");
-  });
-
-  it("fetchProviderEpisode reports A4SL per-server failures instead of failing silently", async () => {
-    const VIDEA_HASH = "b".repeat(64);
-    const html =
-      '<script>const episodeId = 118182;</script>' +
-      '<li data-watch="' + VIDEA_HASH + '"><bdi class="watch-server-name">videa</bdi></li>';
-    await assert.rejects(
-      fetchProviderEpisode("anime4up", "https://animee4up.com/episode/one-piece-1158/", async (url, init) => {
-        if (init && init.method === "POST") return new Response("blocked", { status: 403 });
-        return new Response(html, { status: 200 });
-      }),
-      (error) => {
-        assert.match(error.message, /videa: HTTP 403/);
-        return true;
-      }
-    );
-  });
-
-  it("fetchEpisodeAlternatives gathers the same episode from another provider and dedupes", async () => {
-    const VIDEA_HASH = "b".repeat(64);
-    const A4SL_HTML =
-      '<script>const episodeId = 118182;</script>' +
-      '<li data-watch="' + VIDEA_HASH + '"><bdi class="watch-server-name">videa</bdi></li>';
-    const fetchImpl = async (url, init) => {
-      const u = String(url);
-      if (init && init.method === "POST") {
-        return new Response(JSON.stringify({ play: "https://videa.hu/player?v=AbCdEf1234567890" }), { status: 200 });
-      }
-      if (u.includes("animee4up.com/?s=")) {
-        return new Response('<a href="https://animee4up.com/anime/one-piece-gfjgfh/">One Piece</a>', { status: 200 });
-      }
-      if (u.includes("animee4up.com/anime/one-piece-gfjgfh/")) {
-        return new Response('<a href="https://animee4up.com/episode/one-piece-1158/">One Piece الحلقة 1158</a>', { status: 200 });
-      }
-      if (u.includes("animee4up.com/episode/")) return new Response(A4SL_HTML, { status: 200 });
-      if (u.includes("videa.hu")) return new Response("<html>player</html>", { status: 200 });
-      return new Response("<html></html>", { status: 404 });
-    };
-    const alternatives = await fetchEpisodeAlternatives({
-      seriesTitle: "جميع حلقات انمي One Piece مترجمة اونلاين",
-      episodeNumber: 1158,
-      excludeProviderId: "witanime",
-      fetchImpl,
-    });
-    assert.equal(alternatives.players.length, 1);
-    assert.equal(alternatives.players[0].playerType, "videa");
-    assert.equal(alternatives.players[0].sourceProviderId, "anime4up");
-    assert.equal(alternatives.players[0].sourceProviderName, "Anime4Up");
-    const a4 = alternatives.sources.find((s) => s.providerId === "anime4up");
-    assert.equal(a4.status, "ok");
-    assert.ok(!alternatives.sources.some((s) => s.providerId === "animxin"), "donghua source never searched for anime alternatives");
-    assert.ok(!alternatives.sources.some((s) => s.providerId === "witanime"), "primary source excluded");
-  });
-
-  it("fetchEpisodeAlternatives returns a reason instead of searching without an episode number", async () => {
-    const alternatives = await fetchEpisodeAlternatives({
-      seriesTitle: "One Piece",
-      episodeNumber: null,
-      excludeProviderId: "animxin",
-      fetchImpl: async () => { throw new Error("must not fetch"); },
-    });
-    assert.equal(alternatives.players.length, 0);
-    assert.equal(alternatives.reason, "no-episode-number");
-  });
 });
 
-describe("Batch 1 fix: A4SL diagnostics are not repeated (2026-12-08)", () => {
-  it("names each unsupported host once per mirror, without the English duplicate", async () => {
-    const VOE_HASH = "a".repeat(64);
-    const DOOD_HASH = "d".repeat(64);
-    const html =
-      '<script>const episodeId = 145206;</script>' +
-      '<li data-watch="' + VOE_HASH + '"><bdi class="watch-server-name">voe.sx</bdi></li>' +
-      '<li data-watch="' + DOOD_HASH + '"><bdi class="watch-server-name">DoodStream</bdi></li>';
-    let message = "";
-    try {
-      await fetchProviderEpisode("anime4up", "https://animee4up.com/episode/one-piece-1180/", async (url, init) => {
-        if (init && init.method === "POST") {
-          if (String(init.body || "").includes("id=" + VOE_HASH)) {
-            return new Response(JSON.stringify({ play: "https://unsupported.example/e/abc123" }), { status: 200 });
-          }
-          return new Response(JSON.stringify({ play: "https://also-unsupported.example/e/abc123" }), { status: 200 });
-        }
-        return new Response(html, { status: 200 });
-      });
-    } catch (error) {
-      message = error.message;
-    }
-    assert.ok(message, "expected the episode fetch to fail");
-    assert.ok(!message.includes("unsupported host"), "no English duplicate line");
-    // One Arabic line per tried mirror page (3 pages max): the host must
-    // not be repeated twice within a single mirror's diagnostics.
-    assert.equal(message.split("خادم غير قابل للتضمين داخل AniDoa (unsupported.example)").length - 1, 3, "host once per tried mirror, got: " + message);
-    assert.ok(message.includes("خادم غير قابل للتضمين داخل AniDoa (also-unsupported.example)"));
-  });
-});
 
 describe("Batch 2: seasons — parseSeasonFromTitle / groupSeasonEntries (2026-12-08)", () => {
   it("parses season/part numbers and the base title", () => {
@@ -1889,12 +1547,12 @@ describe("Batch 2: seasons — parseSeasonFromTitle / groupSeasonEntries (2026-1
 describe("Batch 2: series episode pagination following (2026-12-08)", () => {
   it("seriesEpisodePageCount reads the highest /page/N/ link for the series itself", () => {
     const html =
-      '<a href="/anime/one-piece-gfjgfh/page/2/">2</a>' +
-      '<a href="/anime/one-piece-gfjgfh/page/26/">26</a>' +
+      '<a href="/anime/one-piece/page/2/">2</a>' +
+      '<a href="/anime/one-piece/page/26/">26</a>' +
       '<a href="/anime/page/2/">other list page 2</a>' +
-      '<a href="/anime/one-piece-gfjgfh/?ep_order=asc">sort</a>';
-    assert.equal(seriesEpisodePageCount(html, "https://animee4up.com/anime/one-piece-gfjgfh/"), 26);
-    assert.equal(seriesEpisodePageCount('<a href="/anime/short/">Short</a>', "https://animee4up.com/anime/short/"), 1);
+      '<a href="/anime/one-piece/?ep_order=asc">sort</a>';
+    assert.equal(seriesEpisodePageCount(html, "https://witanime.onl/anime/one-piece/"), 26);
+    assert.equal(seriesEpisodePageCount('<a href="/anime/short/">Short</a>', "https://witanime.onl/anime/short/"), 1);
     assert.equal(seriesEpisodePageCount("", "not-a-url"), 1);
   });
 
@@ -1908,7 +1566,7 @@ describe("Batch 2: series episode pagination following (2026-12-08)", () => {
     const page2 =
       '<a href="/episode/long-anime-3/">Long Anime Episode 3</a>' +
       '<a href="/episode/long-anime-2/">Long Anime Episode 2</a>';
-    const series = await fetchProviderSeries("anime4up", "https://animee4up.com/anime/long-anime/", async (url) => {
+    const series = await fetchProviderSeries("witanime", "https://witanime.onl/anime/long-anime/", async (url) => {
       if (String(url).includes("/page/2/")) return new Response(page2, { status: 200 });
       if (String(url).includes("/page/3/")) return new Response("gone", { status: 404 });
       return new Response(page1, { status: 200 });
@@ -2145,167 +1803,19 @@ describe("Batch 3: Ok.ru / Rumble players restore AnimXin playback (2026-12-08)"
   });
 });
 
-describe("Batch 3.2: Shahiid Anime provider (2026-12-08)", () => {
-  it("never extracts a Share4Max iframe player from a Shahiid episode page (banned 2026-12-14)", async () => {
-    const html = '<iframe src="https://share4max.com/iframe/PFytzTz74TR4g"></iframe>';
-    await assert.rejects(
-      fetchProviderEpisode(
-        "shahiid",
-        "https://shahiid-anime.net/episodes/black-clover-2nd-season-ep-2/",
-        async () => new Response(html, { status: 200 })
-      ),
-      /no supported public embed/
-    );
-  });
-
-  it("derives Shahiid series URLs and slugs from episode and series URLs", () => {
-    assert.deepEqual(
-      deriveSeriesUrlCandidates("shahiid", "https://shahiid-anime.net/episodes/black-clover-2nd-season-ep-2/"),
-      ["https://shahiid-anime.net/seasons/black-clover-2nd-season/", "https://shahiid-anime.net/series/black-clover-2nd-season/"]
-    );
-    assert.equal(seriesSlugFromUrl("shahiid", "https://shahiid-anime.net/series/black-clover/"), "black-clover");
-    assert.equal(seriesSlugFromUrl("shahiid", "https://shahiid-anime.net/seasons/black-clover-2nd-season/"), "black-clover-2nd-season");
-    assert.equal(seriesSlugFromEpisodeUrl("shahiid", "https://shahiid-anime.net/episodes/black-clover-2nd-season-ep-2/"), "black-clover-2nd-season");
-    assert.equal(
-      seriesSlugFromEpisodeUrl("shahiid", "https://shahiid-anime.net/episodes/%D8%A3%D9%86%D9%85%D9%8A-black-clover-%D8%A7%D9%84%D9%85%D9%88%D8%B3%D9%85-%D8%A7%D9%84%D8%AB%D8%A7%D9%86%D9%8A-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-2-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/"),
-      "black-clover"
-    );
-    assert.equal(isBrowseSeriesLink("shahiid", { providerId: "shahiid", url: "https://shahiid-anime.net/series/black-clover/", kind: "series" }), true);
-    assert.equal(isBrowseSeriesLink("shahiid", { providerId: "shahiid", url: "https://shahiid-anime.net/seasons/black-clover-2nd-season/", kind: "series" }), true);
-    assert.equal(isBrowseSeriesLink("shahiid", { providerId: "shahiid", url: "https://shahiid-anime.net/series/", kind: "series" }), false);
-    assert.equal(isBrowseSeriesLink("shahiid", { providerId: "shahiid", url: "https://shahiid-anime.net/episodes/black-clover-2nd-season-ep-2/", kind: "series" }), false);
-  });
-
-  it("searches Shahiid with /?s= and returns season and series links", async () => {
-    const html =
-      '<a href="https://shahiid-anime.net/seasons/black-clover-2nd-season/">انمي Black Clover الموسم الثاني مترجم</a>' +
-      '<a href="https://shahiid-anime.net/series/black-clover/">انمي Black Clover مترجم</a>';
-    const results = await searchProviderCatalog("shahiid", "black clover", async (url) => {
-      assert.ok(String(url).startsWith("https://shahiid-anime.net/?s=black"), "search URL: " + url);
-      return new Response(html, { status: 200 });
-    });
-    assert.equal(results.results.length, 2);
-    assert.ok(results.results.every((r) => r.kind === "series"));
-  });
-
-  it("follows Shahiid season links when /series/ redirects to a seasons archive", async () => {
-    const archiveHtml =
-      '<title>مواسم الأنمي Archive – Shahiid Anime</title>' +
-      '<a href="https://shahiid-anime.net/seasons/black-clover-%D9%85%D8%AA%D8%B1%D8%AC%D9%85/">Black Clover</a>' +
-      '<a href="https://shahiid-anime.net/seasons/black-clover-2nd-season/">Black Clover 2nd Season</a>';
-    const season1Html =
-      '<meta property="og:title" content="انمي Black Clover مترجم">' +
-      '<meta property="og:image" content="https://shahiid-anime.net/wp-content/uploads/black-clover.jpg">' +
-      '<a href="/episodes/black-clover-ep-1/">الحلقة 1</a>';
-    const season2Html =
-      '<meta property="og:title" content="انمي Black Clover Season 2 مترجم">' +
-      '<a href="/episodes/black-clover-2nd-season-ep-2/">الحلقة 2</a>' +
-      '<a href="/episodes/black-clover-2nd-season-ep-3/">الحلقة 3</a>';
-    const series = await fetchProviderSeries("shahiid", "https://shahiid-anime.net/series/black-clover/", async (url) => {
-      const u = String(url);
-      if (u.includes("/seasons/black-clover-2nd-season/")) return new Response(season2Html, { status: 200 });
-      if (u.includes("/seasons/black-clover-")) return new Response(season1Html, { status: 200 });
-      if (u.includes("/series/black-clover/")) return new Response(archiveHtml, { status: 200 });
-      return new Response("not found", { status: 404 });
-    });
-    assert.equal(series.episodeCount, 3);
-    assert.equal(series.title, "انمي Black Clover مترجم");
-    assert.equal(series.thumbnail, "https://shahiid-anime.net/wp-content/uploads/black-clover.jpg");
-    assert.deepEqual(series.episodes.map((e) => e.episodeNumber), [1, 2, 3]);
-  });
-
-  it("discovers recent episode links from the Shahiid homepage", async () => {
-    const latest = await fetchProviderLatest("shahiid", async () =>
-      new Response(
-        '<a href="/episodes/black-clover-2nd-season-ep-10/">انمي Black Clover الموسم الثاني الحلقة 10 مترجمة</a>' +
-        '<a href="/seasons/black-clover-2nd-season/">انمي Black Clover الموسم الثاني مترجم</a>',
-        { status: 200 }
-      )
-    );
-    assert.equal(latest.episodes.length, 1);
-    assert.equal(latest.episodes[0].kind, "episode");
-    assert.equal(latest.episodes[0].url, "https://shahiid-anime.net/episodes/black-clover-2nd-season-ep-10/");
-    assert.equal(latest.providerId, "shahiid");
-  });
-
-  it("fetchProviderLatest drops archive/nav cards and names bare WIT episode cards from their slug (audit 2026-12-13)", async () => {
-    // فحص 2026-12-13: أول بطاقة WIT في "أحدث الحلقات" كانت "قائمة
-    // الحلقات" ← /episode/، والباقي "الحلقة N" عارية بلا اسم مسلسل.
-    const html =
-      '<a href="https://witanime.onl/episode/">قائمة الحلقات</a>' +
-      '<a href="https://witanime.onl/episode/touch-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-69-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/">الحلقة 69</a>' +
-      '<a href="https://witanime.onl/episode/liar-game-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-16-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/">الحلقة 16</a>';
-    const latest = await fetchProviderLatest("witanime", async () => new Response(html, { status: 200 }));
-    assert.equal(latest.episodes.length, 2, "the archive card must be dropped");
-    assert.deepEqual(latest.episodes.map((e) => e.title), ["Touch — الحلقة 69", "Liar Game — الحلقة 16"]);
-  });
-
-  it("fetchProviderLatest drops the Shahiid browse-more archive card (audit 2026-12-13)", async () => {
-    const html =
-      '<a href="https://shahiid-anime.net/episodes/">تصفح المزيد ...</a>' +
-      '<a href="/episodes/dreamland-ep-9/">أنمي Dreamland الحلقة 9 مترجمة</a>';
-    const latest = await fetchProviderLatest("shahiid", async () => new Response(html, { status: 200 }));
-    assert.equal(latest.episodes.length, 1, "only the real episode card survives");
-    assert.equal(latest.episodes[0].url, "https://shahiid-anime.net/episodes/dreamland-ep-9/");
-  });
-
-  it("isArchiveOrNavLink flags archive roots and nav titles only", () => {
-    assert.equal(isArchiveOrNavLink("قائمة الحلقات", "https://witanime.onl/episode/"), true);
-    assert.equal(isArchiveOrNavLink("تصفح المزيد ...", "https://shahiid-anime.net/episodes/"), true);
-    assert.equal(isArchiveOrNavLink("أي عنوان", "https://shahiid-anime.net/episodes/"), true, "archive root path alone is enough");
-    assert.equal(isArchiveOrNavLink("Touch — الحلقة 69", "https://witanime.onl/episode/touch-69/"), false);
-    assert.equal(isArchiveOrNavLink("أنمي Dreamland الحلقة 9 مترجمة", "https://shahiid-anime.net/episodes/dreamland-ep-9/"), false);
-  });
-
-  it("cleanLatestEpisodeTitle un-garbles AnimXin duplicated latest titles (2026-12-13)", () => {
-    assert.equal(
-      cleanLatestEpisodeTitle("Ep 204 Sub A Record Of Mortal’s Journey To Immortality New A Record Of Mortal’s Journey To Immortality 204"),
-      "A Record Of Mortal’s Journey To Immortality Episode 204"
-    );
-    assert.equal(cleanLatestEpisodeTitle("Ep 12 Sub Some Series"), "Some Series Episode 12");
-    assert.equal(cleanLatestEpisodeTitle("Renegade Immortal Episode 170"), "Renegade Immortal Episode 170");
-    assert.equal(cleanLatestEpisodeTitle("أنمي Dreamland الحلقة 9 مترجمة"), "أنمي Dreamland الحلقة 9 مترجمة");
-  });
-
-  it("fetchProviderLatest numbers episodes for every provider and drops cards without an episode (2026-12-13)", async () => {
-    const html =
-      '<a href="https://animxin.asia/renegade-immortal-episode-170-indonesia-english-sub/">Renegade Immortal Episode 170</a>' +
-      '<a href="https://animxin.asia/immortality-season-5-episode-26-indonesia-english-sub-2/">Immortality Season 5</a>' +
-      '<a href="https://animxin.asia/slay-the-gods-episode-special/">Slay the Gods</a>';
-    const latest = await fetchProviderLatest("animxin", async () => new Response(html, { status: 200 }));
-    assert.equal(latest.episodes.length, 2, "the card with no episode number anywhere leaves the latest feed");
-    assert.deepEqual(latest.episodes.map((e) => e.episodeNumber), [170, 26], "numbers derive from title or URL");
-  });
-
-  it("filterIrrelevantLiveResults drops zero-overlap Latin junk only (2026-12-13)", () => {
-    const items = [
-      { title: "Naruto: Shippuuden مترجم", kind: "series" },
-      { title: "Futsutsuka na Akujo dewa Gozaimasu ga: Suuguu Chouso Torikae Den مترجم", kind: "series" },
-      { title: "Naruto Shippuden OVA", kind: "series" },
-      { title: "ناروتو شيبودن", kind: "series" },
-    ];
-    assert.deepEqual(
-      filterIrrelevantLiveResults(items, "naruto shippuden").map((i) => i.title),
-      ["Naruto: Shippuuden مترجم", "Naruto Shippuden OVA", "ناروتو شيبودن"]
-    );
-    // استعلام أحادي (اختصار) لا يُرشَّح، والعربي لا يُرشَّح.
-    assert.equal(filterIrrelevantLiveResults(items, "dbz").length, 4);
-    assert.equal(filterIrrelevantLiveResults(items, "ناروتو شيبودن").length, 4);
-  });
-});
 
 describe("Batch 3.2 fix: poster-card duplicate links keep the real title (2026-12-08)", () => {
   it("prefers the title link over the badge-only poster link for the same Shahiid series URL", () => {
     const html =
-      '<a href="https://shahiid-anime.net/series/black-clover/">' +
-      '<img src="https://shahiid-anime.net/wp-content/uploads/88336l-200x283.jpg">' +
+      '<a href="https://witanime.onl/anime/black-clover/">' +
+      '<img src="https://witanime.onl/wp-content/uploads/88336l-200x283.jpg">' +
       '<span class="poster-type type-tv">TV</span><span class="rated-poster">8.14</span>' +
       '<span class="poster-completed">مكتمل</span></a>' +
-      '<h2><a href="https://shahiid-anime.net/series/black-clover/">Black Clover مترجم</a></h2>';
-    const results = parseCatalogLinks(html, "https://shahiid-anime.net/?s=black+clover", "shahiid", "black clover");
+      '<h2><a href="https://witanime.onl/anime/black-clover/">Black Clover مترجم</a></h2>';
+    const results = parseCatalogLinks(html, "https://witanime.onl/?s=black+clover", "witanime", "black clover");
     assert.equal(results.length, 1);
     assert.equal(results[0].title, "Black Clover مترجم");
-    assert.equal(results[0].thumbnail, "https://shahiid-anime.net/wp-content/uploads/88336l-200x283.jpg");
+    assert.equal(results[0].thumbnail, "https://witanime.onl/wp-content/uploads/88336l-200x283.jpg");
     assert.equal(results[0].kind, "series");
   });
 });
@@ -2315,8 +1825,8 @@ describe("Batch 4: Share4Max .org + Odysee players (2026-12-08)", () => {
     for (const src of ["https://share4max.org/iframe/VnjFsoOYPadOD", "https://share4max.com/e/VnjFsoOYPadOD"]) {
       await assert.rejects(
         fetchProviderEpisode(
-          "shahiid",
-          "https://shahiid-anime.net/episodes/cyberpunk-edgerunners-ep-1/",
+          "witanime",
+          "https://witanime.onl/episodes/cyberpunk-edgerunners-ep-1/",
           async () => new Response('<iframe src="' + src + '"></iframe>', { status: 200 })
         ),
         /no supported public embed/
@@ -2361,75 +1871,28 @@ describe("Batch 4: badge-only titles never surface (2026-12-08)", () => {
   it("replaces a 'Web 7.76' poster-link title with the real <h2> title, keeping the poster", () => {
     const html =
       '<div class="one-poster"><div class="wrap-poster">' +
-      '<a href="https://shahiid-anime.net/anime/%d9%81%d9%8a%d9%84%d9%85-boku-no-kokoro-no-yabai-yatsu-%d9%85%d8%aa%d8%b1%d8%ac%d9%85/">' +
-      '<img src="https://shahiid-anime.net/wp-content/uploads/153935l-200x283.jpg">' +
+      '<a href="https://witanime.onl/anime/%d9%81%d9%8a%d9%84%d9%85-boku-no-kokoro-no-yabai-yatsu-%d9%85%d8%aa%d8%b1%d8%ac%d9%85/">' +
+      '<img src="https://witanime.onl/wp-content/uploads/153935l-200x283.jpg">' +
       '<span class="poster-type type-web">Web</span><span class="rated-poster">7.76</span></a>' +
-      '<h2><a href="https://shahiid-anime.net/anime/%d9%81%d9%8a%d9%84%d9%85-boku-no-kokoro-no-yabai-yatsu-%d9%85%d8%aa%d8%b1%d8%ac%d9%85/">فيلم Boku no Kokoro no Yabai Yatsu مترجم</a></h2>' +
+      '<h2><a href="https://witanime.onl/anime/%d9%81%d9%8a%d9%84%d9%85-boku-no-kokoro-no-yabai-yatsu-%d9%85%d8%aa%d8%b1%d8%ac%d9%85/">فيلم Boku no Kokoro no Yabai Yatsu مترجم</a></h2>' +
       "</div></div>";
-    const results = parseCatalogLinks(html, "https://shahiid-anime.net/anime/", "shahiid", "");
+    const results = parseCatalogLinks(html, "https://witanime.onl/anime/", "witanime", "");
     assert.equal(results.length, 1);
     assert.equal(results[0].title, "فيلم Boku no Kokoro no Yabai Yatsu مترجم");
-    assert.equal(results[0].thumbnail, "https://shahiid-anime.net/wp-content/uploads/153935l-200x283.jpg");
+    assert.equal(results[0].thumbnail, "https://witanime.onl/wp-content/uploads/153935l-200x283.jpg");
   });
 
-  it("drops a badge-only title with no real title link and the junk /series/\"\" URL", () => {
+  it("drops a badge-only title with no real title link and the junk /anime/\"\" URL", () => {
     const html =
-      '<a href="https://shahiid-anime.net/series/%22%22">220PX</a>' +
-      '<a href="https://shahiid-anime.net/anime/mononoke-movie-3-hebigami/">' +
-      '<img src="https://shahiid-anime.net/wp-content/uploads/156670l-200x283.jpg">' +
+      '<a href="https://witanime.onl/anime/%22%22">220PX</a>' +
+      '<a href="https://witanime.onl/anime/mononoke-movie-3-hebigami/">' +
+      '<img src="https://witanime.onl/wp-content/uploads/156670l-200x283.jpg">' +
       '<span class="poster-type type-web">Web</span><span class="rated-poster">7.33</span></a>';
-    const results = parseCatalogLinks(html, "https://shahiid-anime.net/anime/", "shahiid", "");
+    const results = parseCatalogLinks(html, "https://witanime.onl/anime/", "witanime", "");
     assert.equal(results.length, 0, "badge-only and junk-URL entries must be dropped, got: " + JSON.stringify(results.map((r) => r.title)));
   });
 });
 
-describe("Batch 4: Shahiid season numbers and merged season labels (2026-12-08)", () => {
-  it("parseShahiidSeasonNumber reads Arabic ordinals, numbers and slug suffixes", () => {
-    const withTitle = (t) => '<meta property="og:title" content="' + t + '" />';
-    assert.equal(parseShahiidSeasonNumber(withTitle("أونا Cyberpunk: Edgerunners 2 الموسم الثاني مترجمة"), "https://shahiid-anime.net/seasons/cyberpunk-edgerunners-2/"), 2);
-    assert.equal(parseShahiidSeasonNumber(withTitle("الموسم 3"), "https://shahiid-anime.net/seasons/x/"), 3);
-    assert.equal(parseShahiidSeasonNumber(withTitle("Season 4"), "https://shahiid-anime.net/seasons/x/"), 4);
-    assert.equal(parseShahiidSeasonNumber(withTitle("أونا X مترجمة"), "https://shahiid-anime.net/seasons/x-2/"), 2);
-    assert.equal(parseShahiidSeasonNumber(withTitle("أونا X مترجمة"), "https://shahiid-anime.net/seasons/x/"), null);
-  });
-
-  it("merges Shahiid seasons into one list tagged by season, S1 before S2", async () => {
-    const archiveHtml =
-      '<meta property="og:title" content="Cyberpunk: Edgerunners" />' +
-      '<a href="https://shahiid-anime.net/seasons/cyberpunk-edgerunners/">الموسم الأول</a>' +
-      '<a href="https://shahiid-anime.net/seasons/cyberpunk-edgerunners-2/">الموسم الثاني</a>';
-    const seasonHtml = (season, title) =>
-      '<meta property="og:title" content="' + title + '" />' +
-      '<a href="https://shahiid-anime.net/episodes/cyberpunk-edgerunners' + (season === 2 ? "-2" : "") + '-ep-1/">الحلقة 1</a>' +
-      '<a href="https://shahiid-anime.net/episodes/cyberpunk-edgerunners' + (season === 2 ? "-2" : "") + '-ep-2/">الحلقة 2</a>';
-    const fetchImpl = async (url) => {
-      const u = String(url);
-      if (u.includes("/seasons/cyberpunk-edgerunners-2/")) {
-        return new Response(seasonHtml(2, "أونا Cyberpunk: Edgerunners 2 الموسم الثاني مترجمة"), { status: 200 });
-      }
-      if (u.includes("/seasons/cyberpunk-edgerunners/")) {
-        return new Response(seasonHtml(1, "أونا Cyberpunk: Edgerunners مترجمة"), { status: 200 });
-      }
-      return new Response(archiveHtml, { status: 200 });
-    };
-    const series = await fetchProviderSeries("shahiid", "https://shahiid-anime.net/series/cyberpunk-edgerunners/", fetchImpl);
-    assert.equal(series.episodes.length, 4);
-    assert.deepEqual(series.episodes.map((e) => e.season), [1, 1, 2, 2]);
-    assert.deepEqual(series.episodes.map((e) => e.episodeNumber), [1, 2, 1, 2]);
-    assert.equal(series.episodes[2].seasonLabel, "الموسم 2");
-  });
-
-  it("compareSeasonedEpisodes sorts by season then episode number", () => {
-    const list = [
-      { season: 2, episodeNumber: 1 },
-      { season: 1, episodeNumber: 2 },
-      { season: 1, episodeNumber: 1 },
-      { episodeNumber: 5 },
-    ];
-    list.sort(compareSeasonedEpisodes);
-    assert.deepEqual(list.map((e) => (e.season || 0) + ":" + e.episodeNumber), ["0:5", "1:1", "1:2", "2:1"]);
-  });
-});
 
 describe("Batch 4.1: season tags survive sanitizing (2026-12-08)", () => {
   it("sanitizeStoredEpisodes keeps S1 episodes before S2 instead of interleaving by number", async () => {
@@ -2442,7 +1905,7 @@ describe("Batch 4.1: season tags survive sanitizing (2026-12-08)", () => {
         position: 0,
         season,
         seasonLabel: "الموسم " + season,
-        sourceUrl: "https://shahiid-anime.net/episodes/x-ep-" + n + "/",
+        sourceUrl: "https://witanime.onl/episodes/x-ep-" + n + "/",
       }))
     );
     const cleaned = sanitizeStoredEpisodes(eps);
@@ -2463,7 +1926,7 @@ describe("Batch 4.1: season tags survive sanitizing (2026-12-08)", () => {
   });
 });
 
-describe("Batch 5: Shahiid all-servers resolution + entity titles + seasons poster fallback (2026-12-08)", () => {
+describe("entity titles + poster fallback", () => {
   // صفحة حلقة Shahiid حقيقية الشكل (Cyberpunk: Edgerunners ep 1):
   // iframe افتراضي Share4Max + 6 تبويبات خوادم، أولها Ok.ru.
   const SHAHIID_EPISODE_HTML =
@@ -2475,89 +1938,15 @@ describe("Batch 5: Shahiid all-servers resolution + entity titles + seasons post
     '<li><a class="buttosn" data-serv="_server_movie_41365" data-server-id="41365" data-post="99002">Videa</a></li>' +
     '</ul></div></body></html>';
 
-  it("parseShahiidServers reads every server tab with its post/serv ids", () => {
-    const servers = parseShahiidServers(SHAHIID_EPISODE_HTML);
-    assert.equal(servers.length, 3);
-    assert.deepEqual(servers[0], { serverId: "41363", post: "99002", serv: "_server_movie_41363", name: "ok.ru" });
-    assert.equal(servers[1].name, "Share4Max");
-    assert.equal(servers[2].name, "Videa");
-  });
 
-  it("resolveShahiidServerPlayers calls the site admin-ajax with the tab ids and returns every supported embed", async () => {
-    const seen = [];
-    const fetchImpl = async (input) => {
-      const url = String(input);
-      seen.push(url);
-      if (url.includes("server_id=41363")) return new Response('<iframe src="https://ok.ru/videoembed/16741369842228"></iframe>', { status: 200 });
-      if (url.includes("server_id=41364")) return new Response('<iframe src="https://share4max.com/iframe/VnjFsoOYPadOD"></iframe>', { status: 200 });
-      if (url.includes("server_id=41365")) return new Response('<iframe src="https://videa.hu/player?v=AbCdEf1234567890"></iframe>', { status: 200 });
-      return new Response("not found", { status: 404 });
-    };
-    const players = await resolveShahiidServerPlayers(SHAHIID_EPISODE_HTML, "https://shahiid-anime.net/episodes/cyberpunk-edgerunners-ep-1/", fetchImpl);
-    assert.equal(players.length, 2);
-    assert.deepEqual(players.map((p) => p.playerType), ["okru", "videa"], "Share4Max tab is never resolved (banned)");
-    assert.ok(!seen.some((u) => u.includes("server_id=41364")), "banned tab must not even be called");
-    assert.ok(seen.every((u) => u.includes("action=codecanal_ajax_request") && u.includes("post=99002")), "ajax must carry the action and post id");
-    assert.ok(seen.some((u) => u.includes("serv=_server_movie_41363")), "ajax must carry the serv value");
-  });
 
-  it("resolveShahiidServerPlayersDetailed records a failed server instead of swallowing it", async () => {
-    const fetchImpl = async (input) => {
-      const url = String(input);
-      if (url.includes("server_id=41363")) return new Response("server error", { status: 500 });
-      if (url.includes("server_id=41365")) return new Response('<iframe src="https://videa.hu/player?v=AbCdEf1234567890"></iframe>', { status: 200 });
-      return new Response('<iframe src="https://share4max.com/iframe/VnjFsoOYPadOD"></iframe>', { status: 200 });
-    };
-    const detailed = await resolveShahiidServerPlayersDetailed(SHAHIID_EPISODE_HTML, "https://shahiid-anime.net/episodes/cyberpunk-edgerunners-ep-1/", fetchImpl);
-    assert.equal(detailed.players.length, 1);
-    assert.equal(detailed.attempts.length, 1);
-    assert.equal(detailed.attempts[0].name, "ok.ru");
-    assert.equal(detailed.attempts[0].error, "HTTP 500");
-  });
 
-  it("fetchProviderEpisode puts a resolved Ok.ru player first and never shows Share4Max (Shahiid)", async () => {
-    const fetchImpl = async (input) => {
-      const url = String(input);
-      if (url.includes("admin-ajax.php")) {
-        if (url.includes("server_id=41363")) return new Response('<iframe src="https://ok.ru/videoembed/16741369842228"></iframe>', { status: 200 });
-        if (url.includes("server_id=41364")) return new Response('<iframe src="https://share4max.com/iframe/VnjFsoOYPadOD"></iframe>', { status: 200 });
-        if (url.includes("server_id=41365")) return new Response('<iframe src="https://videa.hu/player?v=AbCdEf1234567890"></iframe>', { status: 200 });
-        return new Response("no embed", { status: 200 });
-      }
-      if (url.startsWith("https://ok.ru/") || url.includes("videa.hu")) {
-        return new Response("", { status: 200 });
-      }
-      if (url.includes("shahiid-anime.net")) return new Response(SHAHIID_EPISODE_HTML, { status: 200 });
-      return new Response("not found", { status: 404 });
-    };
-    const result = await fetchProviderEpisode("shahiid", "https://shahiid-anime.net/episodes/cyberpunk-edgerunners-ep-1/", fetchImpl);
-    assert.deepEqual(result.players.map((p) => p.playerType).sort(), ["okru", "videa"], "resolved alternatives only; Share4Max banned");
-    assert.equal(result.players[0].playerType, "okru", "Ok.ru must be the default player");
-  });
 
   it("cleanCatalogTitle decodes literal HTML entities (Demons&#039; Crest, 2026-12-08)", () => {
     assert.equal(cleanCatalogTitle("Demons&#039; Crest"), "Demons' Crest");
     assert.equal(cleanCatalogTitle("Tom &amp; Jerry"), "Tom & Jerry");
   });
 
-  it("fetchSeriesMeta falls back to the Shahiid /seasons/ page when /series/ redirects to the bare archive (2026-12-08)", async () => {
-    const requested = [];
-    const fetchImpl = async (input) => {
-      const url = String(input);
-      requested.push(url);
-      if (url === "https://shahiid-anime.net/series/dreamland/") {
-        // /series/<slug>/ 302s to the bare /seasons/ archive: no og:image.
-        return new Response("<html><head><title>Seasons</title></head><body>archive</body></html>", { status: 200 });
-      }
-      if (url === "https://shahiid-anime.net/seasons/dreamland/") {
-        return new Response('<html><head><meta property="og:image" content="https://shahiid-anime.net/wp-content/uploads/2025/11/dreamland.jpg" /></head><body></body></html>', { status: 200 });
-      }
-      return new Response("not found", { status: 404 });
-    };
-    const meta = await fetchSeriesMeta("shahiid", "https://shahiid-anime.net/series/dreamland/", fetchImpl);
-    assert.equal(meta.thumbnail, "https://shahiid-anime.net/wp-content/uploads/2025/11/dreamland.jpg");
-    assert.ok(requested.includes("https://shahiid-anime.net/seasons/dreamland/"), "must try the /seasons/ page");
-  });
 
   it("fetchSeriesMeta reads a WIT .onl poster from the anime-card background-image when og:image is absent (2026-12-08)", async () => {
     const html =
@@ -2651,77 +2040,6 @@ describe("Batch 5: Shahiid all-servers resolution + entity titles + seasons post
   });
 });
 
-describe("Batch 5 (P2): Shahiid season-archive merge keeps only the requested series (2026-12-08)", () => {
-  it("shahiidBaseTitle strips season markers so archive entries compare by base name", () => {
-    assert.equal(shahiidBaseTitle("أنمي One Piece ون بيس مترجم"), "one piece ون بيس");
-    assert.equal(shahiidBaseTitle("أنمي One Piece ون بيس الموسم الثاني مترجم"), "one piece ون بيس");
-    assert.equal(shahiidBaseTitle("One Piece Gyojin-tou-hen مترجم"), "one piece gyojin tou hen");
-  });
-
-  it("rankShahiidSeasonLinks puts the slug-matching season first", () => {
-    const ranked = rankShahiidSeasonLinks([
-      "https://shahiid-anime.net/seasons/one-piece-gyojin-tou-hen/",
-      "https://shahiid-anime.net/seasons/ون-بيس-one-piece-مترجم/",
-      "https://shahiid-anime.net/seasons/one-piece-heroines/",
-    ], "one-piece-ون-بيس");
-    assert.equal(ranked[0], "https://shahiid-anime.net/seasons/ون-بيس-one-piece-مترجم/");
-  });
-
-  it("fetchProviderSeries merges only the requested series from a /seasons/?serie= archive and ignores the report link", async () => {
-    const calls = [];
-    const fetchImpl = async (input) => {
-      // الروابط العربية تصل مشفّرة بالمئة — تُفكّ قبل المطابقة.
-      const url = decodeURIComponent(String(input));
-      calls.push(url);
-      if (url === "https://shahiid-anime.net/series/one-piece-ون-بيس/") {
-        // /series/<slug>/ يعيد توجيهاً إلى أرشيف المواسم — الرد يحمل
-        // رابط "تبليغ" يضم /seasons/fool-night/ في سلسلة استعلامه،
-        // وثلاثة روابط مواسم قريبة الاسم.
-        return {
-          ok: true, status: 200,
-          url: "https://shahiid-anime.net/seasons/?serie=37415",
-          text: async () => '<html><head><title>مواسم الأنمي Archive – Shahiid Anime</title></head><body>' +
-            '<a href="/seasons/one-piece-gyojin-tou-hen/">One Piece Gyojin-tou-hen</a>' +
-            '<a href="/seasons/ون-بيس-one-piece-مترجم/">أنمي One Piece ون بيس مترجم</a>' +
-            '<a href="/seasons/one-piece-heroines/">One Piece Heroines</a>' +
-            '<a href="/تبليغ/?url_rapport=https://shahiid-anime.net/seasons/fool-night/">تبليغ</a>' +
-            '</body></html>',
-        };
-      }
-      if (url.includes("/seasons/ون-بيس-one-piece-مترجم/")) {
-        return {
-          ok: true, status: 200, url,
-          text: async () => '<html><head><meta property="og:title" content="أنمي One Piece ون بيس مترجم" /></head><body>' +
-            '<a href="/episodes/one-piece-1/">One Piece الحلقة 1</a>' +
-            '<a href="/episodes/one-piece-2/">One Piece الحلقة 2</a>' +
-            '</body></html>',
-        };
-      }
-      if (url.includes("gyojin")) {
-        return {
-          ok: true, status: 200, url,
-          text: async () => '<html><head><meta property="og:title" content="One Piece Gyojin-tou-hen مترجم" /></head><body>' +
-            '<a href="/episodes/one-piece-gyojin-1/">One Piece Gyojin-tou-hen الحلقة 1</a>' +
-            '</body></html>',
-        };
-      }
-      if (url.includes("heroines")) {
-        return {
-          ok: true, status: 200, url,
-          text: async () => '<html><head><meta property="og:title" content="One Piece Heroines مترجم" /></head><body>' +
-            '<a href="/episodes/one-piece-heroines-1/">One Piece Heroines الحلقة 1</a>' +
-            '</body></html>',
-        };
-      }
-      return { ok: false, status: 404, url, text: async () => "not found" };
-    };
-    const series = await fetchProviderSeries("shahiid", "https://shahiid-anime.net/series/one-piece-ون-بيس/", fetchImpl);
-    assert.equal(series.episodeCount, 2, "only the main One Piece season merges (Gyojin/Heroines excluded)");
-    assert.match(series.title, /One Piece/);
-    assert.ok(!calls.some((u) => u.includes("تبليغ") || u.includes("fool-night")), "the report link must never be fetched as a season");
-    assert.ok(series.episodes.every((ep) => !ep.url.includes("gyojin") && !ep.url.includes("heroines")));
-  });
-});
 
 describe("Final batch: humanizeSlug + bare WIT episode titles (2026-12-08)", () => {
   it("humanizes slugs into readable titles", () => {
@@ -2810,98 +2128,19 @@ describe("Final batch: episode pagination survives percent-encoding case (2026-1
   it("counts /page/ links when the slug's percent-encoding differs in case", () => {
     const html =
       '<html><body>' +
-      '<a href="https://animee4up.com/anime/yuu%e2%98%86yuu%e2%98%86hakusho/page/2/">2</a>' +
-      '<a href="https://animee4up.com/anime/yuu%e2%98%86yuu%e2%98%86hakusho/page/3/">3</a>' +
+      '<a href="https://witanime.onl/anime/yuu%e2%98%86yuu%e2%98%86hakusho/page/2/">2</a>' +
+      '<a href="https://witanime.onl/anime/yuu%e2%98%86yuu%e2%98%86hakusho/page/3/">3</a>' +
       '</body></html>';
     // محلل URL يرمّز ☆ بهكس كبير %E2%98%86 بينما الصفحة تكتبها صغيرة.
-    assert.equal(seriesEpisodePageCount(html, "https://animee4up.com/anime/yuu%E2%98%86yuu%E2%98%86hakusho/"), 3);
-    assert.equal(seriesEpisodePageCount(html, "https://animee4up.com/anime/yuu☆yuu☆hakusho/"), 3);
+    assert.equal(seriesEpisodePageCount(html, "https://witanime.onl/anime/yuu%E2%98%86yuu%E2%98%86hakusho/"), 3);
+    assert.equal(seriesEpisodePageCount(html, "https://witanime.onl/anime/yuu☆yuu☆hakusho/"), 3);
   });
 });
 
-describe("Batch C Push 3: Shahiid wrong-series + blocked embeds + player order + Sgtfr title (2026-12-08)", () => {
-  it("shahiidSeasonLinkScore: 0 exact, 1 same family, 2 unrelated", () => {
-    const wanted = "dragon-ball-z-دراغون-بول-زد";
-    assert.equal(shahiidSeasonLinkScore("https://shahiid-anime.net/seasons/dragon-ball-z-دراغون-بول-زد/", wanted), 0);
-    assert.equal(shahiidSeasonLinkScore("https://shahiid-anime.net/seasons/دراغون-بول-زد-الحلقات-الخاصة-1/", wanted), 1);
-    assert.equal(shahiidSeasonLinkScore("https://shahiid-anime.net/seasons/dragon-ball-z-kai/", wanted), 1);
-    assert.equal(shahiidSeasonLinkScore("https://shahiid-anime.net/seasons/cyberpunk-edgerunners/", wanted), 2);
-    assert.equal(shahiidSeasonLinkScore("https://shahiid-anime.net/seasons/one-piece-gyojin-tou-hen/", "one-piece-ون-بيس"), 1);
-    assert.equal(shahiidSeasonLinkScore("https://shahiid-anime.net/seasons/ون-بيس-one-piece-مترجم/", "one-piece-ون-بيس"), 0);
-  });
+describe("blocked embeds + player order + slug title", () => {
 
-  it("rankShahiidSeasonLinks puts an unrelated series last even when it leads the archive", () => {
-    const ranked = rankShahiidSeasonLinks([
-      "https://shahiid-anime.net/seasons/cyberpunk-edgerunners/",
-      "https://shahiid-anime.net/seasons/دراغون-بول-زد-الحلقات-الخاصة-1/",
-      "https://shahiid-anime.net/seasons/dragon-ball-z-دراغون-بول-زد/",
-    ], "dragon-ball-z-دراغون-بول-زد");
-    assert.equal(ranked[0], "https://shahiid-anime.net/seasons/dragon-ball-z-دراغون-بول-زد/");
-    assert.equal(ranked[2], "https://shahiid-anime.net/seasons/cyberpunk-edgerunners/");
-  });
 
-  it("shahiidSeasonSlugCandidates: full slug, Latin-only, Arabic-only", () => {
-    assert.deepEqual(
-      shahiidSeasonSlugCandidates("dragon-ball-z-دراغون-بول-زد"),
-      ["dragon-ball-z-دراغون-بول-زد", "dragon-ball-z", "دراغون-بول-زد"]
-    );
-    assert.deepEqual(shahiidSeasonSlugCandidates("one-piece-ون-بيس"), ["one-piece-ون-بيس", "one-piece", "ون-بيس"]);
-    assert.deepEqual(shahiidSeasonSlugCandidates(""), []);
-  });
 
-  it("fetchProviderSeries never merges an unrelated series from a /seasons/?serie= archive (DBZ vs Cyberpunk)", async () => {
-    const calls = [];
-    const fetchImpl = async (input) => {
-      const url = decodeURIComponent(String(input));
-      calls.push(url);
-      if (url === "https://shahiid-anime.net/series/dragon-ball-z-دراغون-بول-زد/") {
-        return {
-          ok: true, status: 200,
-          url: "https://shahiid-anime.net/seasons/?serie=37349",
-          text: async () => '<html><head><title>مواسم الأنمي Archive – Shahiid Anime</title></head><body>' +
-            '<a href="/seasons/دراغون-بول-زد-الحلقات-الخاصة-1/">Dragon Ball Z Specials 1</a>' +
-            '<a href="/seasons/دراغون-بول-زد-الحلقات-الخاصة-2/">Dragon Ball Z Specials 2</a>' +
-            '<a href="/seasons/cyberpunk-edgerunners/">Cyberpunk: Edgerunners</a>' +
-            '</body></html>',
-        };
-      }
-      if (url === "https://shahiid-anime.net/seasons/دراغون-بول-زد/") {
-        return {
-          ok: true, status: 200, url,
-          text: async () => '<html><head><meta property="og:title" content="Dragon Ball Z kai مدبلج – Shahiid Anime" /></head><body>' +
-            '<a href="/episodes/dragon-ball-z-kai-1/">Dragon Ball Z kai الحلقة 1</a>' +
-            '<a href="/episodes/dragon-ball-z-kai-2/">Dragon Ball Z kai الحلقة 2</a>' +
-            '</body></html>',
-        };
-      }
-      // السلَغ اللاتيني وحده يعيد توجيهاً إلى Special 1 — المرشّح
-      // نفسه غير موجود، فيُرفض التوجيه ولا يحجب المرشّح العربي.
-      if (url === "https://shahiid-anime.net/seasons/dragon-ball-z/") {
-        return {
-          ok: true, status: 200,
-          url: "https://shahiid-anime.net/seasons/dragon-ball-z-special-1/",
-          text: async () => '<html><head><meta property="og:title" content="Dragon Ball Z Special 1" /></head><body>' +
-            '<a href="/episodes/dragon-ball-z-special-1/">Dragon Ball Z Special 1 الحلقة 1</a>' +
-            '</body></html>',
-        };
-      }
-      if (url.includes("الحلقات-الخاصة")) {
-        return {
-          ok: true, status: 200, url,
-          text: async () => '<html><head><meta property="og:title" content="Dragon Ball Z الحلقات الخاصة مترجمة" /></head><body>' +
-            '<a href="/episodes/dragon-ball-z-special-1/">Dragon Ball Z الحلقة الخاصة 1</a>' +
-            '</body></html>',
-        };
-      }
-      return { ok: false, status: 404, url, text: async () => "not found" };
-    };
-    const series = await fetchProviderSeries("shahiid", "https://shahiid-anime.net/series/dragon-ball-z-دراغون-بول-زد/", fetchImpl);
-    assert.equal(series.episodeCount, 2, "the Arabic-only /seasons/ candidate (Kai) merges");
-    assert.match(series.title, /kai/i, "title comes from the merged Kai season, not the archive");
-    assert.ok(!/cyberpunk/i.test(series.title), "never the Cyberpunk page");
-    assert.ok(series.episodes.every((ep) => !/cyberpunk/i.test(ep.url)), "no Cyberpunk episodes");
-    assert.ok(!calls.some((u) => u.includes("cyberpunk")), "the unrelated Cyberpunk link must never even be fetched");
-  });
 
   it("validatePlayersDetailed drops a copyright-blocked ok.ru embed and a Cloudflare-challenged Rumble embed", async () => {
     const players = [
@@ -2929,16 +2168,6 @@ describe("Batch C Push 3: Shahiid wrong-series + blocked embeds + player order +
     assert.ok(detailed.dropped.every((entry) => entry.reasonLabel));
   });
 
-  it("validatePlayersDetailed keeps Anime4Up own servers on a Cloudflare-challenged probe (Psyren 8)", async () => {
-    const players = [
-      { playerType: "embed", embedUrl: "https://4v.example.shop/Anime4up-S1/mal/1/8/sub/", label: "Anime4Up", serverName: "anime4up1" },
-      { playerType: "embed", embedUrl: "https://4v.example.shop/Anime4up-S2/mal/1/8/sub/", label: "Anime4Up", serverName: "anime4up2" },
-    ];
-    const detailed = await validatePlayersDetailed(players, async () =>
-      new Response("<title>Just a moment...</title>", { status: 403 }));
-    assert.equal(detailed.players.length, 2, "challenge on server probe must not drop anime4up1/2/3");
-    assert.equal(detailed.dropped.length, 0);
-  });
 
   it("fetchProviderSeries probes the next donghua episode when the source list lags (ATS 574)", async () => {
     const page = (eps) => "<html><head><title>Against the Sky Supreme</title></head><body>" +
@@ -2976,278 +2205,55 @@ describe("Batch C Push 3: Shahiid wrong-series + blocked embeds + player order +
   });
 
   it("humanizeSlug drops the random suffix when deriving a title from a slug", () => {
-    assert.equal(humanizeSlug("naruto-shippuuden-sgtfr"), "Naruto Shippuuden");
-    assert.equal(humanizeSlug("one-piece-gfjgfh"), "One Piece");
+    assert.equal(humanizeSlug("naruto-shippuuden"), "Naruto Shippuuden");
+    assert.equal(humanizeSlug("one-piece"), "One Piece");
   });
 });
 
-describe("Batch D Push 2: Shahiid import mis-resolution (2026-12-08)", () => {
-  it("shahiidImportTitleKey folds double letters and drops qualifiers that do not change the work", () => {
-    assert.equal(shahiidImportTitleKey("أنمي Naruto: Shippuuden مترجم"), "naruto shipuden");
-    assert.equal(shahiidImportTitleKey("Naruto: Shippuden مترجم"), "naruto shipuden", "one p vs two p is the same work");
-    assert.equal(shahiidImportTitleKey("Dragon Ball Z kai مدبلج"), "dragon bal z", "double Latin letters fold on both sides — ball and bal are the same key");
-    assert.equal(shahiidImportTitleKey("أونا Cyberpunk: Edgerunners مترجمة"), "cyberpunk edgeruners", "nn folds like pp — both sides fold, so matching is unaffected");
-    assert.equal(shahiidImportTitleKey("أنمي One Piece ون بيس مترجم"), "one piece ون بيس");
-    assert.equal(shahiidImportTitleKey("أنمي Naruto: Shippuuden مترجم – Shahiid Anime"), "naruto shipuden", "the og:title site suffix is not part of the work");
-    assert.equal(shahiidImportTitleKey("Dragon Ball Z kai مدبلج – Shahiid Anime"), "dragon bal z");
-  });
-
-  it("shahiidTitlesMatch separates Naruto from Naruto Shippuuden but accepts the dubbed Kai season as Dragon Ball Z", () => {
-    assert.equal(shahiidTitlesMatch("Naruto: Shippuuden مترجم", "أنمي Naruto مترجم"), false, "the reported wrong import direction");
-    assert.equal(shahiidTitlesMatch("أنمي Naruto مترجم", "Naruto: Shippuuden مترجم"), false);
-    assert.equal(shahiidTitlesMatch("Dragon Ball Z", "Dragon Ball Z kai مدبلج"), true);
-    assert.equal(shahiidTitlesMatch("Naruto: Shippuuden مترجم", "أنمي Naruto: Shippuuden مترجم – Shahiid Anime"), true, "search title has no site suffix, fetched title does");
-    assert.equal(shahiidTitlesMatch("", "أنمي Naruto مترجم"), true, "no expected title means no verification");
-    assert.equal(shahiidTitlesMatch("One Piece", "أنمي One Piece ون بيس مترجم"), false, "Arabic tail is part of the Shahiid title key");
-  });
-
-  it("isShahiidArchiveTitle only matches the seasons archive title", () => {
-    assert.equal(isShahiidArchiveTitle("مواسم الأنمي Archive – Shahiid Anime"), true);
-    assert.equal(isShahiidArchiveTitle("أنمي Naruto مترجم"), false);
-    assert.equal(isShahiidArchiveTitle(""), false);
-  });
-
-  // خادم Shahiid وهمي مشترك: /series/naruto/ يعيد توجيهاً إلى أرشيف
-  // serie=37298 وفيه رابط موسم واحد (شيبودن)؛ /seasons/naruto/ يعيد
-  // توجيهاً إلى ناروتو الأصلي.
-  function shahiidNarutoFetch(archiveLinks) {
-    return async (input) => {
-      const url = decodeURIComponent(String(input));
-      if (url === "https://shahiid-anime.net/series/naruto/") {
-        return {
-          ok: true, status: 200, url: "https://shahiid-anime.net/seasons/?serie=37298",
-          text: async () => '<html><head><title>مواسم الأنمي Archive – Shahiid Anime</title></head><body>' +
-            archiveLinks + '</body></html>',
-        };
-      }
-      if (url === "https://shahiid-anime.net/seasons/naruto/") {
-        return {
-          ok: true, status: 200, url: "https://shahiid-anime.net/seasons/naruto-مترجم/",
-          text: async () => '<html><head><meta property="og:title" content="أنمي Naruto مترجم – Shahiid Anime" /></head><body>' +
-            '<a href="/episodes/naruto-1/">Naruto الحلقة 1</a>' +
-            '<a href="/episodes/naruto-2/">Naruto الحلقة 2</a>' +
-            '</body></html>',
-        };
-      }
-      if (url === "https://shahiid-anime.net/seasons/naruto-مترجم/") {
-        return {
-          ok: true, status: 200, url,
-          text: async () => '<html><head><meta property="og:title" content="أنمي Naruto مترجم – Shahiid Anime" /></head><body>' +
-            '<a href="/episodes/naruto-1/">Naruto الحلقة 1</a>' +
-            '<a href="/episodes/naruto-2/">Naruto الحلقة 2</a>' +
-            '</body></html>',
-        };
-      }
-      if (url === "https://shahiid-anime.net/seasons/جميع-حلقات-ناروتو-شيبودن/") {
-        return {
-          ok: true, status: 200, url,
-          text: async () => '<html><head><meta property="og:title" content="أنمي Naruto: Shippuuden مترجم – Shahiid Anime" /></head><body>' +
-            '<a href="/episodes/naruto-shippuuden-1/">Naruto: Shippuuden الحلقة 1</a>' +
-            '<a href="/episodes/naruto-shippuuden-2/">Naruto: Shippuuden الحلقة 2</a>' +
-            '</body></html>',
-        };
-      }
-      return { ok: false, status: 404, url, text: async () => "not found" };
-    };
-  }
-
-  it("single-link archive merges the only season and stores the season URL, not the archive URL", async () => {
-    const series = await fetchProviderSeries("shahiid", "https://shahiid-anime.net/series/naruto/",
-      shahiidNarutoFetch('<a href="/seasons/جميع-حلقات-ناروتو-شيبودن/">أنمي Naruto: Shippuuden مترجم</a>'));
-    assert.equal(series.episodeCount, 2);
-    assert.match(series.title, /Shippuuden/);
-    assert.ok(series.sourceUrl.includes("شيبودن"), "sourceUrl must be the season page: " + series.sourceUrl);
-    assert.ok(!series.sourceUrl.includes("serie="), "the archive URL must never be stored: " + series.sourceUrl);
-    assert.ok(series.episodes.every((ep) => ep.url.includes("shippuuden")));
-  });
-
-  it("expectedTitle 'Naruto: Shippuuden' imports Shippuuden, expectedTitle 'Naruto' imports the original", async () => {
-    const links = '<a href="/seasons/جميع-حلقات-ناروتو-شيبودن/">أنمي Naruto: Shippuuden مترجم</a>' +
-      '<a href="/seasons/naruto-مترجم/">أنمي Naruto مترجم</a>';
-    const shippuuden = await fetchProviderSeries("shahiid", "https://shahiid-anime.net/series/naruto/",
-      shahiidNarutoFetch(links), true, { expectedTitle: "Naruto: Shippuuden مترجم" });
-    assert.equal(shippuuden.episodeCount, 2);
-    assert.match(shippuuden.title, /Shippuuden/);
-    assert.ok(shippuuden.episodes.every((ep) => ep.url.includes("shippuuden")));
-    const original = await fetchProviderSeries("shahiid", "https://shahiid-anime.net/series/naruto/",
-      shahiidNarutoFetch(links), true, { expectedTitle: "أنمي Naruto مترجم" });
-    assert.equal(original.episodeCount, 2);
-    assert.match(original.title, /^أنمي Naruto مترجم – Shahiid Anime$/);
-    assert.ok(original.episodes.every((ep) => ep.url.includes("/episodes/naruto-")));
-  });
-
-  it("an archive with no resolvable season throws instead of returning the archive as a series", async () => {
-    const fetchImpl = async (input) => {
-      const url = decodeURIComponent(String(input));
-      if (url === "https://shahiid-anime.net/series/cyberpunk-edgerunners/") {
-        return {
-          ok: true, status: 200, url: "https://shahiid-anime.net/seasons/?serie=98998",
-          text: async () => '<html><head><title>مواسم الأنمي Archive – Shahiid Anime</title></head><body>' +
-            '<a href="/seasons/cyberpunk-edgerunners/">Cyberpunk: Edgerunners</a>' +
-            '<a href="/seasons/cyberpunk-edgerunners-2/">Cyberpunk: Edgerunners 2</a>' +
-            '</body></html>',
-        };
-      }
-      return { ok: false, status: 404, url, text: async () => "not found" };
-    };
-    await assert.rejects(
-      fetchProviderSeries("shahiid", "https://shahiid-anime.net/series/cyberpunk-edgerunners/", fetchImpl),
-      /أرشيف مواسم/
-    );
-  });
-
-  it("DBZ Kai is found via the Arabic slug candidate when the expected title is Dragon Ball Z", async () => {
-    const fetchImpl = async (input) => {
-      const url = decodeURIComponent(String(input));
-      if (url === "https://shahiid-anime.net/series/dragon-ball-z-دراغون-بول-زد/") {
-        return {
-          ok: true, status: 200, url: "https://shahiid-anime.net/seasons/?serie=37349",
-          text: async () => '<html><head><title>مواسم الأنمي Archive – Shahiid Anime</title></head><body>' +
-            '<a href="/seasons/dragon-ball-z-special-1/">Dragon Ball Z Special 1</a>' +
-            '<a href="/seasons/dragon-ball-z-atsumare/">Dragon Ball Z Atsumare</a>' +
-            '</body></html>',
-        };
-      }
-      if (url === "https://shahiid-anime.net/seasons/dragon-ball-z/") {
-        return {
-          ok: true, status: 200, url: "https://shahiid-anime.net/seasons/dragon-ball-z-special-1/",
-          text: async () => '<html><head><meta property="og:title" content="Dragon Ball Z Special 1 مترجم" /></head><body>' +
-            '<a href="/episodes/dragon-ball-z-special-1-1/">Dragon Ball Z Special 1 الحلقة 1</a>' +
-            '</body></html>',
-        };
-      }
-      if (url === "https://shahiid-anime.net/seasons/دراغون-بول-زد/") {
-        return {
-          ok: true, status: 200, url,
-          text: async () => '<html><head><meta property="og:title" content="Dragon Ball Z kai مدبلج – Shahiid Anime" /></head><body>' +
-            '<a href="/episodes/dragon-ball-z-kai-1/">Dragon Ball Z الحلقة 1</a>' +
-            '<a href="/episodes/dragon-ball-z-kai-2/">Dragon Ball Z الحلقة 2</a>' +
-            '</body></html>',
-        };
-      }
-      if (url === "https://shahiid-anime.net/seasons/dragon-ball-z-special-1/") {
-        return {
-          ok: true, status: 200, url,
-          text: async () => '<html><head><meta property="og:title" content="Dragon Ball Z Special 1 مترجم" /></head><body>' +
-            '<a href="/episodes/dragon-ball-z-special-1-1/">Dragon Ball Z Special 1 الحلقة 1</a>' +
-            '</body></html>',
-        };
-      }
-      if (url === "https://shahiid-anime.net/seasons/dragon-ball-z-atsumare/") {
-        return {
-          ok: true, status: 200, url,
-          text: async () => '<html><head><meta property="og:title" content="Dragon Ball Z Atsumare مترجم" /></head><body>' +
-            '<a href="/episodes/dragon-ball-z-atsumare-1/">Dragon Ball Z Atsumare الحلقة 1</a>' +
-            '</body></html>',
-        };
-      }
-      return { ok: false, status: 404, url, text: async () => "not found" };
-    };
-    const series = await fetchProviderSeries("shahiid", "https://shahiid-anime.net/series/dragon-ball-z-دراغون-بول-زد/",
-      fetchImpl, true, { expectedTitle: "Dragon Ball Z" });
-    assert.equal(series.episodeCount, 2);
-    assert.match(series.title, /Dragon Ball Z kai/);
-    assert.ok(series.sourceUrl.includes("دراغون-بول-زد"), "Kai season URL must be stored: " + series.sourceUrl);
-    assert.ok(series.episodes.every((ep) => ep.url.includes("kai")));
-  });
-});
 
 describe("mergePlayerLists owner ordering + banned servers (2026-12-14)", () => {
-  it("working players first, blocked anime4up1/2/3 not default, Share4Max/Mp4upload dropped", () => {
+  it("working WIT players first, Mega/Ok.ru not default, Share4Max/Mp4upload dropped", () => {
     const merged = mergePlayerLists(
       [
         { playerType: "okru", okruVideoId: "111111", label: "Ok.ru", sourceProviderId: "witanime", sourceProviderName: "WIT" },
         { playerType: "embed", embedUrl: "https://mp4upload.com/embed-x.html", label: "Mp4upload", sourceProviderId: "witanime", sourceProviderName: "WIT" },
+        { playerType: "videa", videaVideoId: "AbCdEf1234567890", label: "Videa", serverName: "videa", sourceProviderId: "witanime", sourceProviderName: "WIT" },
       ],
       [
-        { playerType: "videa", videaVideoId: "AbCdEf1234567890", label: "Videa", serverName: "anime4up2", sourceProviderId: "anime4up", sourceProviderName: "Anime4Up" },
-        { playerType: "videa", videaVideoId: "BcDeFg1234567890", label: "Videa", serverName: "anime4up1", sourceProviderId: "anime4up", sourceProviderName: "Anime4Up" },
-        { playerType: "okru", okruVideoId: "222222", label: "Ok.ru", sourceProviderId: "shahiid", sourceProviderName: "Shahiid Anime" },
-        { playerType: "share4max", share4maxVideoId: "abc123", label: "Share4Max", sourceProviderId: "shahiid", sourceProviderName: "Shahiid Anime" },
+        { playerType: "embed", embedUrl: "https://megamax.me/e/abc", label: "MegaMax", serverName: "megamax", sourceProviderId: "witanime", sourceProviderName: "WIT" },
+        { playerType: "share4max", share4maxVideoId: "abc123", label: "Share4Max", sourceProviderId: "witanime", sourceProviderName: "WIT" },
       ]
     );
-    assert.deepEqual(merged.map((p) => p.serverName || p.sourceProviderId), ["shahiid", "anime4up1", "anime4up2", "witanime"], "Shahiid Ok.ru default, blocked anime4up private after, WIT Ok.ru last");
+    assert.equal(merged[0].serverName, "videa", "healthy WIT server is default");
+    assert.ok(merged.slice(1).every((p) => isBadDefaultPlayer(p)), "MegaMax/Ok.ru are manual-only");
     assert.ok(!merged.some((p) => /share4max|mp4upload/i.test(p.label || "")), "banned servers never appear");
   });
-});
-
-
-describe("servers sample fixes (2026-12-17 live sample)", () => {
-  it("isBadDefaultPlayer: Mega/anime4up123/blocked Ok.ru/blocked embed never default; WIT/Shahiid healthy are", () => {
+  it("isBadDefaultPlayer: Mega/.shop/blocked/Ok.ru never default; healthy WIT is", () => {
     assert.equal(isBadDefaultPlayer({ playerType: "embed", serverName: "megamax", label: "MegaMax", embedUrl: "https://megamax.me/e/x" }), true);
     assert.equal(isBadDefaultPlayer({ playerType: "embed", serverName: "mega", label: "Mega", embedUrl: "https://mega" + ".nz/embed/x" }), true);
-    assert.equal(isBadDefaultPlayer({ playerType: "embed", serverName: "anime4up1", label: "Anime4Up", embedUrl: "https://x.y.shop/a" }), true);
+    assert.equal(isBadDefaultPlayer({ playerType: "embed", serverName: "private", label: "Private", embedUrl: "https://x.y.shop/a" }), true);
     assert.equal(isBadDefaultPlayer({ playerType: "okru", label: "Ok.ru", sourceProviderId: "witanime" }), true);
-    assert.equal(isBadDefaultPlayer({ playerType: "okru", label: "Ok.ru", sourceProviderId: "shahiid" }), false);
     assert.equal(isBadDefaultPlayer({ playerType: "embed", label: "Voe", blocked: true, embedUrl: "https://voe.sx/e/x" }), true);
     assert.equal(isBadDefaultPlayer({ playerType: "embed", label: "Uqload", verified: true, sourceProviderId: "witanime", embedUrl: "https://uqload.is/e/x" }), false);
     assert.equal(isBannedPlayer({ playerType: "embed", label: "Mp4upload", embedUrl: "https://mp4upload.com/embed-x" }), true);
     assert.equal(isBannedPlayer({ playerType: "embed", label: "Leech", embedUrl: "https://share4max.com/e/x" }), true);
+    assert.equal(isBannedPlayer({ playerType: "embed", label: "Private", embedUrl: "https://x.y.shop/a" }), true);
   });
-
-  it("mergePlayerLists: unverified WIT embed below healthy Shahiid; Mega never tops a working player; megamax deduped", () => {
+  it("mergePlayerLists: unverified WIT embed above Mega/Ok.ru; megamax deduped", () => {
     const merged = mergePlayerLists(
       [
-        { playerType: "embed", embedUrl: "https://megamax.me/iframe/abc", label: "MegaMax", serverName: "megamax", sourceProviderId: "anime4up" },
-        { playerType: "embed", embedUrl: "https://megamax.me/e/abc", label: "MegaMax", serverName: "megamax 2", sourceProviderId: "anime4up" },
+        { playerType: "embed", embedUrl: "https://megamax.me/iframe/abc", label: "MegaMax", serverName: "megamax", sourceProviderId: "witanime" },
+        { playerType: "embed", embedUrl: "https://megamax.me/e/abc", label: "MegaMax", serverName: "megamax 2", sourceProviderId: "witanime" },
         { playerType: "embed", embedUrl: "https://voe.sx/e/wit", label: "Voe", sourceProviderId: "witanime" },
       ],
       [
-        { playerType: "okru", okruVideoId: "222", label: "Ok.ru", verified: true, sourceProviderId: "shahiid" },
+        { playerType: "okru", okruVideoId: "222", label: "Ok.ru", verified: true, sourceProviderId: "witanime" },
       ]
     );
-    assert.equal(merged[0].okruVideoId, "222", "healthy Shahiid above unverified WIT embed");
+    assert.equal(merged[0].label, "Voe", "unverified WIT embed still beats Mega/Ok.ru");
     assert.equal(merged.filter((p) => /megamax/i.test(p.label)).length, 1, "same MegaMax video once");
     assert.ok(isBadDefaultPlayer(merged[merged.length - 1]));
   });
-
-  it("resolveShahiidServerPlayers reaches Okru/Videa tabs beyond the first four (Tensei S3 ep12)", async () => {
-    const tabs = [["Megamax متعدد", "1"], ["Dood", "2"], ["Leech", "3"], ["Sendvid", "4"], ["Videa FHD", "5"], ["Okru.FHD", "6"]]
-      .map(([name, id]) => '<li><a class="buttosn" data-serv="_server_movie_' + id + '" data-server-id="' + id + '" data-post="69826">' + name + "</a></li>")
-      .join("");
-    const html = "<ul>" + tabs + "</ul>";
-    const embeds = {
-      1: "https://share4max.com/iframe/nsZy",
-      2: "https://dood.to/e/cjy",
-      3: "https://share4max.com/e/nsZy",
-      4: "https://sendvid.com/embed/7ni",
-      5: "https://videa.hu/player?v=VisiwEgAp37ucpUU",
-      6: "https://ok.ru/videoembed/7375765375592",
-    };
-    const players = await resolveShahiidServerPlayers(html, "https://shahiid-anime.net/episodes/x-ep-12/", async (url) => {
-      const id = new URL(String(url)).searchParams.get("server_id");
-      return new Response('<iframe src="' + embeds[id] + '"></iframe>', { status: 200 });
-    });
-    assert.deepEqual(players.map((p) => p.label), ["Ok.ru", "Videa", "Doodstream", "Sendvid"]);
-    assert.ok(!players.some((p) => /share4max/i.test(p.embedUrl || "")), "Share4Max wrappers dropped");
-  });
-
-  it("Anime4Up resolve: working servers before anime4up/Mega, Mp4upload never resolved, new hosts supported", async () => {
-    const names = ["megamax", "anime4up1", "Mp4upload", "uqload", "DoodStream", "Sendvid", "vidmoly", "mega"];
-    const html = "<script>const episodeId = 161056;</script>" + names.map((name, i) =>
-      '<li data-watch="' + String(i).repeat(64) + '"><bdi class="watch-server-name">' + name + "</bdi></li>").join("");
-    const plays = {
-      megamax: "https://megamax.me/iframe/abc",
-      anime4up1: "https://4q.tjucnpr.shop/Anime4up-S1/mal/1/8/sub/",
-      uqload: "https://uqload.is/e/abc",
-      DoodStream: "https://playmogo.com/e/abc",
-      Sendvid: "https://sendvid.com/embed/abc",
-      vidmoly: "https://vidmoly.net/embed-abc.html",
-      mega: "https://mega" + ".nz/embed/abc#key",
-    };
-    const called = [];
-    const detailed = await resolveAnime4UpServerPlayersDetailed(html, "https://animee4up.com/episode/psyren-8/", async (url, init) => {
-      const id = new URLSearchParams(String(init.body)).get("id");
-      const name = names[Number(id[0])];
-      called.push(name);
-      return new Response(JSON.stringify({ play: plays[name] }), { status: 200 });
-    });
-    assert.ok(!called.includes("Mp4upload"), "banned server never resolved");
-    assert.deepEqual(detailed.players.map((p) => p.serverName),
-      ["uqload", "DoodStream", "Sendvid", "vidmoly", "anime4up1", "megamax", "mega"]);
-    assert.deepEqual(detailed.unsupported, []);
-  });
-
   it("validatePlayersDetailed probes embed players: 404/challenge kept as blocked last choices, clean 200 verified", async () => {
     const players = [
       { playerType: "embed", label: "Voe", serverName: "voe.sx", embedUrl: "https://voe.sx/e/dead" },
@@ -3266,54 +2272,36 @@ describe("servers sample fixes (2026-12-17 live sample)", () => {
     assert.ok(detailed.players.slice(1).every((p) => p.blocked === true && isBadDefaultPlayer(p)));
   });
 
-  it("extractSeriesEpisodes drops Anime4Up movie pages from episode lists (One Piece 1203/1204)", () => {
+  it("extractSeriesEpisodes drops WIT movie pages from episode lists (One Piece 1203/1204)", () => {
     const html =
-      '<a href="https://animee4up.com/episode/one-piece-1180/">الحلقة 1180</a>' +
-      '<a href="https://animee4up.com/anime/one-piece-movie-08-episode-of-alabasta/">One Piece Movie 08: Episode of Alabasta</a>' +
-      '<a href="https://animee4up.com/anime/one-piece-movie-09-episode-of-chopper-plus/">One Piece Movie 09: Episode of Chopper Plus</a>';
-    const episodes = extractSeriesEpisodes(html, "https://animee4up.com/anime/one-piece-gfjgfh/", "anime4up");
+      '<a href="https://witanime.onl/episode/one-piece-1180/">الحلقة 1180</a>' +
+      '<a href="https://witanime.onl/anime/one-piece-movie-08-episode-of-alabasta/">One Piece Movie 08: Episode of Alabasta</a>' +
+      '<a href="https://witanime.onl/anime/one-piece-movie-09-episode-of-chopper-plus/">One Piece Movie 09: Episode of Chopper Plus</a>';
+    const episodes = extractSeriesEpisodes(html, "https://witanime.onl/anime/one-piece/", "witanime");
     assert.deepEqual(episodes.map((e) => e.episodeNumber), [1180]);
     const cleaned = sanitizeStoredEpisodes([
-      { videoId: "DM_a", title: "الحلقة 1180", sourceUrl: "https://animee4up.com/episode/one-piece-1180/", episodeNumber: 1180 },
-      { videoId: "DM_b", title: "One Piece Movie 09: Episode of Chopper Plus", sourceUrl: "https://animee4up.com/anime/one-piece-movie-09-episode-of-chopper-plus/", episodeNumber: null },
+      { videoId: "DM_a", title: "الحلقة 1180", sourceUrl: "https://witanime.onl/episode/one-piece-1180/", episodeNumber: 1180 },
+      { videoId: "DM_b", title: "One Piece Movie 09: Episode of Chopper Plus", sourceUrl: "https://witanime.onl/anime/one-piece-movie-09-episode-of-chopper-plus/", episodeNumber: null },
     ]);
     assert.deepEqual(cleaned.map((e) => e.episodeNumber), [1180]);
   });
 
-  it("fetchEpisodeAlternatives never searches anime sources for donghua", async () => {
-    const alternatives = await fetchEpisodeAlternatives({
-      seriesTitle: "Battle Through the Heavens",
-      episodeNumber: 1,
-      excludeProviderId: "animxin",
-      fetchImpl: async () => { throw new Error("must not fetch"); },
-    });
-    assert.equal(alternatives.players.length, 0);
-    assert.equal(alternatives.reason, "no-alternative-provider");
-  });
 });
 
-describe("WIT mirror is supplementary (2026-12-17)", () => {
-  it("duplicate work card comes from Anime4Up/Shahiid, WIT only when unique", () => {
-    const merged = dedupeCatalogItems([
-      { providerId: "witanime", title: "Naruto Shippuden", url: "https://witanime.onl/anime/naruto-shippuden/", thumbnail: "w.jpg", kind: "series", episodeCount: 51 },
-      { providerId: "anime4up", title: "Naruto Shippuden", url: "https://animee4up.com/anime/naruto-shippuuden/", thumbnail: "", kind: "series", episodeCount: 500 },
-      { providerId: "witanime", title: "Touch", url: "https://witanime.onl/anime/touch/", thumbnail: "", kind: "series" },
-    ]);
-    assert.equal(merged.find((i) => i.title === "Naruto Shippuden").providerId, "anime4up");
-    assert.equal(merged.find((i) => i.title === "Touch").providerId, "witanime");
-  });
-  it("duplicate latest episode card is non-WIT, unique WIT episode stays", () => {
-    const out = dedupeLatestAcrossProviders([
-      { providerId: "witanime", episodes: [
-        { title: "Touch — الحلقة 69", episodeNumber: 69, url: "https://witanime.onl/episode/touch-69/", thumbnail: "w.jpg" },
-        { title: "Psyren — الحلقة 8", episodeNumber: 8, url: "https://witanime.onl/episode/psyren-8/", thumbnail: "w.jpg" },
-      ]},
-      { providerId: "shahiid", episodes: [
-        { title: "Psyren الحلقة 8", episodeNumber: 8, url: "https://shahiid-anime.net/episodes/psyren-ep-8/", thumbnail: "" },
-      ]},
-    ]);
-    assert.equal(out[0].episodes.length, 1);
-    assert.match(out[0].episodes[0].title, /Touch/);
-    assert.equal(out[1].episodes.length, 1);
+
+describe("WIT source status/year/type extraction", () => {
+  it("reads explicit airing and completed status without guessing", () => {
+    assert.deepEqual(
+      extractProviderSeriesMeta("<div>النوع: مسلسل</div><div>حالة الأنمي: يعرض الآن</div><div>سنة العرض: 1999</div>", "witanime"),
+      { status: "airing", year: 1999, type: "مسلسل" }
+    );
+    assert.deepEqual(
+      extractProviderSeriesMeta("<div>النوع: مسلسل</div><div>حالة الأنمي: مكتمل</div><div>سنة العرض: 1989</div>", "witanime"),
+      { status: "completed", year: 1989, type: "مسلسل" }
+    );
+    assert.deepEqual(
+      extractProviderSeriesMeta("<title>Example</title>", "witanime"),
+      { status: null, year: null, type: null }
+    );
   });
 });

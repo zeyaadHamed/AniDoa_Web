@@ -1,25 +1,15 @@
 /**
  * AniDoa — indexer.js
- * الفهرس العميق للكتالوج: مكتبة الأنمي يجب أن تحوي كل الأنمي حرفياً،
- * لا أول 50–60 عنواناً من الصفحة الرئيسية فقط. كل مصدر يُمشى أرشيفه
- * الكامل على دفعات صغيرة (خطوة كرون واحدة كل ساعة) ويُخزَّن في KV:
- *
- * - Anime4Up: خرائط موقع المسلسلات anime-sitemap{,2,3}.xml ‏(2459 رابطاً؛
- *   بعض السلَغات مشفّرة مثل drdfagon-bqsall-fdz لـ Dragon Ball Z، فالعنوان
- *   يُشتق من السلَغ ويُصحَّح لاحقاً من البحث الحي).
- * - Shahiid: أرشيف /series/ المرقّم (32 صفحة × 55 بطاقة، بعناوين وبوسترات
- *   حقيقية من HTML).
- * - WIT: لا أرشيف مسلسلات مرقّم ولا خريطة مسلسلات — أرشيفه الوحيد الكامل
- *   خرائط الحلقات episode-sitemap{1..130}.xml؛ يُشتق المسلسل من رابط
- *   الحلقة /episode/<slug>-الحلقة-<n>-مترجمة/ ← /anime/<slug>/.
- * - AnimXin: خريطة anime-sitemap.xml ‏(307 دونغهوا) — مجموعة عناوين
- *   الدونغهوا لتصنيف مكتبة الأنمي (P10d) وفهرس مسلسلات كامل لمكتبة
- *   الدونغهوا والبحث (2026-12-13؛ قبلها كانت المكتبة 44 عملاً فقط).
- *
- * البحث يستشير الفهرس مع البحث الحي، فتظهر عناوين قديمة (1993 مثلاً)
- * حتى عندما يفشل بحث المصدر نفسه في إيجادها (بحث WIT يفشل في
- * "dragon-ball-z" رغم وجود المسلسل، وبحث Anime4Up يفشل في
- * "yu yu hakusho" لأن السلَغ yuu☆yuu☆hakusho).
+ * قاعدة بيانات الكتالوج في KV (قرار 2026-12-17):
+ * - الأنمي: WIT فقط. الدونغهوا: AnimXin فقط.
+ * - كل عمل سجل واحد داخل مفتاح مجمّع لكل مصدر: slug/title/url/
+ *   thumbnail/episodeCount/latestEpisode/status/year/type/
+ *   signature/checkedAt/changedAt.
+ * - التحديث يقارن العدد والحالة والتوقيع قبل أي كتابة؛ لا إعادة
+ *   كتابة للفهرس لمجرد مرور الوقت، ولا جلب صفحة عمل إلا عند
+ *   تغيّر مؤشر الأحدث/الفهرس أو فتح المستخدم للعمل.
+ * - KV المجمّع يكفي هنا: كتابة واحدة عند تغيّر دفعة، بدل آلاف
+ *   كتابات صفوف أو إنشاء/ربط D1 جديد ومخاطرة هجرة الحسابات.
  */
 
 import {
@@ -29,6 +19,7 @@ import {
   parseCatalogLinks,
   seriesSlugFromEpisodeUrl,
   normalizeProviderSeriesUrl,
+  parseEpisodeNumber,
 } from "./catalog.js";
 import {
   guardedKvPut,
@@ -79,20 +70,6 @@ async function kvPutJsonLocal(env, key, value) {
  * مصادر المشي: chunk = كم وحدة (ملف خريطة/صفحة أرشيف) في خطوة واحدة.
  */
 export const INDEX_SOURCES = {
-  anime4up: {
-    kind: "sitemap",
-    files: [
-      "https://animee4up.com/anime-sitemap.xml",
-      "https://animee4up.com/anime-sitemap2.xml",
-      "https://animee4up.com/anime-sitemap3.xml",
-    ],
-    chunk: 1,
-  },
-  shahiid: {
-    kind: "archive",
-    base: "https://shahiid-anime.net/series/",
-    chunk: 3,
-  },
   witanime: {
     kind: "episode-sitemap",
     base: "https://witanime.onl/episode-sitemap",
@@ -151,10 +128,19 @@ export function seriesEntryFromUrl(providerId, url) {
   if (!title) return null;
   return {
     providerId,
+    slug,
     title,
     url: normalizeProviderSeriesUrl(String(url).split("#")[0]),
     thumbnail: "",
     kind: "series",
+    episodeCount: null,
+    latestEpisode: null,
+    status: null,
+    year: null,
+    type: null,
+    signature: "",
+    checkedAt: null,
+    changedAt: null,
     fromIndex: true,
   };
 }
@@ -167,61 +153,35 @@ export function seriesEntriesFromEpisodeSitemap(providerId, xml, origin) {
   for (const loc of parseSitemapLocs(xml)) {
     if (!/\/episode\//i.test(loc)) continue;
     const slug = seriesSlugFromEpisodeUrl(providerId, loc);
-    if (!slug || bySlug.has(slug)) continue;
+    if (!slug) continue;
     const title = humanizeSlug(slug);
     if (!title) continue;
-    bySlug.set(slug, {
-      providerId,
-      title,
-      url: origin + "/anime/" + encodeURIComponent(slug) + "/",
-      thumbnail: "",
-      kind: "series",
-      fromIndex: true,
-    });
+    const episodeNumber = parseEpisodeNumber("", loc);
+    const prev = bySlug.get(slug);
+    if (!prev) {
+      bySlug.set(slug, {
+        providerId,
+        slug,
+        title,
+        url: origin + "/anime/" + encodeURIComponent(slug) + "/",
+        thumbnail: "",
+        kind: "series",
+        episodeCount: typeof episodeNumber === "number" ? episodeNumber : null,
+        latestEpisode: typeof episodeNumber === "number" ? episodeNumber : null,
+        status: null,
+        year: null,
+        type: null,
+        signature: "",
+        checkedAt: null,
+        changedAt: null,
+        fromIndex: true,
+      });
+    } else if (typeof episodeNumber === "number") {
+      prev.latestEpisode = Math.max(prev.latestEpisode || 0, episodeNumber);
+      prev.episodeCount = Math.max(prev.episodeCount || 0, episodeNumber);
+    }
   }
   return [...bySlug.values()];
-}
-
-/**
- * إدخالات مسلسلات من صفحة أرشيف (Shahiid /series/): بطاقات حقيقية
- * بعناوين وبوسترات — يُعاد استخدام محلل الروابط نفسه.
- */
-export function seriesEntriesFromArchiveHtml(providerId, html, pageUrl) {
-  const links = parseCatalogLinks(html, pageUrl, providerId, "", 200);
-  const out = [];
-  const seen = new Set();
-  for (const link of links) {
-    if (link.kind !== "series") continue;
-    let path = "";
-    try {
-      path = new URL(link.url).pathname;
-    } catch {
-      continue;
-    }
-    if (!path.startsWith("/series/")) continue;
-    if (seen.has(link.url)) continue;
-    seen.add(link.url);
-    out.push({
-      providerId,
-      title: link.title,
-      url: link.url,
-      thumbnail: link.thumbnail || "",
-      kind: "series",
-      fromIndex: true,
-    });
-  }
-  return out;
-}
-
-function archiveTotalPages(html) {
-  let max = 0;
-  const pattern = /\/series\/page\/(\d+)\//g;
-  let match;
-  while ((match = pattern.exec(String(html || "")))) {
-    const n = Number.parseInt(match[1], 10);
-    if (Number.isFinite(n) && n > max) max = n;
-  }
-  return max > 0 ? max : null;
 }
 
 function entryKey(entry) {
@@ -252,12 +212,138 @@ function mergeEntries(existing, fresh) {
       existing[key] = entry;
       added++;
       changed = true;
-    } else if (!prev.thumbnail && entry.thumbnail) {
-      existing[key] = { ...prev, thumbnail: entry.thumbnail, url: entry.url || prev.url };
+      continue;
+    }
+    const next = { ...prev };
+    let touched = false;
+    for (const field of ["slug", "url", "thumbnail", "status", "year", "type", "signature"]) {
+      if (entry[field] && entry[field] !== prev[field]) {
+        next[field] = entry[field];
+        touched = true;
+      }
+    }
+    for (const field of ["episodeCount", "latestEpisode"]) {
+      if (typeof entry[field] === "number" && (typeof prev[field] !== "number" || entry[field] > prev[field])) {
+        next[field] = entry[field];
+        touched = true;
+      }
+    }
+    if (touched) {
+      next.changedAt = new Date().toISOString();
+      existing[key] = next;
       changed = true;
     }
   }
   return { added, changed };
+}
+
+function catalogSignature(found) {
+  const episodes = Array.isArray(found && found.episodes) ? found.episodes : [];
+  const urls = episodes.map((ep) => String((ep && (ep.url || ep.sourceUrl)) || "")).filter(Boolean);
+  let hash = 2166136261;
+  const text = urls.join("|") + "#" + episodes.length + "#" + (found.status || "") + "#" + (found.year || "") + "#" + (found.type || "");
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+function slugFromCatalogUrl(url) {
+  try {
+    const parts = new URL(url).pathname.split("/").filter(Boolean);
+    return parts.length ? decodeURIComponent(parts[parts.length - 1]).toLowerCase() : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * تسجيل نتيجة صفحة عمل في قاعدة الكتالوج بمقارنة فعلية:
+ * لا كتابة إن لم يتغير العدد/الحالة/السنة/النوع/البوستر/توقيع
+ * روابط الحلقات. checkedAt وحده لا يبرر كتابة KV.
+ */
+export async function recordCatalogSeries(env, providerId, found) {
+  if (!env || !env.ANIDOA_KV || !found || !found.title || !found.sourceUrl) return false;
+  if (providerId !== "witanime" && providerId !== "animxin") return false;
+  const data = await loadIndexData(env, providerId);
+  const entries = data.entries || {};
+  const key = normalizeSeriesName(found.title);
+  if (!key) return false;
+  const episodes = Array.isArray(found.episodes) ? found.episodes : [];
+  const latestEpisode = episodes.reduce(
+    (max, ep) => typeof ep.episodeNumber === "number" ? Math.max(max, ep.episodeNumber) : max,
+    0
+  ) || null;
+  const next = {
+    ...(entries[key] || {}),
+    providerId,
+    slug: slugFromCatalogUrl(found.sourceUrl),
+    title: found.title,
+    url: normalizeProviderSeriesUrl(found.sourceUrl),
+    thumbnail: found.thumbnail || (entries[key] && entries[key].thumbnail) || "",
+    kind: "series",
+    episodeCount: typeof found.episodeCount === "number" ? found.episodeCount : episodes.length,
+    latestEpisode,
+    status: found.status || null,
+    year: typeof found.year === "number" ? found.year : null,
+    type: found.type || null,
+    signature: catalogSignature(found),
+    fromIndex: true,
+  };
+  const prev = entries[key] || {};
+  const fields = ["providerId", "slug", "title", "url", "thumbnail", "kind", "episodeCount", "latestEpisode", "status", "year", "type", "signature"];
+  if (fields.every((field) => prev[field] === next[field])) return false;
+  const now = new Date().toISOString();
+  entries[key] = { ...next, checkedAt: now, changedAt: now };
+  data.entries = entries;
+  await saveIndexData(env, providerId, data);
+  return true;
+}
+
+/**
+ * مقارنة أحدث الحلقات مع قاعدة الكتالوج في دفعة واحدة:
+ * تُحدَّث latestEpisode/episodeCount فقط للأعمال التي ظهرت لها
+ * حلقة أكبر من المخزّن، وبكتابة KV واحدة للمصدر كله.
+ * تُرجع روابط الأعمال المتغيرة فعلاً لتسخينها/جلبها عند الحاجة.
+ */
+export async function recordCatalogLatest(env, providerId, episodes) {
+  if (!env || !env.ANIDOA_KV || !Array.isArray(episodes) || !episodes.length) return [];
+  if (providerId !== "witanime" && providerId !== "animxin") return [];
+  const data = await loadIndexData(env, providerId);
+  const entries = data.entries || {};
+  const bySlug = new Map();
+  for (const [key, entry] of Object.entries(entries)) {
+    const slug = String((entry && entry.slug) || slugFromCatalogUrl(entry && entry.url) || "").toLowerCase();
+    if (slug && !bySlug.has(slug)) bySlug.set(slug, key);
+  }
+  const changedUrls = [];
+  let changed = false;
+  for (const episode of episodes) {
+    if (!episode || typeof episode.episodeNumber !== "number") continue;
+    const seriesUrl = episode.seriesUrl || "";
+    const slug = slugFromCatalogUrl(seriesUrl) || seriesSlugFromEpisodeUrl(providerId, episode.url || "");
+    const key = (slug && bySlug.get(String(slug).toLowerCase())) || normalizeSeriesName(episode.seriesTitle || "");
+    if (!key || !entries[key]) continue;
+    const prev = entries[key];
+    const knownLatest = Math.max(prev.latestEpisode || 0, prev.episodeCount || 0);
+    if (episode.episodeNumber <= knownLatest) continue;
+    entries[key] = {
+      ...prev,
+      slug: prev.slug || slug || "",
+      latestEpisode: episode.episodeNumber,
+      episodeCount: Math.max(prev.episodeCount || 0, episode.episodeNumber),
+      checkedAt: new Date().toISOString(),
+      changedAt: new Date().toISOString(),
+    };
+    changed = true;
+    if (entries[key].url) changedUrls.push(entries[key].url);
+  }
+  if (changed) {
+    data.entries = entries;
+    await saveIndexData(env, providerId, data);
+  }
+  return [...new Set(changedUrls)];
 }
 
 /**
@@ -393,49 +479,6 @@ export async function stepCatalogIndex(env, providerId, fetchImpl = fetch) {
     }, { providerId, added, total, done, next: advanced, error });
   }
 
-  if (source.kind === "archive") {
-    const totalPages = meta.totalPages || 32;
-    const startPage = (meta.next || 0) + 1;
-    const endPage = Math.min(totalPages, startPage + source.chunk - 1);
-    let lastDone = meta.next || 0;
-    let discoveredPages = meta.totalPages || null;
-    const data = await loadIndexData(env, providerId);
-    let changed = false;
-    for (let page = startPage; page <= endPage; page++) {
-      const pageUrl = page === 1 ? source.base : source.base + "page/" + page + "/";
-      let html = "";
-      try {
-        const response = await fetchImpl(pageUrl, indexFetchOptions());
-        if (!response.ok) throw new Error("HTTP " + response.status);
-        html = await response.text();
-      } catch (e) {
-        error = pageUrl + " " + (e && e.message ? e.message : "فشل الجلب");
-        break;
-      }
-      if (page === 1) {
-        const discovered = archiveTotalPages(html);
-        if (discovered) discoveredPages = discovered;
-      }
-      const entries = seriesEntriesFromArchiveHtml(providerId, html, pageUrl);
-      const merged = mergeEntries(data.entries, entries);
-      added += merged.added;
-      if (merged.changed) changed = true;
-      lastDone = page;
-    }
-    if (changed) await saveIndexData(env, providerId, data);
-    const effectiveTotal = discoveredPages || totalPages;
-    const done = lastDone >= effectiveTotal;
-    const total = Object.keys(data.entries).length;
-    return saveIndexMeta(env, providerId, meta, {
-      next: lastDone,
-      done,
-      total,
-      totalPages: effectiveTotal,
-      completedAt: done ? new Date().toISOString() : meta.completedAt || null,
-      durationMs: Date.now() - startedAt,
-    }, { providerId, added, total, done, next: lastDone, error });
-  }
-
   if (source.kind === "episode-sitemap") {
     const start = (meta.next || 0) + 1;
     const end = Math.min(source.count, start + source.chunk - 1);
@@ -511,12 +554,11 @@ const ARABIC_SCRIPT = /[\u0600-\u06FF]/;
 
 /**
  * تصحيح ذاتي لعناوين الفهرس من نتائج البحث الحي (2026-12-13):
- * عناوين Anime4Up في الفهرس مشتقة من سلَغات مشوَّشة عمداً
- * (drdfagon-bqsall-fdz ← "Drdfagon Bqsall Fdz") فلا تطابق العنوان
+ * عناوين الفهرس المشتقة من السلَغ قد لا تطابق العنوان
  * التام أبداً، ووقت خنق المصدر يختفي المسلسل من البحث رغم وجوده
  * في الفهرس. كل بحث حي ناجح يصحح عنوان الإدخال ذي الرابط نفسه
  * وبوستره إن غاب — كتابة واحدة عند التغيّر فقط، عبر حارس الميزانية.
- * لا يُستبدل عنوان لاتيني نظيف بعنوان عربي ملفوف (WIT/Shahiid)
+ * لا يُستبدل عنوان لاتيني نظيف بعنوان عربي ملفوف
  * حتى لا تنكسر مطابقة العنوان التام.
  */
 export async function healIndexTitles(env, providerId, liveItems) {
