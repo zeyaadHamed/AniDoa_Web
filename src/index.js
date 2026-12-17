@@ -2904,6 +2904,22 @@ async function findSeriesRefByPlaylistId(env, playlistId, user) {
       if (hist) return { providerId: hist.providerId, sourceUrl: hist.sourceUrl };
     } catch { /* بيانات الحساب غير متاحة */ }
   }
+  // ملاذ أخير: فهرس كتالوج المصادر نفسه — عمل موجود في المصدر
+  // لكنه ليس في أي مكتبة وسجل حلقاته لم يُحفظ (حد كتابة KV) كان
+  // رابطه العاري 404 رغم وجوده (Battle Through حياً 2026-12-17).
+  // المعرف القانوني من السلَغ، فيُحسب لإدخالات الفهرس ويُطابَق.
+  for (const providerId of ["animxin", "anime4up", "witanime", "shahiid"]) {
+    try {
+      const entries = await loadCatalogIndexWithRetry(env, providerId);
+      const seriesEntries = (entries || []).filter((e) => e && e.kind === "series" && e.url);
+      for (let i = 0; i < seriesEntries.length; i += 200) {
+        const batch = seriesEntries.slice(i, i + 200);
+        const ids = await Promise.all(batch.map((e) => canonicalSeriesId(providerId, e.url)));
+        const at = ids.indexOf(playlistId);
+        if (at >= 0) return { providerId, sourceUrl: batch[at].url };
+      }
+    } catch { /* فهرس مصدر غير متاح — جرّب التالي */ }
+  }
   return null;
 }
 
