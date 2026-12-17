@@ -22,6 +22,7 @@ import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
 import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, normalizeProviderSeriesUrl, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeSeriesIndexEntries, mergePlayerLists, isBadDefaultPlayer, latestEpisodeSeriesTitle, cleanCatalogTitle, seriesSearchQuery, stripSlugGibberishSuffix, ensureExactTitleSeries, ensureExactTitleFromIndex, filterIrrelevantLiveResults, deriveSeriesUrlFromEpisode, normalizeWitOriginalUrl } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
 import { fetchWitEpisodeServers } from "./wit.js";
+import { WIT_BRIDGE_USERSCRIPT } from "./wit-bridge.js";
 import {
   stepCatalogIndex,
   loadCatalogIndex,
@@ -4173,6 +4174,13 @@ export default {
       if (path === "/api/poster-diag" && method === "GET") {
         const stored = (await kvGetJson(env, "poster:diag:v1")) || {};
         return jsonResponse({ entries: Array.isArray(stored.entries) ? stored.entries : [] });
+      }
+
+      if (path === "/wit-bridge.user.js" && method === "GET") {
+        return withSecurityHeaders(new Response(WIT_BRIDGE_USERSCRIPT, {
+          status: 200,
+          headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" },
+        }));
       }
 
       if (path === "/api/wit/servers" && method === "GET") {

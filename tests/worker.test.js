@@ -3775,7 +3775,7 @@ test("watch renders original WIT only with server gate flow wired", async () => 
     assert.ok(!fetched.some((u) => u.includes("witanime")), "server must not fetch WIT original or mirror");
     assert.ok(html.includes("https://witanime.site/watch/one-piece/1180"), "browser-side original WIT URL is wired");
     assert.ok(html.includes("/api/wit/servers"), "WIT server gate flow is wired");
-    assert.ok(html.includes("embedWitOriginalPage"), "original WIT page embed fallback is wired");
+    assert.ok(html.includes("showWitBridgeNeeded"), "WIT bridge fallback is wired");
     assert.ok(!fetched.some((u) => /anime4up|animee4up|shahiid/.test(u)), "removed providers must never be fetched");
     await new Promise((resolve) => setTimeout(resolve, 20));
   } finally {

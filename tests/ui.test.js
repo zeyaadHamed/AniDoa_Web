@@ -1319,6 +1319,6 @@ describe("witClientEpisodeUrl (client-side WIT fetch)", () => {
     assert.ok(html.includes("loadWitClientPlayers"));
     assert.ok(html.includes("__witClientTried"));
     assert.ok(html.includes("/api/wit/servers"), "server-side WIT gate flow is wired");
-    assert.ok(html.includes("embedWitOriginalPage"), "original WIT page embed fallback is wired");
+    assert.ok(html.includes("showWitBridgeNeeded"), "WIT bridge fallback is wired");
   });
 });
