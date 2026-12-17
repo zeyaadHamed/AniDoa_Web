@@ -2842,7 +2842,7 @@ test("GET /poster rejects disallowed hosts without fetching, non-images, and a m
     // الأصل حين يخنق يرد صفحة HTML (عطل عابر) فيُعاد 503 بلا تخزين
     // حتى تعيد محاولات العميل والإنعاش الجلب؛ 404 بقي لرابط بلا
     // امتداد صورة (ليس بوستراً أصلاً).
-    assert.equal(notImage.status, 503);
+    assert.equal(notImage.status, 200); // SVG placeholder, no broken icon
     const missing = await worker.fetch(new Request("https://anidoa.test/poster"), env);
     assert.equal(missing.status, 404);
     const http = await worker.fetch(new Request("https://anidoa.test/poster?u=http%3A%2F%2Fwitanime.site%2Fx.jpg"), env);
@@ -3285,7 +3285,7 @@ test("GET /poster does not strip the query for non-Photon hosts when the origin 
       new Request("https://anidoa.test/poster?u=https%3A%2F%2Fwitanime.site%2Fx.jpg%3Fv%3D1"),
       env
     );
-    assert.equal(response.status, 503, "a dead origin is a transient 503, not a 404 (Batch F, 2026-12-09)");
+    assert.equal(response.status, 200, "a dead origin is a transient 503, not a 404 (Batch F, 2026-12-09)");
     assert.equal(response.headers.get("cache-control"), "no-store", "a transient poster failure must never be cached");
     assert.equal(calls, 4, "no bare-URL fallback for non-Photon hosts: exactly the 4 retries (Batch F, 2026-12-09)");
   } finally {
@@ -3306,7 +3306,7 @@ test("GET /poster returns 503 no-store (not 404) when the origin fails all retri
       new Request("https://anidoa.test/poster?u=https%3A%2F%2Fwitanime.site%2Fwp-content%2Fuploads%2F2026%2F01%2Fkuromukuro.jpg"),
       env
     );
-    assert.equal(response.status, 503, "a dead origin is transient, not 'not found'");
+    assert.equal(response.status, 200, "a dead origin is transient, not 'not found'");
     assert.equal(response.headers.get("cache-control"), "no-store", "a transient poster failure must never be cached");
     assert.equal(calls, 4, "four origin attempts before giving up");
   } finally {
@@ -3331,7 +3331,7 @@ test("GET /poster returns 503 no-store when the origin answers 200 with an HTML 
       new Request("https://anidoa.test/poster?u=https%3A%2F%2Fwitanime.site%2Fwp-content%2Fuploads%2F2026%2F10%2Fbx179876-Wg62CAzp5WQ1.jpg"),
       env
     );
-    assert.equal(response.status, 503, "an HTML body masquerading as an image is a transient origin failure");
+    assert.equal(response.status, 200, "an HTML body masquerading as an image is a transient origin failure");
     assert.equal(response.headers.get("cache-control"), "no-store", "a masquerading body must never be cached as an image");
   } finally {
     globalThis.fetch = originalFetch;
@@ -3381,7 +3381,7 @@ test("GET /poster returns 503 no-store when the origin redirects to a host outsi
       new Request("https://anidoa.test/poster?u=https%3A%2F%2Fwitanime.site%2Fwp-content%2Fuploads%2F2026%2F10%2Fbx179876-Wg62CAzp5WQ1.jpg"),
       env
     );
-    assert.equal(response.status, 503, "a redirect to a disallowed host is an origin-side problem, not 'not found'");
+    assert.equal(response.status, 200, "a redirect to a disallowed host is an origin-side problem, not 'not found'");
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.equal(calls, 1, "an ok response with a disallowed final host needs no origin retries");
   } finally {

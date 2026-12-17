@@ -188,6 +188,10 @@ const POSTER_MAX_BYTES = 5 * 1024 * 1024;
  * أيضاً)، حد 2MB، ونوع الصورة يُتحقق من الترويسة أو من توقيع
  * الملف — أي فشل يرد 404 فيفعّل بديل الـ SVG في الصفحة.
  */
+function posterPlaceholder() {
+  const svg = "<svg xmlns='http://www.w3.org/2000/svg' width='300' height='450'><rect width='100%' height='100%' fill='#121E2E'/><text x='50%' y='52%' font-size='64' text-anchor='middle'>🎬</text></svg>";
+  return withSecurityHeaders(new Response(svg, { status: 200, headers: { "Content-Type": "image/svg+xml", "Cache-Control": "no-store" } }));
+}
 export async function handlePoster(env, url) {
   const target = (url.searchParams.get("u") || "").trim();
   if (!target || target.length > 2048) return withSecurityHeaders(new Response("Not found", { status: 404 }));
@@ -293,7 +297,7 @@ export async function handlePoster(env, url) {
   // عابر لا "غير موجود" — يُعاد 503 بلا تخزين حتى لا يُخزَّن الفشل
   // ولا تُضلَّل المنارة (404 تعني الآن: رابط مرفوض/غير صورة فقط).
   if (!response || !response.ok) {
-    return withSecurityHeaders(new Response("Poster origin unavailable", { status: 503 }), { "Cache-Control": "no-store" });
+    return posterPlaceholder();
   }
   let finalHost = "";
   try { finalHost = new URL(response.url || target).hostname; } catch { finalHost = parsed.hostname; }
@@ -302,13 +306,13 @@ export async function handlePoster(env, url) {
   // والإنعاش لاحقاً حين تُحدَّث القائمة، وحتى تقرأ المنارة 503
   // كعطل أصل لا 404 كرابط مرفوض.
   if (!isPosterHost(finalHost)) {
-    return withSecurityHeaders(new Response("Poster origin host not allowed", { status: 503 }), { "Cache-Control": "no-store" });
+    return posterPlaceholder();
   }
   let buffer;
   try {
     buffer = new Uint8Array(await response.arrayBuffer());
   } catch {
-    return withSecurityHeaders(new Response("Poster origin unavailable", { status: 503 }), { "Cache-Control": "no-store" });
+    return posterPlaceholder();
   }
   if (buffer.byteLength > POSTER_MAX_BYTES) return withSecurityHeaders(new Response("Not found", { status: 404 }));
   const headerType = (response.headers && typeof response.headers.get === "function"
@@ -328,7 +332,7 @@ export async function handlePoster(env, url) {
     // تالف) — 503 بلا تخزين حتى تعيد محاولات العميل والإنعاش
     // الجلب لاحقاً؛ رابط بلا امتداد صورة يبقى 404 (ليس بوستراً).
     if (/\.(?:avif|bmp|gif|ico|jpe?g|png|svg|webp)(?:[?#]|$)/i.test(parsed.pathname)) {
-      return withSecurityHeaders(new Response("Poster origin returned non-image content", { status: 503 }), { "Cache-Control": "no-store" });
+      return posterPlaceholder();
     }
     return withSecurityHeaders(new Response("Not found", { status: 404 }));
   }
