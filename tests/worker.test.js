@@ -51,7 +51,7 @@ function jsonRequest(url, method, body, headers) {
 const PLAYLIST_ID = "SRC_" + "a".repeat(24);
 const VIDEO_ID = "DM_" + "b".repeat(24);
 
-test("health reports not-ready when required secrets are missing", async () => {
+test("health is ok when KV works even without Gemini (optional, reported false)", async () => {
   const env = {
     ANIDOA_KV: makeKv(),
     ANIDOA_RATE_LIMITER: makeLimiter(),
@@ -59,8 +59,8 @@ test("health reports not-ready when required secrets are missing", async () => {
   const response = await worker.fetch(new Request("https://anidoa.test/api/health"), env);
   const body = await response.json();
 
-  assert.equal(response.status, 503);
-  assert.equal(body.ok, false);
+  assert.equal(response.status, 200);
+  assert.equal(body.ok, true);
   assert.equal(body.kv, "ok");
   assert.deepEqual(body.configuration, {
     providerCatalog: true,

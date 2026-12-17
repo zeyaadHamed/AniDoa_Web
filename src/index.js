@@ -2110,8 +2110,14 @@ const GENRE_LIST = ["Action", "Adventure", "Comedy", "Drama", "Fantasy", "Horror
  * مخرج الـ Worker تُرجع مجموعة فارغة فيعرض الفلتر لا نتائج
  * بصدق بدل تصنيفات مخترعة.
  */
-async function fetchGenreTitles(env, genre) {
+async function fetchGenreTitles(env, genre, kind) {
   if (!GENRE_LIST.includes(genre)) return new Set();
+  // الدونغهوا تصنيفاتها من أرشيف AnimXin نفسه (مبذورة في KV) —
+  // عناوين AniList لا تطابق عناوين الدونغهوا فكانت تصفّر مكتبتها.
+  if (kind === "donghua") {
+    const cachedDonghua = await kvGetJson(env, "genre:donghua:v5:" + genre.toLowerCase().replace(/[^a-z]+/g, "-"));
+    return new Set(cachedDonghua && Array.isArray(cachedDonghua.titles) ? cachedDonghua.titles : []);
+  }
   const key = "genre:titles:v5:" + genre.toLowerCase().replace(/[^a-z]+/g, "-");
   const cached = await kvGetJson(env, key);
   if (cached && Array.isArray(cached.titles) && cached.titles.length) return new Set(cached.titles);
@@ -2233,8 +2239,11 @@ async function fetchSeriesMeta(env, title) {
   const key = "seriesmeta:v9:" + (await stableSourceId("", clean.toLowerCase()));
   const cached = await kvGetJson(env, key);
   if (cached && typeof cached === "object") return cached.meta || null;
-  let meta = null;
-  let kitsuId = null;
+  // المراجع الثلاثة بالتوازي لا بالتسلسل: المحجوب منها كان يستهلك
+  // مهلته كاملة قبل تجربة التالي (null بعد 8.7 ثانية في التدقيق).
+  // الأولوية عند الاختيار كما كانت: AniList ثم Jikan ثم Kitsu.
+  const metaFromAniList = async () => {
+    let meta = null;
   try {
     const response = await fetch("https://graphql.anilist.co", {
       method: "POST",
@@ -2243,7 +2252,7 @@ async function fetchSeriesMeta(env, title) {
         query: "query($s:String){Media(search:$s,type:ANIME){title{romaji english} genres averageScore seasonYear status episodes description(asHtml:false) trailer{id site} nextAiringEpisode{airingAt episode} startDate{year month day} endDate{year month day}}}",
         variables: { s: clean },
       }),
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(4500),
     });
     if (response.ok) {
       const data = await response.json();
@@ -2264,11 +2273,14 @@ async function fetchSeriesMeta(env, title) {
   } catch {
     meta = null;
   }
-  if (!meta) {
+    return meta;
+  };
+  const metaFromJikan = async () => {
+    let meta = null;
     try {
       const response = await fetch(
         "https://api.jikan.moe/v4/anime?q=" + encodeURIComponent(clean) + "&limit=1",
-        { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8000) }
+        { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(4500) }
       );
       if (response.ok) {
         const data = await response.json();
@@ -2288,14 +2300,17 @@ async function fetchSeriesMeta(env, title) {
     } catch {
       meta = null;
     }
-  }
-  if (!meta) {
+    return meta;
+  };
+  const metaFromKitsu = async () => {
+    let meta = null;
+    let kitsuId = null;
     // Kitsu يعمل من مخرج الـ Worker بينما AniList/Jikan محجوبان.
     try {
       const response = await fetch(
         "https://kitsu.io/api/edge/anime?filter[text]=" + encodeURIComponent(clean) +
           "&page[limit]=1&include=categories",
-        { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(8000) }
+        { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(4500) }
       );
       if (response.ok) {
         const data = await response.json();
@@ -2323,7 +2338,15 @@ async function fetchSeriesMeta(env, title) {
     } catch {
       meta = null;
     }
-  }
+    return { meta, kitsuId };
+  };
+  const [anilistMeta, jikanMeta, kitsuResult] = await Promise.all([
+    metaFromAniList().catch(() => null),
+    metaFromJikan().catch(() => null),
+    metaFromKitsu().catch(() => ({ meta: null, kitsuId: null })),
+  ]);
+  let meta = anilistMeta || jikanMeta || kitsuResult.meta || null;
+  let kitsuId = kitsuResult.kitsuId || null;
   if (meta) {
     // معاد قادم عدّى خلاص = بيانات قديمة، لا يُعرض كأنه قادم.
     if (meta.nextEpisode && !(meta.nextEpisode.airingAt > Date.now())) meta.nextEpisode = null;
@@ -2332,12 +2355,14 @@ async function fetchSeriesMeta(env, title) {
     // Worker أغلب الوقت وKitsu هو اللي بيرد فعلياً، وnextRelease
     // عنده بلا رقم حلقة وأحياناً قديم. بلا تخمين: ما لا يعرفه
     // المرجع لا يظهر.
-    if (!meta.lastEpisode || !meta.nextEpisode) {
+    // إثراء المواعيد (Kitsu + TVmaze) بالتوازي وبمهلات قصيرة —
+    // التسلسل كان يضيف ثواني فوق جلب البيانات الوصفية نفسه.
+    const enrichFromKitsuEpisodes = async () => {
       try {
         if (!kitsuId) {
           const search = await fetch(
             "https://kitsu.io/api/edge/anime?filter[text]=" + encodeURIComponent(clean) + "&page[limit]=1",
-            { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(8000) }
+            { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(4000) }
           );
           if (search.ok) {
             const found = await search.json();
@@ -2355,7 +2380,7 @@ async function fetchSeriesMeta(env, title) {
           const firstRes = await fetch(
             "https://kitsu.io/api/edge/anime/" + encodeURIComponent(kitsuId) +
               "/episodes?page[limit]=10",
-            { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(8000) }
+            { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(4000) }
           );
           if (firstRes.ok) {
             epsData = await firstRes.json();
@@ -2370,7 +2395,7 @@ async function fetchSeriesMeta(env, title) {
                 const lastRes = await fetch(
                   "https://kitsu.io/api/edge/anime/" + encodeURIComponent(kitsuId) +
                     "/episodes?page[limit]=10&page[offset]=" + offset,
-                  { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(8000) }
+                  { headers: { Accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(4000) }
                 );
                 if (!lastRes.ok) break;
                 const page = await lastRes.json();
@@ -2404,8 +2429,8 @@ async function fetchSeriesMeta(env, title) {
       } catch {
         // المواعيد إضافة، فشلها لا يقتل باقي البيانات.
       }
-    }
-    if (!meta.lastEpisode || !meta.nextEpisode) {
+    };
+    const enrichFromTvmaze = async () => {
       // TVmaze (مجاني بلا مفتاح، CC BY-SA — النسبة في الواجهة):
       // ملاذ أخير لتاريخ آخر/قادم حلقة حين لا يعرف Kitsu تاريخاً
       // (One Piece وConan: أحدث حلقاتهما بلا airdate عنده،
@@ -2421,7 +2446,7 @@ async function fetchSeriesMeta(env, title) {
         const wanted = normalizeSeriesName(clean);
         const searchRes = await fetch(
           "https://api.tvmaze.com/search/shows?q=" + encodeURIComponent(clean),
-          { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(10000) }
+          { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(4000) }
         );
         if (searchRes.ok) {
           const results = await searchRes.json();
@@ -2438,7 +2463,7 @@ async function fetchSeriesMeta(env, title) {
             const showRes = await fetch(
               "https://api.tvmaze.com/shows/" + candidates[0].id +
                 "?embed[]=previousepisode&embed[]=nextepisode",
-              { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(10000) }
+              { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(4000) }
             );
             if (showRes.ok) {
               const show = await showRes.json();
@@ -2465,6 +2490,9 @@ async function fetchSeriesMeta(env, title) {
       } catch {
         // المواعيد إضافة، فشلها لا يقتل باقي البيانات.
       }
+    };
+    if (!meta.lastEpisode || !meta.nextEpisode) {
+      await Promise.allSettled([enrichFromKitsuEpisodes(), enrichFromTvmaze()]);
     }
     if (!meta.lastEpisode && meta.endDate && /^\d{4}-\d{2}-\d{2}/.test(String(meta.endDate))) {
       meta.lastEpisode = {
@@ -2588,10 +2616,17 @@ async function handleLibrary(kind, env, page, user, filters) {
   if (genreList.length) {
     // اختيار متعدد (طلب المالك 2026-12-13): العمل لازم ينتمي لكل
     // التصنيفات المختارة — تقاطع مجموعات العناوين.
-    const sets = await Promise.all(genreList.map((g) => fetchGenreTitles(env, g).catch(() => null)));
-    if (sets.every((set) => set && set.size)) {
+    const rawSets = await Promise.all(genreList.map((g) => fetchGenreTitles(env, g, kind).catch(() => null)));
+    // أنمي: مرجع تصنيف محجوب/فارغ لا يعني «لا أعمال» — كان يصفّر
+    // المكتبة كلها على Vercel، فنفلتر بالمتاح فقط. دونغهوا: مجموعة
+    // فارغة تعني أن AnimXin لا يحمل التصنيف أصلاً، فالصفر صادق.
+    const sets = kind === "donghua"
+      ? rawSets.map((set) => set || new Set())
+      : rawSets.filter((set) => set && set.size);
+    if (sets.length) {
       filteredItems = filteredItems.filter((item) => {
-        const itemSlug = (String(item.url || "").match(/\/(?:anime|seasons|series)\/([^/?#]+)/i) || [])[1] || "";
+        const itemSlug = item.slug || (String(item.url || "").match(/\/(?:anime|seasons|series)\/([^/?#]+)/i) || [])[1] ||
+          (String(item.url || "").replace(/\/+$/, "").split("/").pop() || "");
         let decodedSlug = itemSlug;
         try { decodedSlug = decodeURIComponent(itemSlug); } catch {}
         return sets.every((set) =>
@@ -2599,8 +2634,6 @@ async function handleLibrary(kind, env, page, user, filters) {
           (decodedSlug && set.has("slug:" + decodedSlug.toLowerCase()))
         );
       });
-    } else {
-      filteredItems = [];
     }
   }
   if (activeFilters.order === "alpha") {
@@ -2878,15 +2911,25 @@ async function mergeLatestCountsIntoLibrary(env, providerIds, items) {
   }
   if (!feedItems.length) return items;
   const maxByTitle = new Map();
+  const slugOf = (u) => {
+    const m = String(u || "").match(/\/(?:anime|seasons|series)\/([^/?#]+)/i);
+    if (!m) return "";
+    try { return decodeURIComponent(m[1]).toLowerCase(); } catch { return m[1].toLowerCase(); }
+  };
   for (const item of feedItems) {
     if (!item || typeof item !== "object") continue;
+    const num = typeof item.episodeNumber === "number" ? item.episodeNumber : parseEpisodeNumber(item.title, item.url);
+    if (typeof num !== "number") continue;
+    // عنوان + سلَغ: اختلاف لاحقة موسم كان يمنع الدمج فيتأخر العدد.
     const key = normalizeSeriesName(cleanCatalogTitle(latestEpisodeSeriesTitle(item)));
-    const num = parseEpisodeNumber(item.title, item.url);
-    if (!key || typeof num !== "number") continue;
-    maxByTitle.set(key, Math.max(maxByTitle.get(key) || 0, num));
+    if (key) maxByTitle.set(key, Math.max(maxByTitle.get(key) || 0, num));
+    const slug = slugOf(item.seriesUrl) || slugOf(item.url);
+    if (slug) maxByTitle.set("slug:" + slug, Math.max(maxByTitle.get("slug:" + slug) || 0, num));
   }
   return items.map((item) => {
-    const max = maxByTitle.get(normalizeSeriesName(item.title));
+    const byTitle = maxByTitle.get(normalizeSeriesName(item.title));
+    const bySlug = maxByTitle.get("slug:" + String(item.slug || slugOf(item.url)).toLowerCase());
+    const max = Math.max(byTitle || 0, bySlug || 0) || undefined;
     if (typeof max === "number" && (typeof item.episodeCount !== "number" || max > item.episodeCount)) {
       return { ...item, episodeCount: max };
     }
@@ -3907,6 +3950,12 @@ async function handleWatch(env, url, user, ctx) {
 
 export default {
   async fetch(request, env, ctx) {
+    // HEAD must mirror GET (status/headers, no body) — monitors and
+    // link checkers got 404 while GET was 200 (audit 2026-12-17).
+    if (request.method.toUpperCase() === "HEAD") {
+      const res = await this.fetch(new Request(request, { method: "GET" }), env, ctx);
+      return new Response(null, { status: res.status, headers: res.headers });
+    }
     try {
       const url = new URL(request.url);
       const path = url.pathname;
@@ -4018,10 +4067,11 @@ export default {
           gemini: !!(env && env.GEMINI_API_KEY),
           rateLimiter: !!(env && env.ANIDOA_RATE_LIMITER),
         };
-        const ready =
-          kvStatus === "ok" &&
-          configuration.gemini &&
-          configuration.rateLimiter;
+        // Gemini/rate-limiter are optional capabilities (translation
+        // only): health is ok when KV works, and configuration still
+        // reports gemini:false honestly on hosts without the key
+        // (e.g. Vercel) instead of failing the whole service 503.
+        const ready = kvStatus === "ok";
         return jsonResponse(
           {
             ok: ready,

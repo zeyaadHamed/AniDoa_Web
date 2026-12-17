@@ -1645,6 +1645,9 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
   const yandexBootstrap = 'function startPlayer(){var v=document.getElementById("yandex_player");if(!v){tryNextPlayer("تعذر تحميل مشغل Yandex.");return;}v.addEventListener("error",function(){tryNextPlayer("تعذر تشغيل الفيديو داخل AniDoa.");});v.addEventListener("loadedmetadata",function(){showStatus("مشغل Yandex جاهز — الترجمة المتزامنة من AniDoa تعمل عليه.","success");updateSubtitleSourceUI();});setInterval(function(){if(!v||stateBusy)return;stateBusy=true;try{if(typeof v.currentTime==="number")renderCue(v.currentTime);}catch(e){}finally{stateBusy=false;}},300);if(subtitleSource)applySubtitleSource(subtitleSource);}';
   const playerBootstrap = selected && selected.playerType === "videa" ? videaBootstrap : isDirectVideo ? yandexBootstrap : genericBootstrap;
   const showSubtitleTools = (series.providerId || episode.providerId || "") === "animxin";
+  // Daily Arabic already present: AI translation must not run and its
+  // button/panel stay hidden (owner rule); JS re-checks track sync.
+  const dailyArabic = players.some((p) => p && p.hasArabicTrack && p.dailymotionVideoId);
   const body =
     '<a class="btn small ghost" href="' + (series.providerId && series.sourceUrl ? "/series?provider=" + encodeURIComponent(series.providerId) + "&url=" + encodeURIComponent(series.sourceUrl) : "/series?playlist=" + encodeURIComponent(series.playlistId)) + '" style="margin-top:16px;display:inline-block">← العودة إلى صفحة المسلسل</a>' +
     seriesHeroHtml(series, episode, eps, current) +
@@ -1654,11 +1657,11 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
     playerChoices +
     '<div id="subStatus" class="alert info show" style="margin-top:12px">' + (selected ? "جارٍ تشغيل مشغل المصدر..." : escapeHtml(noPlayerMessage)) + "</div>" +
     (showSubtitleTools ? '<div class="controls">' +
-    '<div class="controls-row"><span class="controls-label">مصدر الترجمة</span><button class="chip" id="srcDmBtn" type="button" disabled>التلقائية من Dailymotion</button><button class="chip" id="srcAiBtn" type="button">ترجمة AniDoa</button><span id="srcNote" class="subtitle"></span></div>' +
+    '<div class="controls-row"><span class="controls-label">مصدر الترجمة</span><button class="chip" id="srcDmBtn" type="button" disabled>التلقائية من Dailymotion</button><button class="chip" id="srcAiBtn" type="button"' + (dailyArabic ? ' style="display:none"' : "") + '>ترجمة AniDoa</button><span id="srcNote" class="subtitle"></span></div>' +
     '<div class="controls-row"><span class="controls-label">الترجمة العربية</span><button class="chip" id="fontDown" type="button">− تصغير</button><button class="chip" id="fontUp" type="button">+ تكبير</button><button class="chip" id="syncMinus" type="button">− 0.5 ثانية</button><span id="syncLabel" class="sync-value">0.0s</span><button class="chip" id="syncPlus" type="button">+ 0.5 ثانية</button><button class="chip" id="timerPlayBtn" type="button" style="display:none">▶ تشغيل الترجمة</button><button class="chip" id="timerResetBtn" type="button" style="display:none">↺ من البداية</button><button class="chip" id="timerStallBtn" type="button" style="display:none">⏸ الفيديو واقف؟ أوقف المؤقّت</button><span id="timerElapsed" class="sync-value" style="display:none">الوقت: 0:00</span></div>' +
     '<div class="controls-row"><button class="chip" id="downloadSrtBtn" type="button" disabled>تحميل الترجمة (.srt)</button><span class="subtitle">المشاهدة داخل AniDoa من مشغل المصدر المختار</span></div>' +
     "</div>" +
-    '<div class="panel" id="manualBox"><h2>ترجمة عربية بالذكاء الاصطناعي</h2><p class="subtitle">لو المشغل لا يوفر مساراً عربياً، ارفع ملف SRT أو VTT باللغة الإنجليزية ليحوّله AniDoa إلى ترجمة عربية متزامنة.</p>' +
+    '<div class="panel" id="manualBox"' + (dailyArabic ? ' style="display:none"' : "") + '><h2>ترجمة عربية بالذكاء الاصطناعي</h2><p class="subtitle">لو المشغل لا يوفر مساراً عربياً، ارفع ملف SRT أو VTT باللغة الإنجليزية ليحوّله AniDoa إلى ترجمة عربية متزامنة.</p>' +
     '<div id="manualAlert" class="alert"></div><div class="field"><label for="srtFile">رفع ملف ترجمة</label><input class="file-input" id="srtFile" type="file" accept=".srt,.vtt,text/plain"></div>' +
     '<div class="field"><label for="srtText">أو الصق نص الترجمة</label><textarea id="srtText" rows="8" placeholder="الصق محتوى ملف SRT أو VTT هنا"></textarea></div>' +
     '<button class="btn" id="manualBtn" type="button">ترجم الآن</button></div>' : "") +
@@ -1761,6 +1764,7 @@ export function renderExternalWatchPage(series, episode, episodes, playerConfig,
     "function updateSubtitleSourceUI(){\n" +
     "  var dmBtn=document.getElementById(\"srcDmBtn\");\n" +
     "  if(dmBtn)dmBtn.disabled=!playerHasArabic;\n" +
+    "  var aiBtn=document.getElementById(\"srcAiBtn\");if(aiBtn)aiBtn.style.display=playerHasArabic?\"none\":\"\";var manualBox=document.getElementById(\"manualBox\");if(manualBox)manualBox.style.display=playerHasArabic?\"none\":\"\";\n" +
     "  resolveSubtitleSource();\n" +
     "}\n" +
     playerBootstrap + "\n" +

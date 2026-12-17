@@ -5,12 +5,20 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import app from "./src/index.js";
+import { applySeed, SEED_COUNTS } from "./seed-catalog.mjs";
 
 const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), "data");
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const KV_FILE = path.join(DATA_DIR, "kv.json");
 let store = {};
 try { store = JSON.parse(fs.readFileSync(KV_FILE, "utf8")); } catch {}
+// Ephemeral hosts (Vercel /tmp) lose kv.json on every cold start, which
+// emptied the libraries. Seed the catalog indexes/latest/browse from
+// the repo snapshot; live writes after boot always win over the seed.
+try {
+  const touched = applySeed(store);
+  if (touched.length) console.log("AniDoa seed applied:", touched.join(", "), SEED_COUNTS);
+} catch (e) { console.error("kv seed", e.message); }
 let saveTimer = null;
 function persist() {
   clearTimeout(saveTimer);
@@ -85,8 +93,10 @@ const server = http.createServer(async (req, res) => {
     res.end("AniDoa server error");
   }
 });
-const port = process.env.PORT || 3000;
-server.listen(port, () => console.log("AniDoa listening on " + port));
-// Hourly cron equivalent (daily activity keeps free hosts awake via traffic).
-setInterval(() => { app.scheduled && app.scheduled({}, env, ctx).catch(() => {}); }, 3600_000);
+if (!process.env.VERCEL) {
+  const port = process.env.PORT || 3000;
+  server.listen(port, () => console.log("AniDoa listening on " + port));
+  // Hourly cron equivalent (daily activity keeps free hosts awake via traffic).
+  setInterval(() => { app.scheduled && app.scheduled({}, env, ctx).catch(() => {}); }, 3600_000);
+}
 export default server;
