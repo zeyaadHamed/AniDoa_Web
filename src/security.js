@@ -13,7 +13,7 @@ const CSP_DIRECTIVES = [
   "font-src 'self' https://fonts.gstatic.com",
   // img-src: بوسترات WIT وAnimXin والمراجع الرسمية فقط، إضافة
   // إلى blob: لمسار إنقاذ البوستر وJetpack Photon عند ظهوره.
-  "img-src 'self' data: blob: https://s4.anilist.co https://cdn.myanimelist.net https://*.dmcdn.net https://*.wp.com https://animxin.asia https://animexin.dev https://witanime.site https://witanime.onl https://media.kitsu.app",
+  "img-src 'self' data: blob: https://s4.anilist.co https://cdn.myanimelist.net https://*.dmcdn.net https://*.wp.com https://animxin.asia https://animexin.dev https://witanime.site https://images.witanime.site https://media.kitsu.app",
   // frame-src يغطي مضيفات مشغّلات WIT وAnimXin الفعلية فقط:
   // Dailymotion وVidea وOk.ru وRumble وOdysee ومضيفات embed
   // المعروفة. Share4Max وMp4upload محظوران ولا يظهران هنا.
@@ -42,7 +42,7 @@ export const POSTER_PROXY_HOSTS = [
   "animxin.asia",
   "animexin.dev",
   "witanime.site",
-  "witanime.onl",
+  "images.witanime.site",
   "i0.wp.com",
   "i1.wp.com",
   "i2.wp.com",

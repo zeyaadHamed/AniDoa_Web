@@ -709,6 +709,52 @@ function swiperSectionHtml(trackId, title, note, moreHref) {
   );
 }
 
+/**
+ * جلب WIT الأصلي من متصفح الزائر (قرار المالك 2026-12-17):
+ * لا مرآة إطلاقاً. طلب صغير واحد لصفحة witanime.site عند الحاجة
+ * (رئيسية/مكتبة أنمي/صفحة عمل، بحد مرة كل 30 دقيقة للجلسة)،
+ * تحليل روابط /anime/<slug> و/watch/<slug>/<n>، وإرسال خلاصة
+ * لقاعدة الكتالوج عبر /api/wit/ingest (مقارنة قبل الكتابة).
+ * إن منع CORS القراءة تظهر ملحوظة صادقة ولا يُستخدم بديل خفي.
+ */
+export function witClientIngestScript(seriesUrl) {
+  const target = seriesUrl && /^https:\/\/witanime\.site\/anime\/[^/]+\/?$/.test(seriesUrl)
+    ? seriesUrl : "https://witanime.site/";
+  return "<script>\n" +
+  "(function(){try{\n" +
+  "var TARGET=" + safeJsonForHtml(target) + ";\n" +
+  "var KEY='anidoa_wit_ingest_'+TARGET;\n" +
+  "var last=0;try{last=Number(sessionStorage.getItem(KEY)||0);}catch(e){}\n" +
+  "if(Date.now()-last<30*60*1000)return;\n" +
+  "try{sessionStorage.setItem(KEY,String(Date.now()));}catch(e){}\n" +
+  "var ctl=(typeof AbortController!=='undefined')?new AbortController():null;\n" +
+  "var timer=ctl?setTimeout(function(){try{ctl.abort();}catch(e){}},12000):null;\n" +
+  "fetch(TARGET,{credentials:'omit',referrerPolicy:'no-referrer',signal:ctl?ctl.signal:undefined}).then(function(r){if(timer)clearTimeout(timer);if(!r.ok)throw new Error('wit '+r.status);return r.text();}).then(function(html){\n" +
+  "var doc=new DOMParser().parseFromString(html,'text/html');\n" +
+  "var series={};var latest=[];var seenEp={};\n" +
+  "doc.querySelectorAll('a[href]').forEach(function(a){var u;try{u=new URL(a.getAttribute('href'),TARGET);}catch(e){return;}if(u.hostname!=='witanime.site')return;\n" +
+  "var sm=u.pathname.match(/^\\/anime\\/([^/]+)\\/?$/);var wm=u.pathname.match(/^\\/watch\\/([^/]+)\\/(\\d+)\\/?$/);\n" +
+  "var text=(a.textContent||'').replace(/\\s+/g,' ').trim();\n" +
+  "var img=a.querySelector('img');var thumb=img?(img.getAttribute('src')||img.getAttribute('data-src')||''):'';\n" +
+  "try{thumb=thumb?new URL(thumb,TARGET).toString():'';}catch(e){thumb='';}\n" +
+  "if(sm){var slug=decodeURIComponent(sm[1]);var title=text.replace(/\\s*(TV|فيلم|مستمر|مكتمل)\\b.*$/,'').trim();\n" +
+  "if(title.length>=2&&!/^(شاهد الآن|الحلقة)/.test(title)&&!series[slug])series[slug]={url:'https://witanime.site/anime/'+encodeURIComponent(slug)+'/',title:title.slice(0,200),thumbnail:thumb};\n" +
+  "else if(series[slug]&&!series[slug].thumbnail&&thumb)series[slug].thumbnail=thumb;}\n" +
+  "if(wm&&latest.length<60){var key=wm[1]+'/'+wm[2];if(!seenEp[key]){seenEp[key]=1;latest.push({url:'https://witanime.site/watch/'+wm[1]+'/'+wm[2],title:text.slice(0,200),seriesTitle:''});}}\n" +
+  "});\n" +
+  "var bodyText=(doc.body?doc.body.textContent:'').replace(/\\s+/g,' ');\n" +
+  "var seriesList=Object.keys(series).map(function(k){return series[k];}).slice(0,200);\n" +
+  "if(TARGET!=='https://witanime.site/'&&seriesList.length===0){var slug2=TARGET.split('/').filter(Boolean).pop();var h=doc.querySelector('h1');var count=(html.match(/\\/watch\\//g)||[]).length;\n" +
+  "seriesList=[{url:TARGET,title:h?(h.textContent||'').trim().slice(0,200):slug2,thumbnail:'',episodeCount:count||null,latestEpisode:count||null,status:/مكتمل|منتهي/.test(bodyText)?'completed':(/مستمر|يعرض/.test(bodyText)?'airing':null)}];}\n" +
+  "if(!seriesList.length&&!latest.length)throw new Error('empty');\n" +
+  "return fetch('/api/wit/ingest',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({series:seriesList,latest:latest})}).then(function(r){return r.json();});\n" +
+  "}).then(function(res){if(res&&res.changed){var note=document.getElementById('witClientNote');if(note)note.textContent='اتحدّثت قاعدة WIT من متصفحك من الموقع الأصلي.';\n" +
+  "if(TARGET!=='https://witanime.site/'&&!sessionStorage.getItem('anidoa_wit_reloaded_'+TARGET)){try{sessionStorage.setItem('anidoa_wit_reloaded_'+TARGET,'1');}catch(e){}location.reload();}}}).catch(function(){\n" +
+  "var note=document.getElementById('witClientNote');if(note)note.textContent='تعذر قراءة WIT الأصلي من متصفحك (قد يكون CORS أو حجب من WIT) — المعروض من قاعدة الكتالوج المحفوظة، ومفيش مرآة بديلة.';});\n" +
+  "}catch(e){}})();\n</script>";
+}
+
+
 export function renderHome(seriesList, opts) {
   const options = opts || {};
   const user = options.user || null;
@@ -776,7 +822,7 @@ export function renderHome(seriesList, opts) {
     '<div class="hero-metrics"><div><strong>3D</strong><span>عوالم غامرة</span></div><div><strong>AR</strong><span>ترجمة عربية</span></div><div><strong>∞</strong><span>رحلات لا تنتهي</span></div></div>' +
     '<div class="hero-cta"><a class="btn" href="#library">تصفّح مكتبتك</a><a class="btn secondary" href="/library/donghua">مكتبة الدونغهوا</a><a class="btn secondary" href="/library/anime">مكتبة الأنمي</a></div></div>' +
     '<div class="hero-seal" aria-hidden="true"><span>道</span><small>THE WAY</small></div></section>' +
-    '<div class="sync-bar"><button class="btn small" id="refreshLatestBtn" type="button">تحديث الآن</button><span class="sync-status" id="syncStatus">جارٍ تحميل أحدث الحلقات...</span></div>' +
+    '<p class="subtitle" id="witClientNote"></p><div class="sync-bar"><button class="btn small" id="refreshLatestBtn" type="button">تحديث الآن</button><span class="sync-status" id="syncStatus">جارٍ تحميل أحدث الحلقات...</span></div>' +
     '<div id="latest-swipers">' +
     swiperSectionHtml("swiperAnime", "أحدث حلقات الأنمي", "من WIT فقط — اضغط أي حلقة لفتح صفحة مسلسلها.", "/library/anime") +
     swiperSectionHtml("swiperDonghua", "أحدث حلقات الدونغهوا", "من AnimXin — اضغط أي حلقة لفتح صفحة مسلسلها.", "/library/donghua") +
@@ -866,7 +912,7 @@ export function renderHome(seriesList, opts) {
     "  }).catch(function (err) { btn.disabled = false; btn.removeAttribute('data-confirming'); btn.textContent = 'فشل الحذف — حاول مجدداً'; });\n" +
     "}); }\n" +
     "refreshContinueBadges();\n" +
-    "</script>";
+    "</script>" + witClientIngestScript("");
 
   return layout("الرئيسية", body, script, "home", user);
 }
@@ -1284,7 +1330,7 @@ export function renderLibraryPage(kind, browseResults, opts) {
     "document.querySelectorAll('#libraryFilters input[name=genre]').forEach(function (box) { box.addEventListener('change', function () { var checked = document.querySelectorAll('#libraryFilters input[name=genre]:checked'); if (checked.length > 4) { box.checked = false; var a = document.getElementById('librarySearchAlert'); a.className = 'alert show info'; a.textContent = 'تقدر تختار حتى 4 تصنيفات بس.'; } }); });\n" +
     "try{var initialQ=new URLSearchParams(location.search).get('q');if(initialQ){document.getElementById('libraryQuery').value=initialQ;document.getElementById('librarySearch').dispatchEvent(new Event('submit',{cancelable:true}));}}catch(e){}\n" +
     "</script>";
-  return layout(title, body, script, isDonghua ? "donghua" : "anime", options.user || null);
+  return layout(title, body, isDonghua ? script : script + witClientIngestScript(""), isDonghua ? "donghua" : "anime", options.user || null);
 }
 
 /**
@@ -1453,7 +1499,7 @@ export function renderSeriesPage(series, episodes, options) {
     "var removeBtn = document.getElementById('removeFromLibraryBtn');\n" +
     "if (removeBtn) { removeBtn.addEventListener('click', function () { if (removeBtn.getAttribute('data-confirming') !== '1') { removeBtn.setAttribute('data-confirming', '1'); removeBtn.textContent = 'تأكيد الحذف؟'; setTimeout(function () { if (removeBtn.isConnected) { removeBtn.removeAttribute('data-confirming'); removeBtn.textContent = 'حذف من المكتبة'; } }, 30000); setTimeout(function(){var clear=function(ev){if(!removeBtn.contains(ev.target)){removeBtn.removeAttribute('data-confirming');removeBtn.textContent='حذف من المكتبة';document.removeEventListener('click',clear,true);}};document.addEventListener('click',clear,true);},0); return; } removeBtn.disabled = true; removeBtn.textContent = 'جارٍ الحذف...'; fetch('/api/series?playlistId=' + encodeURIComponent(PLAYLIST_ID), { method: 'DELETE' }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); }).then(function (res) { if (!res.ok) throw new Error(res.data.error || 'تعذّر الحذف.'); window.location.href = '/'; }).catch(function (err) { showSeriesAlert(err.message || 'فشل الحذف.', 'error'); removeBtn.disabled = false; removeBtn.removeAttribute('data-confirming'); removeBtn.textContent = 'حذف من المكتبة'; }); }); }\n" +
     "</script>";
-  return layout(series.title || "مسلسل", body, script, "", opts.user || null);
+  return layout(series.title || "مسلسل", body, series.providerId === "witanime" ? script + witClientIngestScript(series.sourceUrl || "") : script, "", opts.user || null);
 }
 
 /**

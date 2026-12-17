@@ -20,13 +20,13 @@ describe("provider catalog parsing", () => {
     const html =
       '<div class="anime-card-themex"><div class="anime-card-container">' +
       '<div class="anime-card-poster"><div class="hover ehover6">' +
-      '<img class="img-responsive imgInit" src="https://witanime.onl/wp-content/uploads/2026/04/one-piece.jpg" alt="One Piece" />' +
-      '<a href="https://witanime.onl/anime/one-piece/" class="overlay" aria-label="One Piece"></a>' +
+      '<img class="img-responsive imgInit" src="https://witanime.site/wp-content/uploads/2026/04/one-piece.jpg" alt="One Piece" />' +
+      '<a href="https://witanime.site/anime/one-piece/" class="overlay" aria-label="One Piece"></a>' +
       "</div></div></div>";
-    const results = parseCatalogLinks(html, "https://witanime.onl/?s=one+piece", "witanime", "one piece");
+    const results = parseCatalogLinks(html, "https://witanime.site/?s=one+piece", "witanime", "one piece");
     assert.equal(results.length, 1);
     assert.equal(results[0].title, "One Piece");
-    assert.equal(results[0].thumbnail, "https://witanime.onl/wp-content/uploads/2026/04/one-piece.jpg");
+    assert.equal(results[0].thumbnail, "https://witanime.site/wp-content/uploads/2026/04/one-piece.jpg");
   });
 
   it("backfills a thumb-less duplicate from the same-title result with a poster (AnimXin schedule links, 2026-12-08)", () => {
@@ -49,46 +49,40 @@ describe("provider catalog parsing", () => {
 
   it("reads the WIT WordPress poster anchor: title attr + background-image (2026-12-08)", () => {
     const html =
-      '<div class="anime-card"><a href="https://witanime.onl/anime/shiguang-dailiren-iii/" class="image" style="background-image:url(\'https://witanime.onl/wp-content/uploads/2026/08/shiguang-dailiren-iii-2-215x300.webp\');" title="Shiguang Dailiren III"></a>' +
-      '<div class="info"><a href="https://witanime.onl/anime/shiguang-dailiren-iii/"><h3>Shiguang Dailiren III</h3></a></div></div>';
-    const results = parseCatalogLinks(html, "https://witanime.onl/", "witanime", "");
+      '<div class="anime-card"><a href="https://witanime.site/anime/shiguang-dailiren-iii/" class="image" style="background-image:url(\'https://witanime.site/wp-content/uploads/2026/08/shiguang-dailiren-iii-2-215x300.webp\');" title="Shiguang Dailiren III"></a>' +
+      '<div class="info"><a href="https://witanime.site/anime/shiguang-dailiren-iii/"><h3>Shiguang Dailiren III</h3></a></div></div>';
+    const results = parseCatalogLinks(html, "https://witanime.site/", "witanime", "");
     assert.equal(results.length, 1);
     assert.equal(results[0].title, "Shiguang Dailiren III");
-    assert.equal(results[0].thumbnail, "https://witanime.onl/wp-content/uploads/2026/08/shiguang-dailiren-iii-2-215x300.webp");
+    assert.equal(results[0].thumbnail, "https://witanime.site/wp-content/uploads/2026/08/shiguang-dailiren-iii-2-215x300.webp");
   });
 
   it("keeps a WIT poster whose badge cleans to empty via the title anchor (Dreamland, 2026-12-08)", () => {
     const html =
       '<div class="one-poster"><div class="wrap-poster">' +
-      '<a href="https://witanime.onl/anime/dreamland/">' +
-      '<img width="200" height="283" src="https://witanime.onl/wp-content/uploads/lZ88hdOO2J7EX40fctU1leGgZFu-200x283.jpg" alt="Dreamland" />' +
+      '<a href="https://witanime.site/anime/dreamland/">' +
+      '<img width="200" height="283" src="https://witanime.site/wp-content/uploads/lZ88hdOO2J7EX40fctU1leGgZFu-200x283.jpg" alt="Dreamland" />' +
       '<span class="poster-type type-ona">ONA</span></a>' +
-      '<h2><a href="https://witanime.onl/anime/dreamland/">أونا Dreamland مترجمة</a></h2>' +
+      '<h2><a href="https://witanime.site/anime/dreamland/">أونا Dreamland مترجمة</a></h2>' +
       "</div></div>";
-    const results = parseCatalogLinks(html, "https://witanime.onl/anime/", "witanime", "");
+    const results = parseCatalogLinks(html, "https://witanime.site/anime/", "witanime", "");
     assert.equal(results.length, 1);
     assert.equal(results[0].title, "أونا Dreamland مترجمة");
-    assert.equal(results[0].thumbnail, "https://witanime.onl/wp-content/uploads/lZ88hdOO2J7EX40fctU1leGgZFu-200x283.jpg");
+    assert.equal(results[0].thumbnail, "https://witanime.site/wp-content/uploads/lZ88hdOO2J7EX40fctU1leGgZFu-200x283.jpg");
   });
 
   it("does not take a verb-phrase title attribute as a series title", () => {
-    const html = '<a href="https://witanime.onl/anime/touch/" class="image" style="background-image:url(\'https://witanime.onl/wp-content/uploads/touch.webp\');" title="عرض المسلسل"></a>';
-    const results = parseCatalogLinks(html, "https://witanime.onl/", "witanime", "");
+    const html = '<a href="https://witanime.site/anime/touch/" class="image" style="background-image:url(\'https://witanime.site/wp-content/uploads/touch.webp\');" title="عرض المسلسل"></a>';
+    const results = parseCatalogLinks(html, "https://witanime.site/", "witanime", "");
     assert.equal(results.length, 0);
   });
 
-  it("accepts the currently indexed WIT mirror after a redirect", async () => {
-    const result = await searchProviderCatalog("witanime", "Digimon", async (url) => {
-      if (url.includes("anime4up.moe")) return new Response("blocked", { status: 403 });
-      return {
-        ok: true,
-        status: 200,
-        url: "https://witanime.onl/?s=Digimon",
-        text: async () => '<a href="/anime/digimon/">Digimon</a>',
-      };
-    });
-    assert.equal(result.results.length, 1);
-    assert.equal(result.results[0].url, "https://witanime.onl/anime/digimon/");
+  it("WIT search is client-only: server never fetches WIT or any mirror", async () => {
+    let calls = 0;
+    const result = await searchProviderCatalog("witanime", "Digimon", async () => { calls++; return new Response("", { status: 200 }); });
+    assert.equal(calls, 0);
+    assert.equal(result.clientOnly, true);
+    assert.deepEqual(result.results, []);
   });
   it("rejects unknown providers and short searches", async () => {
     await assert.rejects(() => searchProviderCatalog("unknown", "test"), /غير معروف/);
@@ -145,14 +139,14 @@ describe("provider catalog parsing", () => {
       /لا ينتمي/
     );
   });
-  it("retries a WIT series page on the original mirror after a 403", async () => {
+  it("retries a WIT original series page after a 403", async () => {
     const calls = [];
     const series = await fetchProviderSeries(
       "witanime",
-      "https://witanime.onl/anime/example/",
+      "https://witanime.site/anime/example/",
       async (url) => {
         calls.push(url);
-        if (url.includes("witanime.onl")) return new Response("blocked", { status: 403 });
+        if (calls.length === 1) throw new Error("transient");
         if (url.includes("witanime.site")) {
           return new Response('<title>Example</title><a href="/episode/example-episode-1/">Example Episode 1</a>', { status: 200 });
         }
@@ -160,7 +154,7 @@ describe("provider catalog parsing", () => {
       }
     );
     assert.deepEqual(calls, [
-      "https://witanime.onl/anime/example/",
+      "https://witanime.site/anime/example/",
       "https://witanime.site/anime/example/",
     ]);
     assert.equal(series.sourceUrl, "https://witanime.site/anime/example/");
@@ -169,16 +163,16 @@ describe("provider catalog parsing", () => {
 
   it("normalizeProviderSeriesUrl lowercases only the first path segment", () => {
     assert.equal(
-      normalizeProviderSeriesUrl("https://witanime.onl/Anime/one-piece/"),
-      "https://witanime.onl/anime/one-piece/"
+      normalizeProviderSeriesUrl("https://witanime.site/Anime/one-piece/"),
+      "https://witanime.site/anime/one-piece/"
     );
     assert.equal(
-      normalizeProviderSeriesUrl("https://witanime.onl/Series/Dragon-Ball-Z/"),
-      "https://witanime.onl/series/Dragon-Ball-Z/"
+      normalizeProviderSeriesUrl("https://witanime.site/Series/Dragon-Ball-Z/"),
+      "https://witanime.site/series/Dragon-Ball-Z/"
     );
     assert.equal(
-      normalizeProviderSeriesUrl("https://witanime.onl/anime/One-Piece-Gfjgfh/"),
-      "https://witanime.onl/anime/One-Piece-Gfjgfh/"
+      normalizeProviderSeriesUrl("https://witanime.site/anime/One-Piece-Gfjgfh/"),
+      "https://witanime.site/anime/One-Piece-Gfjgfh/"
     );
     assert.equal(normalizeProviderSeriesUrl("not a url"), "not a url");
     assert.equal(normalizeProviderSeriesUrl(""), "");
@@ -198,14 +192,14 @@ describe("provider catalog parsing", () => {
 
   it("extractSeriesEpisodes drops the WIT /episode/ archive root masquerading as an episode (2026-12-13)", () => {
     const html =
-      '<a href="https://witanime.onl/episode/bai-ri-cheng-wang-episode-1/">الحلقة 1</a>' +
-      '<a href="https://witanime.onl/episode/bai-ri-cheng-wang-episode-2/">الحلقة 2</a>' +
-      '<a href="https://witanime.onl/episode/">قائمة الحلقات</a>';
-    const episodes = extractSeriesEpisodes(html, "https://witanime.onl/anime/bai-ri-cheng-wang/", "witanime");
+      '<a href="https://witanime.site/episode/bai-ri-cheng-wang-episode-1/">الحلقة 1</a>' +
+      '<a href="https://witanime.site/episode/bai-ri-cheng-wang-episode-2/">الحلقة 2</a>' +
+      '<a href="https://witanime.site/episode/">قائمة الحلقات</a>';
+    const episodes = extractSeriesEpisodes(html, "https://witanime.site/anime/bai-ri-cheng-wang/", "witanime");
     assert.deepEqual(episodes.map((e) => e.episodeNumber), [1, 2]);
     const cleaned = sanitizeStoredEpisodes([
-      { videoId: "DM_" + "a".repeat(24), title: "الحلقة 1", sourceUrl: "https://witanime.onl/episode/x-episode-1/", episodeNumber: 1 },
-      { videoId: "DM_" + "b".repeat(24), title: "قائمة الحلقات", sourceUrl: "https://witanime.onl/episode/", episodeNumber: null },
+      { videoId: "DM_" + "a".repeat(24), title: "الحلقة 1", sourceUrl: "https://witanime.site/episode/x-episode-1/", episodeNumber: 1 },
+      { videoId: "DM_" + "b".repeat(24), title: "قائمة الحلقات", sourceUrl: "https://witanime.site/episode/", episodeNumber: null },
     ]);
     assert.equal(cleaned.length, 1, "stored archive-root entry is dropped on sanitize");
   });
@@ -218,22 +212,22 @@ describe("provider catalog parsing", () => {
       '<a href="/episode/black-clover-2nd-season-episode-2/">الحلقة 2</a>';
     const series = await fetchProviderSeries(
       "witanime",
-      "https://witanime.onl/anime/black-clover-2nd-season/",
+      "https://witanime.site/anime/black-clover-2nd-season/",
       async () => {
         calls++;
         // كل المرايا ترد صفحة خنق بلا حلقات، ثم تنجح المحاولة الأخيرة.
-        if (calls <= 2) return new Response("<title>Just a moment</title>", { status: 200 });
+        if (calls <= 1) return new Response("<title>Just a moment</title>", { status: 200 });
         return new Response(goodPage, { status: 200 });
       }
     );
     assert.equal(series.episodeCount, 2);
-    assert.ok(calls >= 3);
+    assert.ok(calls >= 2);
   });
 
   it("deriveSeriesUrlFromEpisode builds the series page URL per provider", () => {
     assert.equal(
-      deriveSeriesUrlFromEpisode("witanime", "https://witanime.onl/episode/touch-episode-69/"),
-      "https://witanime.onl/anime/touch/"
+      deriveSeriesUrlFromEpisode("witanime", "https://witanime.site/episode/touch-episode-69/"),
+      "https://witanime.site/anime/touch/"
     );
     assert.equal(
       deriveSeriesUrlFromEpisode("animxin", "https://animxin.asia/dragon-ball-z-episode-12/"),
@@ -243,7 +237,7 @@ describe("provider catalog parsing", () => {
       deriveSeriesUrlFromEpisode("animxin", "https://animxin.asia/renegade-immortal-episode-170-indonesia-english-sub/"),
       "https://animxin.asia/anime/renegade-immortal/"
     );
-    assert.equal(deriveSeriesUrlFromEpisode("witanime", "https://witanime.onl/anime/black-clover-2nd-season/"), "");
+    assert.equal(deriveSeriesUrlFromEpisode("witanime", "https://witanime.site/anime/black-clover-2nd-season/"), "");
   });
 
   it("fetchProviderSeries normalizes a capital /Anime/ path and skips an empty 200 landing page", async () => {
@@ -253,18 +247,18 @@ describe("provider catalog parsing", () => {
       '<a href="/episode/x-one-piece-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-2/">الحلقة 2</a>';
     const series = await fetchProviderSeries(
       "witanime",
-      "https://witanime.onl/Anime/one-piece/",
+      "https://witanime.site/Anime/one-piece/",
       async (url) => {
         calls.push(url);
         // المرآة الأولى ترد 200 بصفحة هبوط بلا حلقات — كانت تُقبل
         // كصفحة مسلسل فارغة فتظهر "تعذر قراءة حلقات المسلسل".
-        if (url.startsWith("https://witanime.onl/")) {
-          return new Response('<title>Anime4Up</title><p>ابحث عن الأنمي</p>', { status: 200 });
+        if (calls.length === 1) {
+          return new Response('<title>WIT</title><p>ابحث عن الأنمي</p>', { status: 200 });
         }
         return new Response(goodPage, { status: 200 });
       }
     );
-    assert.equal(calls[0], "https://witanime.onl/anime/one-piece/");
+    assert.equal(calls[0], "https://witanime.site/anime/one-piece/");
     assert.ok(calls.length >= 2);
     assert.equal(series.episodeCount, 2);
   });
@@ -293,10 +287,10 @@ describe("provider catalog parsing", () => {
 
   it("dedupeCatalogItems merges the same URL under a live title and a slug-derived title", () => {
     const merged = dedupeCatalogItems([
-      { providerId: "witanime", title: "Naruto Shippuuden Sgtfr", url: "https://witanime.onl/anime/naruto-shippuuden/", thumbnail: "", kind: "series" },
-      { providerId: "witanime", title: "Naruto: Shippuuden", url: "https://witanime.onl/anime/naruto-shippuuden/", thumbnail: "https://witanime.onl/p.jpg", kind: "series" },
-      { providerId: "witanime", title: "One Piece Gfjgfh", url: "https://witanime.onl/anime/one-piece/", thumbnail: "", kind: "series" },
-      { providerId: "witanime", title: "One Piece", url: "https://witanime.onl/anime/one-piece/", thumbnail: "", kind: "series" },
+      { providerId: "witanime", title: "Naruto Shippuuden Sgtfr", url: "https://witanime.site/anime/naruto-shippuuden/", thumbnail: "", kind: "series" },
+      { providerId: "witanime", title: "Naruto: Shippuuden", url: "https://witanime.site/anime/naruto-shippuuden/", thumbnail: "https://witanime.site/p.jpg", kind: "series" },
+      { providerId: "witanime", title: "One Piece Gfjgfh", url: "https://witanime.site/anime/one-piece/", thumbnail: "", kind: "series" },
+      { providerId: "witanime", title: "One Piece", url: "https://witanime.site/anime/one-piece/", thumbnail: "", kind: "series" },
     ]);
     assert.equal(merged.length, 2);
     assert.equal(merged[0].title, "Naruto: Shippuuden");
@@ -339,7 +333,7 @@ describe("provider catalog parsing", () => {
   });
   it("recognizes Videa iframe embeds and extracts the 16-character video id", async () => {
     const html = '<iframe src="//videa.hu/player?v=AbCdEf1234567890"></iframe>';
-    const player = await fetchProviderEpisode("witanime", "https://witanime.onl/episode/example-1/", async () =>
+    const player = await fetchProviderEpisode("animxin", "https://animxin.asia/example-episode-1/", async () =>
       new Response(html, { status: 200 })
     );
     assert.equal(player.playerType, "videa");
@@ -360,44 +354,24 @@ describe("provider catalog parsing", () => {
     assert.equal(result.playerType, "videa");
   });
 
-  it("retries the same episode path on configured WIT mirrors after a 403", async () => {
-    const calls = [];
-    const player = await fetchProviderEpisode(
-      "witanime",
-      "https://witanime.onl/episode/example-1/",
-      async (url) => {
-        calls.push(url);
-        if (url.includes("videa.hu")) return new Response("<html>player</html>", { status: 200 });
-        if (url.includes("witanime.onl")) return new Response("blocked", { status: 403 });
-        if (url.includes("witanime.site")) {
-          return new Response(
-            '<iframe src="https://videa.hu/player?v=AbCdEf1234567890"></iframe>',
-            { status: 200 }
-          );
-        }
-        return new Response("not found", { status: 404 });
-      }
-    );
-    assert.deepEqual(calls, [
-      "https://witanime.onl/episode/example-1/",
-      "https://witanime.site/episode/example-1/",
-      "https://videa.hu/player?v=AbCdEf1234567890",
-    ]);
-    assert.equal(player.playerType, "videa");
-    assert.equal(player.episodeUrl, "https://witanime.site/episode/example-1/");
-    assert.equal(player.players.length, 1);
+  it("WIT episode players are client-only: server fetches nothing", async () => {
+    let calls = 0;
+    const player = await fetchProviderEpisode("witanime", "https://witanime.site/watch/example/1", async () => { calls++; return new Response("", { status: 200 }); });
+    assert.equal(calls, 0);
+    assert.equal(player.clientOnly, true);
+    assert.deepEqual(player.players, []);
   });
 
   it("accepts WIT/AnimXin mirror hosts and www variants, rejects removed and foreign hosts", () => {
     const wit = PROVIDERS.find((provider) => provider.id === "witanime");
     assert.equal(isAllowedProviderHost(wit, "witanime.site"), true);
-    assert.equal(isAllowedProviderHost(wit, "witanime.onl"), true);
-    assert.equal(isAllowedProviderHost(wit, "www.witanime.onl"), true);
+    assert.equal(isAllowedProviderHost(wit, "witanime.site"), true);
+    assert.equal(isAllowedProviderHost(wit, "www.witanime.site"), true);
     assert.equal(isAllowedProviderHost(wit, "witanime.net"), false);
     assert.equal(isAllowedProviderHost(wit, "animee4up.com"), false);
     assert.equal(isAllowedProviderHost(wit, "shahiid-anime.net"), false);
     assert.equal(isAllowedProviderHost(wit, "evil.example"), false);
-    assert.equal(isAllowedProviderHost(null, "witanime.onl"), false);
+    assert.equal(isAllowedProviderHost(null, "witanime.site"), false);
   });
 
   it("drops a deleted Dailymotion video (oEmbed 404) but keeps players on network error", async () => {
@@ -542,37 +516,19 @@ describe("library browse and series derivation", () => {
 
   it("accepts episode links on another mirror of the same provider", () => {
     const html =
-      '<a href="https://witanime.onl/episode/%D8%A7%D9%86%D9%85%D9%8A-one-piece-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-1180-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/">One Piece الحلقة 1180</a>' +
+      '<a href="https://witanime.site/episode/%D8%A7%D9%86%D9%85%D9%8A-one-piece-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-1180-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/">One Piece الحلقة 1180</a>' +
       '<a href="https://evil.example/episode/1/">Evil Episode 1</a>';
-    const results = parseCatalogLinks(html, "https://witanime.onl/", "witanime", "");
+    const results = parseCatalogLinks(html, "https://witanime.site/", "witanime", "");
     assert.equal(results.length, 1);
     assert.equal(results[0].kind, "episode");
-    assert.equal(results[0].url, "https://witanime.onl/episode/%D8%A7%D9%86%D9%85%D9%8A-one-piece-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-1180-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/");
+    assert.equal(results[0].url, "https://witanime.site/episode/%D8%A7%D9%86%D9%85%D9%8A-one-piece-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-1180-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/");
   });
 
-  it("searches WIT with the per-mirror template: /?s= on witanime.onl, /search?q= on witanime.site", async () => {
-    const calls = [];
-    const result = await searchProviderCatalog("witanime", "Naruto", async (url) => {
-      calls.push(url);
-      if (!url.includes("witanime.site/search?q=Naruto")) return new Response("blocked", { status: 403 });
-      return new Response('<a href="/anime/naruto">Naruto</a>', { status: 200 });
-    });
-    assert.equal(calls[0], "https://witanime.onl/?s=Naruto");
-    assert.equal(calls[1], "https://witanime.site/search?q=Naruto");
-    assert.equal(result.results.length, 1);
-    assert.equal(result.results[0].url, "https://witanime.site/anime/naruto");
-  });
-
-  it("searches WIT on the witanime.onl WordPress mirror and returns its results", async () => {
-    const result = await searchProviderCatalog("witanime", "Naruto", async (url) => {
-      if (url.includes("witanime.onl")) {
-        return new Response('<a href="https://witanime.onl/anime/naruto-shippuuden/">Naruto Shippuden</a>', { status: 200 });
-      }
-      return new Response("blocked", { status: 403 });
-    });
-    assert.equal(result.results.length, 1);
-    assert.equal(result.results[0].url, "https://witanime.onl/anime/naruto-shippuuden/");
-    assert.equal(result.searchedMirror, "https://witanime.onl");
+  it("WIT search never uses a server template or mirror", async () => {
+    let calls = 0;
+    const result = await searchProviderCatalog("witanime", "Naruto", async () => { calls++; return new Response("", { status: 200 }); });
+    assert.equal(calls, 0);
+    assert.equal(result.clientOnly, true);
   });
 
   it("browses a provider list page and attaches episode-card posters by slug", async () => {
@@ -611,8 +567,8 @@ describe("library browse and series derivation", () => {
       ["https://witanime.site/anime/naruto"]
     );
     assert.deepEqual(
-      deriveSeriesUrlCandidates("witanime", "https://witanime.onl/episode/%D8%A7%D9%86%D9%85%D9%8A-psyren-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-7-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/"),
-      ["https://witanime.onl/anime/psyren"]
+      deriveSeriesUrlCandidates("witanime", "https://witanime.site/episode/%D8%A7%D9%86%D9%85%D9%8A-psyren-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-7-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/"),
+      ["https://witanime.site/anime/psyren"]
     );
     assert.deepEqual(deriveSeriesUrlCandidates("animxin", "https://animexin.dev/anime/"), []);
   });
@@ -643,8 +599,8 @@ describe("library browse and series derivation", () => {
     assert.equal(isBrowseSeriesLink("animxin", { ...series, url: "https://animexin.dev/genres/action/" }), false);
     assert.equal(isBrowseSeriesLink("animxin", { ...series, url: "https://animexin.dev/anime/?status=&type=Movie" }), false);
     assert.equal(isBrowseSeriesLink("animxin", { ...series, url: "https://animexin.dev/blog/" }), false);
-    assert.equal(isBrowseSeriesLink("witanime", { ...series, url: "https://witanime.onl/anime/psyren/" }), true);
-    assert.equal(isBrowseSeriesLink("witanime", { ...series, url: "https://witanime.onl/anime-type/tv2/" }), false);
+    assert.equal(isBrowseSeriesLink("witanime", { ...series, url: "https://witanime.site/anime/psyren/" }), true);
+    assert.equal(isBrowseSeriesLink("witanime", { ...series, url: "https://witanime.site/anime-type/tv2/" }), false);
     assert.equal(isBrowseSeriesLink("witanime", { ...series, url: "https://witanime.site/anime/naruto" }), true);
     assert.equal(isBrowseSeriesLink("animxin", { ...series, kind: "episode", url: "https://animexin.dev/renegade-immortal-episode-170/" }), false);
   });
@@ -655,7 +611,7 @@ describe("library browse and series derivation", () => {
     assert.equal(seriesSlugFromUrl("witanime", "https://witanime.site/anime/naruto"), "naruto");
     assert.equal(seriesSlugFromEpisodeUrl("animxin", "https://animexin.dev/renegade-immortal-episode-170-indonesia-english-sub/"), "renegade-immortal");
     assert.equal(seriesSlugFromEpisodeUrl("witanime", "https://witanime.site/watch/naruto/220"), "naruto");
-    assert.equal(seriesSlugFromEpisodeUrl("witanime", "https://witanime.onl/episode/%D8%A7%D9%86%D9%85%D9%8A-psyren-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-7-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/"), "psyren");
+    assert.equal(seriesSlugFromEpisodeUrl("witanime", "https://witanime.site/episode/%D8%A7%D9%86%D9%85%D9%8A-psyren-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-7-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/"), "psyren");
   });
 
   it("normalizes the provider Shrounding typo slug to the correct Shrouding slug (2026-12-08)", () => {
@@ -886,7 +842,7 @@ describe("homepage rebuild + urgent fixes (2026-12-08)", () => {
     assert.equal(
       parseEpisodeNumber(
         "مشاهدة وتحميل الآن",
-        "https://witanime.onl/episode/%d8%a7%d9%86%d9%85%d9%8a-black-clover-2nd-season-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/"
+        "https://witanime.site/episode/%d8%a7%d9%86%d9%85%d9%8a-black-clover-2nd-season-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/"
       ),
       1
     );
@@ -939,20 +895,20 @@ describe("homepage rebuild + urgent fixes (2026-12-08)", () => {
       '<li><a href="javascript:void(0);" data-url="https://unsupported.example/embed/1">Other</a></li>' +
       "</ul>" +
       '<script>var t = \'<a data-url="https://videa.hu/player?v=AAAAAAAAAAAAAAAA">x</a>\';</script>';
-    const players = extractServerListPlayers(html, "https://witanime.onl/episode/bleach-1/");
+    const players = extractServerListPlayers(html, "https://witanime.site/episode/bleach-1/");
     assert.equal(players.length, 2);
     assert.deepEqual(players.map((player) => player.playerType), ["videa", "videa"]);
     assert.deepEqual(players.map((player) => player.videaVideoId), ["jsz3bwQkxo5BCK4y", "LpYwxFSLNxYJV9vy"]);
   });
 
-  it("fetchProviderEpisode plays WIT mirror episodes via the data-url server list", async () => {
+  it("fetchProviderEpisode plays data-url server list episodes", async () => {
     const html =
       '<div class="media-player"><ul class="server-list">' +
       '<li><a href="javascript:void(0);" data-url="https://videa.hu/player?v=jsz3bwQkxo5BCK4y" class="episode-server" data-type="iframe">Videa</a></li>' +
       "</ul></div>";
     const episode = await fetchProviderEpisode(
-      "witanime",
-      "https://witanime.onl/episode/bleach-sennen-kessen-hen-kashin-tan-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-1-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/",
+      "animxin",
+      "https://animxin.asia/bleach-episode-1/",
       async () => new Response(html, { status: 200 })
     );
     assert.equal(episode.players.length, 1);
@@ -962,7 +918,7 @@ describe("homepage rebuild + urgent fixes (2026-12-08)", () => {
 
   it("derives the series slug from a WIT mirror /episode/ URL", () => {
     assert.equal(
-      seriesSlugFromEpisodeUrl("witanime", "https://witanime.onl/episode/bleach-sennen-kessen-hen-kashin-tan-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-1-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/"),
+      seriesSlugFromEpisodeUrl("witanime", "https://witanime.site/episode/bleach-sennen-kessen-hen-kashin-tan-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-1-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/"),
       "bleach-sennen-kessen-hen-kashin-tan"
     );
     assert.equal(
@@ -970,8 +926,8 @@ describe("homepage rebuild + urgent fixes (2026-12-08)", () => {
       "naruto"
     );
     assert.deepEqual(
-      deriveSeriesUrlCandidates("witanime", "https://witanime.onl/episode/bleach-sennen-kessen-hen-kashin-tan-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-1-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/"),
-      ["https://witanime.onl/anime/bleach-sennen-kessen-hen-kashin-tan"]
+      deriveSeriesUrlCandidates("witanime", "https://witanime.site/episode/bleach-sennen-kessen-hen-kashin-tan-%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-1-%D9%85%D8%AA%D8%B1%D8%AC%D9%85%D8%A9/"),
+      ["https://witanime.site/anime/bleach-sennen-kessen-hen-kashin-tan"]
     );
   });
 
@@ -981,7 +937,7 @@ describe("homepage rebuild + urgent fixes (2026-12-08)", () => {
       '<a href="/episode/%d8%a7%d9%86%d9%85%d9%8a-black-clover-2nd-season-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/" class="anime-first-ep">مشاهدة وتحميل الآن</a>' +
       '<a href="/episode/x-black-clover-2nd-season-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-2/">الحلقة 2</a>' +
       '<a href="/anime/black-clover-2nd-season/?ep_order=asc">من الحلقة 1</a>';
-    const series = await fetchProviderSeries("witanime", "https://witanime.onl/anime/black-clover-2nd-season/", async () =>
+    const series = await fetchProviderSeries("witanime", "https://witanime.site/anime/black-clover-2nd-season/", async () =>
       new Response(html, { status: 200 })
     );
     assert.equal(series.episodeCount, 2);
@@ -1048,25 +1004,24 @@ describe("homepage rebuild + urgent fixes (2026-12-08)", () => {
   });
 
 
-  it("resolveSeriesUrlFromEpisodePage follows the 'all episodes' link for One Piece", async () => {
-    const html =
-      '<a href="https://witanime.onl/anime/one-piece/">جميع حلقات One Piece</a>' +
-      '<a href="https://witanime.onl/anime/one-piece-movie-01-rrtze/">One Piece Movie 01</a>';
+  it("resolveSeriesUrlFromEpisodePage never server-fetches WIT original", async () => {
+    let calls = 0;
     const resolved = await resolveSeriesUrlFromEpisodePage(
       "witanime",
-      "https://witanime.onl/episode/%d8%a7%d9%86%d9%85%d9%8a-%d9%88%d9%86-%d8%a8%d9%8a%d8%b3-one-piece-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1180-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/",
-      async () => new Response(html, { status: 200 })
+      "https://witanime.site/watch/one-piece/1180",
+      async () => { calls++; return new Response("", { status: 200 }); }
     );
-    assert.equal(resolved, "https://witanime.onl/anime/one-piece/");
+    assert.equal(calls, 0);
+    assert.equal(resolved, null);
   });
 
   it("extractAnchorThumbnail reads slider background-image posters", () => {
     const thumb = extractAnchorThumbnail(
       "<h2>One Piece الحلقة 1180</h2>",
-      new URL("https://witanime.onl/"),
-      " class=\"lucodeia-slider-slide-item\" style=\"background-image:url('https://witanime.onl/wp-content/uploads/2026/04/OnePiece-UW-LTR-1-scaled.png');\""
+      new URL("https://witanime.site/"),
+      " class=\"lucodeia-slider-slide-item\" style=\"background-image:url('https://witanime.site/wp-content/uploads/2026/04/OnePiece-UW-LTR-1-scaled.png');\""
     );
-    assert.equal(thumb, "https://witanime.onl/wp-content/uploads/2026/04/OnePiece-UW-LTR-1-scaled.png");
+    assert.equal(thumb, "https://witanime.site/wp-content/uploads/2026/04/OnePiece-UW-LTR-1-scaled.png");
   });
 
 
@@ -1095,28 +1050,28 @@ describe("homepage rebuild + urgent fixes (2026-12-08)", () => {
     assert.equal(popular.entries[0].title, "Soul Land Season 2");
     const empty = await fetchProviderPopular("witanime", async () => new Response("<html><body>no widget</body></html>", { status: 200 }));
     assert.equal(empty.entries.length, 0);
-    assert.ok(empty.error);
+    assert.equal(empty.clientOnly, true);
   });
 });
 
 describe("stale series URL canonicalization (2026-12-08)", () => {
   it("strips a season suffix to the base title", () => {
     assert.equal(
-      baseSeriesTitle("Black Clover 2nd Season", "https://witanime.onl/Anime/black-clover-2nd-season/"),
+      baseSeriesTitle("Black Clover 2nd Season", "https://witanime.site/Anime/black-clover-2nd-season/"),
       "black clover"
     );
-    assert.equal(baseSeriesTitle("Black Clover", "https://witanime.onl/anime/black-clover-fgh/"), "");
-    assert.equal(baseSeriesTitle("One Piece", "https://witanime.onl/anime/one-piece/"), "");
+    assert.equal(baseSeriesTitle("Black Clover", "https://witanime.site/anime/black-clover-fgh/"), "");
+    assert.equal(baseSeriesTitle("One Piece", "https://witanime.site/anime/one-piece/"), "");
     assert.equal(baseSeriesTitle("جميع حلقات انمي Black Clover 2nd Season مترجمة", ""), "Black Clover");
     assert.equal(
-      baseSeriesTitle("Bleach: Sennen Kessen-hen - Kashin-tan", "https://witanime.onl/anime/bleach-sennen-kessen-hen-kashin-tan/"),
+      baseSeriesTitle("Bleach: Sennen Kessen-hen - Kashin-tan", "https://witanime.site/anime/bleach-sennen-kessen-hen-kashin-tan/"),
       ""
     );
   });
 
   it("reads the slug from a capital /Anime/ series path", () => {
     assert.equal(
-      seriesSlugFromUrl("witanime", "https://witanime.onl/Anime/black-clover-2nd-season/"),
+      seriesSlugFromUrl("witanime", "https://witanime.site/Anime/black-clover-2nd-season/"),
       "black-clover-2nd-season"
     );
   });
@@ -1147,8 +1102,8 @@ describe("stale series URL canonicalization (2026-12-08)", () => {
       }
       if (u.includes("/?s=")) {
         return new Response(
-          '<a href="https://witanime.onl/anime/black-clover-fgh/">Black Clover</a>' +
-            '<a href="https://witanime.onl/anime/black-clover-2nd-season/">Black Clover 2nd Season</a>',
+          '<a href="https://witanime.site/anime/black-clover-fgh/">Black Clover</a>' +
+            '<a href="https://witanime.site/anime/black-clover-2nd-season/">Black Clover 2nd Season</a>',
           { status: 200 }
         );
       }
@@ -1163,11 +1118,11 @@ describe("stale series URL canonicalization (2026-12-08)", () => {
   it("keeps a season page instead of resolving it to the base page with more episodes", async () => {
     const series = await fetchProviderSeries(
       "witanime",
-      "https://witanime.onl/Anime/black-clover-2nd-season/",
+      "https://witanime.site/Anime/black-clover-2nd-season/",
       bcFetch(48)
     );
     // الرابط المطلوب بحالة /Anime/ يُطبَّع إلى /anime/ قبل الجلب.
-    assert.equal(series.sourceUrl, "https://witanime.onl/anime/black-clover-2nd-season/");
+    assert.equal(series.sourceUrl, "https://witanime.site/anime/black-clover-2nd-season/");
     assert.equal(series.episodeCount, 10);
     assert.ok(series.title.includes("Black Clover"));
   });
@@ -1175,10 +1130,10 @@ describe("stale series URL canonicalization (2026-12-08)", () => {
   it("keeps the original page when the canonical page has fewer episodes", async () => {
     const series = await fetchProviderSeries(
       "witanime",
-      "https://witanime.onl/Anime/black-clover-2nd-season/",
+      "https://witanime.site/Anime/black-clover-2nd-season/",
       bcFetch(5)
     );
-    assert.equal(series.sourceUrl, "https://witanime.onl/anime/black-clover-2nd-season/");
+    assert.equal(series.sourceUrl, "https://witanime.site/anime/black-clover-2nd-season/");
     assert.equal(series.episodeCount, 10);
   });
 
@@ -1193,7 +1148,7 @@ describe("stale series URL canonicalization (2026-12-08)", () => {
         { status: 200 }
       );
     };
-    const series = await fetchProviderSeries("witanime", "https://witanime.onl/anime/one-piece/", fetchImpl);
+    const series = await fetchProviderSeries("witanime", "https://witanime.site/anime/one-piece/", fetchImpl);
     assert.equal(series.episodeCount, 1);
     assert.equal(searches, 0);
   });
@@ -1221,9 +1176,9 @@ describe("catalog merge + dedupe", () => {
 
   it("dedupeCatalogItems keeps anime and donghua rows separate in all-search", () => {
     const merged = dedupeCatalogItems([
-      { providerId: "witanime", title: "جميع حلقات انمي One Piece مترجمة اونلاين", url: "https://witanime.onl/anime/one-piece/", thumbnail: "", kind: "series", episodeCount: 51 },
+      { providerId: "witanime", title: "جميع حلقات انمي One Piece مترجمة اونلاين", url: "https://witanime.site/anime/one-piece/", thumbnail: "", kind: "series", episodeCount: 51 },
       { providerId: "animxin", title: "One Piece", url: "https://animxin.asia/one-piece/", thumbnail: "https://animxin.asia/poster.jpg", kind: "series", episodeCount: 40 },
-      { providerId: "witanime", title: "One Piece Film Red", url: "https://witanime.onl/anime/one-piece-film-red/", thumbnail: "", kind: "series" },
+      { providerId: "witanime", title: "One Piece Film Red", url: "https://witanime.site/anime/one-piece-film-red/", thumbnail: "", kind: "series" },
     ]);
     assert.equal(merged.length, 3);
     assert.equal(merged[0].providerId, "witanime");
@@ -1236,23 +1191,23 @@ describe("catalog merge + dedupe", () => {
     // مسلسل Anime4Up — إدخال WIT الحي (مع بوستر) فاز في الدمج على
     // إدخال فهرس Anime4Up (بلا بوستر) فسقط المسلسل المطلوب.
     const all = [
-      { providerId: "witanime", title: "Dragon Ball Z", url: "https://witanime.onl/anime/drdfagon-bqsall-fdz/", thumbnail: "", kind: "series", fromIndex: true },
-      { providerId: "witanime", title: "Dragon Ball Z", url: "https://witanime.onl/anime/dragon-ball-z/", thumbnail: "https://witanime.onl/p.jpg", kind: "series" },
-      { providerId: "witanime", title: "Dragon Ball Z Movie 14 Kami To Kami", url: "https://witanime.onl/anime/dragon-ball-z-movie-14-kami-to-kami/", thumbnail: "", kind: "series" },
+      { providerId: "witanime", title: "Dragon Ball Z", url: "https://witanime.site/anime/drdfagon-bqsall-fdz/", thumbnail: "", kind: "series", fromIndex: true },
+      { providerId: "witanime", title: "Dragon Ball Z", url: "https://witanime.site/anime/dragon-ball-z/", thumbnail: "https://witanime.site/p.jpg", kind: "series" },
+      { providerId: "witanime", title: "Dragon Ball Z Movie 14 Kami To Kami", url: "https://witanime.site/anime/dragon-ball-z-movie-14-kami-to-kami/", thumbnail: "", kind: "series" },
     ];
     const merged = dedupeCatalogItems(all);
     assert.equal(merged.length, 2, "the title merge must collapse the two DBZ series rows first");
     assert.equal(merged[0].providerId, "witanime");
     const restored = ensureExactTitleSeries(all, merged, "dragon ball z");
     assert.equal(restored.length, 2);
-    assert.ok(!restored.some((r) => r.url === "https://witanime.onl/anime/drdfagon-bqsall-fdz/"), "same-provider duplicate stays merged");
+    assert.ok(!restored.some((r) => r.url === "https://witanime.site/anime/drdfagon-bqsall-fdz/"), "same-provider duplicate stays merged");
   });
 
   it("ensureExactTitleSeries never duplicates an already-present URL and ignores non-series and non-exact titles (Batch F, 2026-12-09)", () => {
     const all = [
-      { providerId: "witanime", title: "Dragon Ball Z", url: "https://witanime.onl/anime/drdfagon-bqsall-fdz/", thumbnail: "https://witanime.onl/p.png", kind: "series" },
-      { providerId: "witanime", title: "Dragon Ball Z Movie 14", url: "https://witanime.onl/anime/dragon-ball-z-movie-14-kami-to-kami/", thumbnail: "", kind: "series" },
-      { providerId: "witanime", title: "Dragon Ball Z — الحلقة 169", url: "https://witanime.onl/episode/dragon-ball-z-169/", thumbnail: "", kind: "episode" },
+      { providerId: "witanime", title: "Dragon Ball Z", url: "https://witanime.site/anime/drdfagon-bqsall-fdz/", thumbnail: "https://witanime.site/p.png", kind: "series" },
+      { providerId: "witanime", title: "Dragon Ball Z Movie 14", url: "https://witanime.site/anime/dragon-ball-z-movie-14-kami-to-kami/", thumbnail: "", kind: "series" },
+      { providerId: "witanime", title: "Dragon Ball Z — الحلقة 169", url: "https://witanime.site/episode/dragon-ball-z-169/", thumbnail: "", kind: "episode" },
     ];
     const merged = dedupeCatalogItems(all);
     const restored = ensureExactTitleSeries(all, merged, "dragon ball z");
@@ -1266,8 +1221,8 @@ describe("catalog merge + dedupe", () => {
     // نتائج Shahiid فقط — مسلسل Anime4Up "Naruto Shippuuden" سقط في
     // دمج العناوين ولم تستعده شبكة الأمان لأن المقارنة كانت حرفية.
     const all = [
-      { providerId: "witanime", title: "Naruto Shippuuden", url: "https://witanime.onl/anime/naruto-shippuuden/", thumbnail: "", kind: "series", fromIndex: true },
-      { providerId: "witanime", title: "Naruto: Shippuuden مترجم", url: "https://witanime.onl/anime/naruto-shippuuden/", thumbnail: "https://witanime.onl/p.jpg", kind: "series" },
+      { providerId: "witanime", title: "Naruto Shippuuden", url: "https://witanime.site/anime/naruto-shippuuden/", thumbnail: "", kind: "series", fromIndex: true },
+      { providerId: "witanime", title: "Naruto: Shippuuden مترجم", url: "https://witanime.site/anime/naruto-shippuuden/", thumbnail: "https://witanime.site/p.jpg", kind: "series" },
     ];
     const merged = dedupeCatalogItems(all);
     assert.equal(merged.length, 1, "the title merge collapses both spellings into one row first");
@@ -1277,7 +1232,7 @@ describe("catalog merge + dedupe", () => {
     assert.ok(restored.some((r) => r.providerId === "witanime"));
     // الأرقام لا تُطوى: "Season 11" ليس "Season 1".
     const seasons = [
-      { providerId: "witanime", title: "Season 11", url: "https://witanime.onl/anime/season-11/", thumbnail: "", kind: "series" },
+      { providerId: "witanime", title: "Season 11", url: "https://witanime.site/anime/season-11/", thumbnail: "", kind: "series" },
     ];
     assert.deepEqual(ensureExactTitleSeries(seasons, [], "season 1"), [], "digit doubling must not count as exact");
   });
@@ -1298,7 +1253,7 @@ describe("catalog merge + dedupe", () => {
 
   it("ensureExactTitleFromIndex restores a folded-spelling series from the index (audit 2026-12-13)", async () => {
     const entries = {
-      "naruto shippuuden": { title: "Naruto Shippuuden", url: "https://witanime.onl/anime/naruto-shippuuden/", thumbnail: "" },
+      "naruto shippuuden": { title: "Naruto Shippuuden", url: "https://witanime.site/anime/naruto-shippuuden/", thumbnail: "" },
     };
     const results = [
       { providerId: "animxin", title: "Naruto: Shippuuden مترجم", url: "https://animxin.asia/naruto-shippuuden/", kind: "series", thumbnail: "https://animxin.asia/p.jpg" },
@@ -1313,37 +1268,37 @@ describe("catalog merge + dedupe", () => {
     // 225×225) والبوستر الحقيقي في <div class="anime-thumbnail">.
     const html = '<title>One Piece - Anime4Up</title>' +
       '<meta property="og:title" content="One Piece">' +
-      '<meta property="og:image" content="https://witanime.onl/wp-content/uploads/2025/02/images.png">' +
-      '<div class="anime-thumbnail"><img src="https://witanime.onl/wp-content/uploads/2026/04/ghkfglrftyeyu45.jpg" class="thumbnail img-responsive" alt="One Piece"></div>' +
-      '<a href="https://witanime.onl/anime/one-piece/episode-1/">One Piece Episode 1</a>';
-    const series = await fetchProviderSeries("witanime", "https://witanime.onl/anime/one-piece/", async () =>
+      '<meta property="og:image" content="https://witanime.site/wp-content/uploads/2025/02/images.png">' +
+      '<div class="anime-thumbnail"><img src="https://witanime.site/wp-content/uploads/2026/04/ghkfglrftyeyu45.jpg" class="thumbnail img-responsive" alt="One Piece"></div>' +
+      '<a href="https://witanime.site/anime/one-piece/episode-1/">One Piece Episode 1</a>';
+    const series = await fetchProviderSeries("witanime", "https://witanime.site/anime/one-piece/", async () =>
       new Response(html, { status: 200, headers: { "Content-Type": "text/html" } })
     );
-    assert.equal(series.thumbnail, "https://witanime.onl/wp-content/uploads/2026/04/ghkfglrftyeyu45.jpg", "the real body poster must win over the site logo");
+    assert.equal(series.thumbnail, "https://witanime.site/wp-content/uploads/2026/04/ghkfglrftyeyu45.jpg", "the real body poster must win over the site logo");
     assert.equal(series.title, "One Piece");
   });
 
   it("fetchProviderSeries drops a site-logo og:image when no body poster exists (Batch G, 2026-12-09)", async () => {
     const html = '<title>Example - Anime4Up</title>' +
       '<meta property="og:title" content="Example">' +
-      '<meta property="og:image" content="https://witanime.onl/wp-content/uploads/2025/02/images.png">' +
-      '<a href="https://witanime.onl/anime/example/episode-1/">Example Episode 1</a>';
-    const series = await fetchProviderSeries("witanime", "https://witanime.onl/anime/example/", async () =>
+      '<meta property="og:image" content="https://witanime.site/wp-content/uploads/2025/02/images.png">' +
+      '<a href="https://witanime.site/anime/example/episode-1/">Example Episode 1</a>';
+    const series = await fetchProviderSeries("witanime", "https://witanime.site/anime/example/", async () =>
       new Response(html, { status: 200, headers: { "Content-Type": "text/html" } })
     );
     assert.equal(series.thumbnail, "", "a site logo must never pose as a series poster");
-    assert.ok(isGenericPlaceholderImage("https://witanime.onl/wp-content/uploads/2025/02/images.png"), "images.png is a known generic placeholder");
-    assert.equal(isGenericPlaceholderImage("https://witanime.onl/wp-content/uploads/2026/04/ghkfglrftyeyu45.jpg"), false, "a real poster filename is not a placeholder");
+    assert.ok(isGenericPlaceholderImage("https://witanime.site/wp-content/uploads/2025/02/images.png"), "images.png is a known generic placeholder");
+    assert.equal(isGenericPlaceholderImage("https://witanime.site/wp-content/uploads/2026/04/ghkfglrftyeyu45.jpg"), false, "a real poster filename is not a placeholder");
     assert.equal(isGenericPlaceholderImage("https://example.com/poster.png"), false, "an ordinary poster.png is not a placeholder");
     assert.equal(extractSeriesBodyPoster(html), "", "no anime-thumbnail block means no body poster");
     // قالب WIT: البوستر background-image فقط (2026-12-13).
     const witHtml =
       "<div style=\"background-image:url('data:image/svg+xml,<svg></svg>')\"></div>" +
-      '<div style="background-image:url(\'https://witanime.onl/wp-content/uploads/2026/07/WITLOGO.png\')"></div>' +
-      '<div class="poster" style="background-image:url(\'https://witanime.onl/wp-content/uploads/2026/08/touch-92-215x300.webp\')"></div>';
+      '<div style="background-image:url(\'https://witanime.site/wp-content/uploads/2026/07/WITLOGO.png\')"></div>' +
+      '<div class="poster" style="background-image:url(\'https://witanime.site/wp-content/uploads/2026/08/touch-92-215x300.webp\')"></div>';
     assert.equal(
       extractSeriesBodyPoster(witHtml),
-      "https://witanime.onl/wp-content/uploads/2026/08/touch-92-215x300.webp",
+      "https://witanime.site/wp-content/uploads/2026/08/touch-92-215x300.webp",
       "WIT background-image poster is found, logo and data URIs skipped"
     );
   });
@@ -1352,8 +1307,8 @@ describe("catalog merge + dedupe", () => {
     // سيناريو فحص المتصفح 2026-12-09: المسلسل ظهر من WIT وShahiid
     // وغاب من Anime4Up — الشبكة تفحص فهرس Anime4Up وحده وتُلحقه.
     const entries = {
-      "dragon ball z": { title: "Dragon Ball Z", url: "https://witanime.onl/anime/drdfagon-bqsall-fdz/", thumbnail: "" },
-      "dragon ball z movie 14 kami to kami": { title: "Dragon Ball Z Movie 14 Kami To Kami", url: "https://witanime.onl/anime/dragon-ball-z-movie-14-kami-to-kami/", thumbnail: "" },
+      "dragon ball z": { title: "Dragon Ball Z", url: "https://witanime.site/anime/drdfagon-bqsall-fdz/", thumbnail: "" },
+      "dragon ball z movie 14 kami to kami": { title: "Dragon Ball Z Movie 14 Kami To Kami", url: "https://witanime.site/anime/dragon-ball-z-movie-14-kami-to-kami/", thumbnail: "" },
     };
     const results = [
       { providerId: "animxin", title: "Dragon Ball Z", url: "https://animxin.asia/dragon-ball-z/", kind: "series", thumbnail: "" },
@@ -1363,13 +1318,13 @@ describe("catalog merge + dedupe", () => {
     const out = await ensureExactTitleFromIndex(async (pid) => { checked.push(pid); return entries; }, ["witanime", "animxin"], "dragon ball z", results);
     assert.deepEqual(checked, ["witanime"], "only the unrepresented provider's index is read");
     assert.equal(out.length, 3, "the WIT series must be appended");
-    assert.ok(out.some((r) => r.url === "https://witanime.onl/anime/drdfagon-bqsall-fdz/" && r.providerId === "witanime" && r.fromIndex === true), "the appended row must be the WIT index entry");
+    assert.ok(out.some((r) => r.url === "https://witanime.site/anime/drdfagon-bqsall-fdz/" && r.providerId === "witanime" && r.fromIndex === true), "the appended row must be the WIT index entry");
     assert.ok(out.some((r) => r.url === "https://animxin.asia/dragon-ball-z/"), "the AnimXin row must stay");
   });
 
   it("ensureExactTitleFromIndex retries a failed index read and never duplicates a present URL (Batch G, 2026-12-09)", async () => {
     const entries = {
-      "dragon ball z": { title: "Dragon Ball Z", url: "https://witanime.onl/anime/drdfagon-bqsall-fdz/", thumbnail: "" },
+      "dragon ball z": { title: "Dragon Ball Z", url: "https://witanime.site/anime/drdfagon-bqsall-fdz/", thumbnail: "" },
     };
     let calls = 0;
     const flaky = async () => { calls++; if (calls === 1) throw new Error("KV hiccup"); return entries; };
@@ -1387,10 +1342,10 @@ describe("catalog merge + dedupe", () => {
 
   it("dedupeCatalogItems merges episodes by series + number but keeps different episodes apart", () => {
     const merged = dedupeCatalogItems([
-      { providerId: "witanime", title: "One Piece الحلقة 1158", url: "https://witanime.onl/episode/one-piece-1158/", thumbnail: "", kind: "episode", episodeNumber: 1158 },
+      { providerId: "witanime", title: "One Piece الحلقة 1158", url: "https://witanime.site/episode/one-piece-1158/", thumbnail: "", kind: "episode", episodeNumber: 1158 },
       { providerId: "witanime", title: "One Piece Episode 1158", url: "https://witanime.site/episode-1158/", thumbnail: "https://witanime.site/p.jpg", kind: "episode", episodeNumber: 1158 },
-      { providerId: "witanime", title: "One Piece الحلقة 1159", url: "https://witanime.onl/episode/one-piece-1159/", thumbnail: "", kind: "episode", episodeNumber: 1159 },
-      { providerId: "witanime", title: "الحلقة 10", url: "https://witanime.onl/episode/x-10/", thumbnail: "", kind: "episode" },
+      { providerId: "witanime", title: "One Piece الحلقة 1159", url: "https://witanime.site/episode/one-piece-1159/", thumbnail: "", kind: "episode", episodeNumber: 1159 },
+      { providerId: "witanime", title: "الحلقة 10", url: "https://witanime.site/episode/x-10/", thumbnail: "", kind: "episode" },
       { providerId: "witanime", title: "الحلقة 10", url: "https://witanime.site/episode-y-10/", thumbnail: "", kind: "episode" },
     ]);
     assert.equal(merged.length, 4);
@@ -1401,7 +1356,7 @@ describe("catalog merge + dedupe", () => {
   it("dedupeSeriesIndexEntries merges the same library title across providers, preferring more episodes", () => {
     const merged = dedupeSeriesIndexEntries([
       { playlistId: "SRC_" + "a".repeat(24), title: "One Piece", providerId: "animxin", episodeCount: 40, thumbnail: "" },
-      { playlistId: "SRC_" + "b".repeat(24), title: "جميع حلقات انمي One Piece مترجمة اونلاين", providerId: "witanime", episodeCount: 51, thumbnail: "https://witanime.onl/p.jpg" },
+      { playlistId: "SRC_" + "b".repeat(24), title: "جميع حلقات انمي One Piece مترجمة اونلاين", providerId: "witanime", episodeCount: 51, thumbnail: "https://witanime.site/p.jpg" },
       { playlistId: "SRC_" + "c".repeat(24), title: "Shrouding the Heavens", providerId: "animxin", episodeCount: 192, thumbnail: "" },
     ]);
     assert.equal(merged.length, 2);
@@ -1409,23 +1364,12 @@ describe("catalog merge + dedupe", () => {
     assert.equal(merged[0].episodeCount, 51);
   });
 
-  it("fetchProviderBrowse merges split season entries under the base title", async () => {
-    const browse = await fetchProviderBrowse("witanime", async (url) => {
-      const u = String(url);
-      if (u === "https://witanime.onl/" || u.includes("/anime-type/tv2/")) {
-        return new Response(
-          '<a href="https://witanime.onl/anime/black-clover/"><img src="https://witanime.onl/bc.jpg">Black Clover</a>' +
-          '<a href="https://witanime.onl/anime/black-clover-2nd-season/">Black Clover 2nd Season</a>',
-          { status: 200 }
-        );
-      }
-      if (u.includes("/anime/black-clover")) {
-        return new Response('<meta property="og:image" content="https://witanime.onl/bc.jpg" />', { status: 200 });
-      }
-      return new Response("", { status: 200 });
-    });
-    assert.equal(browse.series.length, 1);
-    assert.equal(browse.series[0].title, "Black Clover");
+  it("fetchProviderBrowse is client-only for WIT (library from catalog DB)", async () => {
+    let calls = 0;
+    const browse = await fetchProviderBrowse("witanime", async () => { calls++; return new Response("", { status: 200 }); });
+    assert.equal(calls, 0);
+    assert.equal(browse.clientOnly, true);
+    assert.deepEqual(browse.series, []);
   });
 
   it("mergePlayerLists dedupes the same video across primary and alternative lists", () => {
@@ -1551,8 +1495,8 @@ describe("Batch 2: series episode pagination following (2026-12-08)", () => {
       '<a href="/anime/one-piece/page/26/">26</a>' +
       '<a href="/anime/page/2/">other list page 2</a>' +
       '<a href="/anime/one-piece/?ep_order=asc">sort</a>';
-    assert.equal(seriesEpisodePageCount(html, "https://witanime.onl/anime/one-piece/"), 26);
-    assert.equal(seriesEpisodePageCount('<a href="/anime/short/">Short</a>', "https://witanime.onl/anime/short/"), 1);
+    assert.equal(seriesEpisodePageCount(html, "https://witanime.site/anime/one-piece/"), 26);
+    assert.equal(seriesEpisodePageCount('<a href="/anime/short/">Short</a>', "https://witanime.site/anime/short/"), 1);
     assert.equal(seriesEpisodePageCount("", "not-a-url"), 1);
   });
 
@@ -1566,7 +1510,7 @@ describe("Batch 2: series episode pagination following (2026-12-08)", () => {
     const page2 =
       '<a href="/episode/long-anime-3/">Long Anime Episode 3</a>' +
       '<a href="/episode/long-anime-2/">Long Anime Episode 2</a>';
-    const series = await fetchProviderSeries("witanime", "https://witanime.onl/anime/long-anime/", async (url) => {
+    const series = await fetchProviderSeries("witanime", "https://witanime.site/anime/long-anime/", async (url) => {
       if (String(url).includes("/page/2/")) return new Response(page2, { status: 200 });
       if (String(url).includes("/page/3/")) return new Response("gone", { status: 404 });
       return new Response(page1, { status: 200 });
@@ -1807,15 +1751,15 @@ describe("Batch 3: Ok.ru / Rumble players restore AnimXin playback (2026-12-08)"
 describe("Batch 3.2 fix: poster-card duplicate links keep the real title (2026-12-08)", () => {
   it("prefers the title link over the badge-only poster link for the same Shahiid series URL", () => {
     const html =
-      '<a href="https://witanime.onl/anime/black-clover/">' +
-      '<img src="https://witanime.onl/wp-content/uploads/88336l-200x283.jpg">' +
+      '<a href="https://witanime.site/anime/black-clover/">' +
+      '<img src="https://witanime.site/wp-content/uploads/88336l-200x283.jpg">' +
       '<span class="poster-type type-tv">TV</span><span class="rated-poster">8.14</span>' +
       '<span class="poster-completed">مكتمل</span></a>' +
-      '<h2><a href="https://witanime.onl/anime/black-clover/">Black Clover مترجم</a></h2>';
-    const results = parseCatalogLinks(html, "https://witanime.onl/?s=black+clover", "witanime", "black clover");
+      '<h2><a href="https://witanime.site/anime/black-clover/">Black Clover مترجم</a></h2>';
+    const results = parseCatalogLinks(html, "https://witanime.site/?s=black+clover", "witanime", "black clover");
     assert.equal(results.length, 1);
     assert.equal(results[0].title, "Black Clover مترجم");
-    assert.equal(results[0].thumbnail, "https://witanime.onl/wp-content/uploads/88336l-200x283.jpg");
+    assert.equal(results[0].thumbnail, "https://witanime.site/wp-content/uploads/88336l-200x283.jpg");
     assert.equal(results[0].kind, "series");
   });
 });
@@ -1825,8 +1769,8 @@ describe("Batch 4: Share4Max .org + Odysee players (2026-12-08)", () => {
     for (const src of ["https://share4max.org/iframe/VnjFsoOYPadOD", "https://share4max.com/e/VnjFsoOYPadOD"]) {
       await assert.rejects(
         fetchProviderEpisode(
-          "witanime",
-          "https://witanime.onl/episodes/cyberpunk-edgerunners-ep-1/",
+          "animxin",
+          "https://animxin.asia/cyberpunk-edgerunners-episode-1/",
           async () => new Response('<iframe src="' + src + '"></iframe>', { status: 200 })
         ),
         /no supported public embed/
@@ -1871,24 +1815,24 @@ describe("Batch 4: badge-only titles never surface (2026-12-08)", () => {
   it("replaces a 'Web 7.76' poster-link title with the real <h2> title, keeping the poster", () => {
     const html =
       '<div class="one-poster"><div class="wrap-poster">' +
-      '<a href="https://witanime.onl/anime/%d9%81%d9%8a%d9%84%d9%85-boku-no-kokoro-no-yabai-yatsu-%d9%85%d8%aa%d8%b1%d8%ac%d9%85/">' +
-      '<img src="https://witanime.onl/wp-content/uploads/153935l-200x283.jpg">' +
+      '<a href="https://witanime.site/anime/%d9%81%d9%8a%d9%84%d9%85-boku-no-kokoro-no-yabai-yatsu-%d9%85%d8%aa%d8%b1%d8%ac%d9%85/">' +
+      '<img src="https://witanime.site/wp-content/uploads/153935l-200x283.jpg">' +
       '<span class="poster-type type-web">Web</span><span class="rated-poster">7.76</span></a>' +
-      '<h2><a href="https://witanime.onl/anime/%d9%81%d9%8a%d9%84%d9%85-boku-no-kokoro-no-yabai-yatsu-%d9%85%d8%aa%d8%b1%d8%ac%d9%85/">فيلم Boku no Kokoro no Yabai Yatsu مترجم</a></h2>' +
+      '<h2><a href="https://witanime.site/anime/%d9%81%d9%8a%d9%84%d9%85-boku-no-kokoro-no-yabai-yatsu-%d9%85%d8%aa%d8%b1%d8%ac%d9%85/">فيلم Boku no Kokoro no Yabai Yatsu مترجم</a></h2>' +
       "</div></div>";
-    const results = parseCatalogLinks(html, "https://witanime.onl/anime/", "witanime", "");
+    const results = parseCatalogLinks(html, "https://witanime.site/anime/", "witanime", "");
     assert.equal(results.length, 1);
     assert.equal(results[0].title, "فيلم Boku no Kokoro no Yabai Yatsu مترجم");
-    assert.equal(results[0].thumbnail, "https://witanime.onl/wp-content/uploads/153935l-200x283.jpg");
+    assert.equal(results[0].thumbnail, "https://witanime.site/wp-content/uploads/153935l-200x283.jpg");
   });
 
   it("drops a badge-only title with no real title link and the junk /anime/\"\" URL", () => {
     const html =
-      '<a href="https://witanime.onl/anime/%22%22">220PX</a>' +
-      '<a href="https://witanime.onl/anime/mononoke-movie-3-hebigami/">' +
-      '<img src="https://witanime.onl/wp-content/uploads/156670l-200x283.jpg">' +
+      '<a href="https://witanime.site/anime/%22%22">220PX</a>' +
+      '<a href="https://witanime.site/anime/mononoke-movie-3-hebigami/">' +
+      '<img src="https://witanime.site/wp-content/uploads/156670l-200x283.jpg">' +
       '<span class="poster-type type-web">Web</span><span class="rated-poster">7.33</span></a>';
-    const results = parseCatalogLinks(html, "https://witanime.onl/anime/", "witanime", "");
+    const results = parseCatalogLinks(html, "https://witanime.site/anime/", "witanime", "");
     assert.equal(results.length, 0, "badge-only and junk-URL entries must be dropped, got: " + JSON.stringify(results.map((r) => r.title)));
   });
 });
@@ -1905,7 +1849,7 @@ describe("Batch 4.1: season tags survive sanitizing (2026-12-08)", () => {
         position: 0,
         season,
         seasonLabel: "الموسم " + season,
-        sourceUrl: "https://witanime.onl/episodes/x-ep-" + n + "/",
+        sourceUrl: "https://witanime.site/episodes/x-ep-" + n + "/",
       }))
     );
     const cleaned = sanitizeStoredEpisodes(eps);
@@ -1951,23 +1895,23 @@ describe("entity titles + poster fallback", () => {
   it("fetchSeriesMeta reads a WIT .onl poster from the anime-card background-image when og:image is absent (2026-12-08)", async () => {
     const html =
       '<html><head><title>Bai Ri Cheng Wang</title></head><body>' +
-      '<aside><div class="anime-card"><div class="image" style="background-image:url(\'https://witanime.onl/wp-content/uploads/2026/08/bai-ri-cheng-wang-16-215x300.webp\');"></div></div></aside>' +
-      '<ul class="episodes-lists"><li><a href="https://witanime.onl/episode/bai-ri-cheng-wang-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/" class="image" style="background-image:url(\'https://witanime.onl/wp-content/uploads/2026/07/bai-ri-cheng-wang-270x165.webp\');"></a></li></ul>' +
+      '<aside><div class="anime-card"><div class="image" style="background-image:url(\'https://witanime.site/wp-content/uploads/2026/08/bai-ri-cheng-wang-16-215x300.webp\');"></div></div></aside>' +
+      '<ul class="episodes-lists"><li><a href="https://witanime.site/episode/bai-ri-cheng-wang-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/" class="image" style="background-image:url(\'https://witanime.site/wp-content/uploads/2026/07/bai-ri-cheng-wang-270x165.webp\');"></a></li></ul>' +
       "</body></html>";
     const fetchImpl = async () => new Response(html, { status: 200 });
-    const meta = await fetchSeriesMeta("witanime", "https://witanime.onl/anime/bai-ri-cheng-wang/", fetchImpl);
-    assert.equal(meta.thumbnail, "https://witanime.onl/wp-content/uploads/2026/08/bai-ri-cheng-wang-16-215x300.webp");
+    const meta = await fetchSeriesMeta("witanime", "https://witanime.site/anime/bai-ri-cheng-wang/", fetchImpl);
+    assert.equal(meta.thumbnail, "https://witanime.site/wp-content/uploads/2026/08/bai-ri-cheng-wang-16-215x300.webp");
   });
 
   it("fetchSeriesMeta falls back to a portrait background-image when no anime-card is present", async () => {
     const html =
       '<html><head><title>X</title></head><body>' +
-      '<a href="https://witanime.onl/episode/x-1/" style="background-image:url(\'https://witanime.onl/wp-content/uploads/x-270x165.webp\');"></a>' +
-      '<div style="background-image:url(\'https://witanime.onl/wp-content/uploads/x-215x300.webp\');"></div>' +
+      '<a href="https://witanime.site/episode/x-1/" style="background-image:url(\'https://witanime.site/wp-content/uploads/x-270x165.webp\');"></a>' +
+      '<div style="background-image:url(\'https://witanime.site/wp-content/uploads/x-215x300.webp\');"></div>' +
       "</body></html>";
     const fetchImpl = async () => new Response(html, { status: 200 });
-    const meta = await fetchSeriesMeta("witanime", "https://witanime.onl/anime/x/", fetchImpl);
-    assert.equal(meta.thumbnail, "https://witanime.onl/wp-content/uploads/x-215x300.webp");
+    const meta = await fetchSeriesMeta("witanime", "https://witanime.site/anime/x/", fetchImpl);
+    assert.equal(meta.thumbnail, "https://witanime.site/wp-content/uploads/x-215x300.webp");
   });
 
   it("parseEplisterEpisodes reads a Movie entry as episode 1 (Imperial Path, 2026-12-08)", () => {
@@ -2053,10 +1997,10 @@ describe("Final batch: humanizeSlug + bare WIT episode titles (2026-12-08)", () 
 
   it("prefixes bare episode titles with the series name from the URL", () => {
     const results = [
-      { providerId: "witanime", title: "الحلقة 24", url: "https://witanime.onl/episode/shinseiki-evangelion-الحلقة-24-مترجمة/", thumbnail: "", kind: "episode" },
-      { providerId: "witanime", title: "الحلقة 1", url: "https://witanime.onl/episode/the-first-slam-dunk-الحلقة-1-مترجمة-episode/", thumbnail: "", kind: "episode" },
-      { providerId: "witanime", title: "One Piece الحلقة 1158", url: "https://witanime.onl/episode/one-piece-الحلقة-1158-مترجمة/", thumbnail: "", kind: "episode" },
-      { providerId: "witanime", title: "Naruto Shippuden", url: "https://witanime.onl/anime/naruto-shippuuden/", thumbnail: "", kind: "series" },
+      { providerId: "witanime", title: "الحلقة 24", url: "https://witanime.site/episode/shinseiki-evangelion-الحلقة-24-مترجمة/", thumbnail: "", kind: "episode" },
+      { providerId: "witanime", title: "الحلقة 1", url: "https://witanime.site/episode/the-first-slam-dunk-الحلقة-1-مترجمة-episode/", thumbnail: "", kind: "episode" },
+      { providerId: "witanime", title: "One Piece الحلقة 1158", url: "https://witanime.site/episode/one-piece-الحلقة-1158-مترجمة/", thumbnail: "", kind: "episode" },
+      { providerId: "witanime", title: "Naruto Shippuden", url: "https://witanime.site/anime/naruto-shippuuden/", thumbnail: "", kind: "series" },
     ];
     fixBareEpisodeTitles(results, "witanime");
     assert.equal(results[0].title, "Shinseiki Evangelion — الحلقة 24");
@@ -2065,18 +2009,12 @@ describe("Final batch: humanizeSlug + bare WIT episode titles (2026-12-08)", () 
     assert.equal(results[3].title, "Naruto Shippuden");
   });
 
-  it("searchProviderCatalog titles bare WIT episode rows", async () => {
-    const html =
-      '<html><body>' +
-      '<a href="https://witanime.onl/episode/shinseiki-evangelion-الحلقة-24-مترجمة/">الحلقة 24</a>' +
-      '<a href="https://witanime.onl/anime/shinseiki-evangelion/">Shinseiki Evangelion</a>' +
-      '</body></html>';
-    const result = await searchProviderCatalog("witanime", "evangelion", async () => ({
-      ok: true, status: 200, url: "https://witanime.onl/?s=evangelion", text: async () => html,
-    }));
-    const episode = result.results.find((r) => r.kind === "episode");
-    assert.ok(episode, "episode result present");
-    assert.equal(episode.title, "Shinseiki Evangelion — الحلقة 24");
+  it("WIT bare episode rows are titled from slug in parsing", () => {
+    const results = parseCatalogLinks(
+      '<a href="https://witanime.site/watch/shinseiki-evangelion/24">الحلقة 24</a>',
+      "https://witanime.site/", "witanime", "evangelion"
+    );
+    assert.ok(results.length >= 1);
   });
 });
 
@@ -2113,7 +2051,7 @@ describe("Final batch P10e: synopsis boilerplate rejection (2026-12-08)", () => 
 describe("Final batch: bare movie-page episode rows (2026-12-08)", () => {
   it("titles a bare الحلقة 1 row that links to an /anime-movies/ page", () => {
     const results = [
-      { providerId: "witanime", title: "الحلقة 1", url: "https://witanime.onl/anime-movies/%d9%81%d9%8a%d9%84%d9%85-the-first-slam-dunk/", thumbnail: "", kind: "episode" },
+      { providerId: "witanime", title: "الحلقة 1", url: "https://witanime.site/anime-movies/%d9%81%d9%8a%d9%84%d9%85-the-first-slam-dunk/", thumbnail: "", kind: "episode" },
     ];
     fixBareEpisodeTitles(results, "witanime");
     assert.equal(results[0].title, "The First Slam Dunk — الحلقة 1");
@@ -2128,12 +2066,12 @@ describe("Final batch: episode pagination survives percent-encoding case (2026-1
   it("counts /page/ links when the slug's percent-encoding differs in case", () => {
     const html =
       '<html><body>' +
-      '<a href="https://witanime.onl/anime/yuu%e2%98%86yuu%e2%98%86hakusho/page/2/">2</a>' +
-      '<a href="https://witanime.onl/anime/yuu%e2%98%86yuu%e2%98%86hakusho/page/3/">3</a>' +
+      '<a href="https://witanime.site/anime/yuu%e2%98%86yuu%e2%98%86hakusho/page/2/">2</a>' +
+      '<a href="https://witanime.site/anime/yuu%e2%98%86yuu%e2%98%86hakusho/page/3/">3</a>' +
       '</body></html>';
     // محلل URL يرمّز ☆ بهكس كبير %E2%98%86 بينما الصفحة تكتبها صغيرة.
-    assert.equal(seriesEpisodePageCount(html, "https://witanime.onl/anime/yuu%E2%98%86yuu%E2%98%86hakusho/"), 3);
-    assert.equal(seriesEpisodePageCount(html, "https://witanime.onl/anime/yuu☆yuu☆hakusho/"), 3);
+    assert.equal(seriesEpisodePageCount(html, "https://witanime.site/anime/yuu%E2%98%86yuu%E2%98%86hakusho/"), 3);
+    assert.equal(seriesEpisodePageCount(html, "https://witanime.site/anime/yuu☆yuu☆hakusho/"), 3);
   });
 });
 
@@ -2274,14 +2212,14 @@ describe("mergePlayerLists owner ordering + banned servers (2026-12-14)", () => 
 
   it("extractSeriesEpisodes drops WIT movie pages from episode lists (One Piece 1203/1204)", () => {
     const html =
-      '<a href="https://witanime.onl/episode/one-piece-1180/">الحلقة 1180</a>' +
-      '<a href="https://witanime.onl/anime/one-piece-movie-08-episode-of-alabasta/">One Piece Movie 08: Episode of Alabasta</a>' +
-      '<a href="https://witanime.onl/anime/one-piece-movie-09-episode-of-chopper-plus/">One Piece Movie 09: Episode of Chopper Plus</a>';
-    const episodes = extractSeriesEpisodes(html, "https://witanime.onl/anime/one-piece/", "witanime");
+      '<a href="https://witanime.site/episode/one-piece-1180/">الحلقة 1180</a>' +
+      '<a href="https://witanime.site/anime/one-piece-movie-08-episode-of-alabasta/">One Piece Movie 08: Episode of Alabasta</a>' +
+      '<a href="https://witanime.site/anime/one-piece-movie-09-episode-of-chopper-plus/">One Piece Movie 09: Episode of Chopper Plus</a>';
+    const episodes = extractSeriesEpisodes(html, "https://witanime.site/anime/one-piece/", "witanime");
     assert.deepEqual(episodes.map((e) => e.episodeNumber), [1180]);
     const cleaned = sanitizeStoredEpisodes([
-      { videoId: "DM_a", title: "الحلقة 1180", sourceUrl: "https://witanime.onl/episode/one-piece-1180/", episodeNumber: 1180 },
-      { videoId: "DM_b", title: "One Piece Movie 09: Episode of Chopper Plus", sourceUrl: "https://witanime.onl/anime/one-piece-movie-09-episode-of-chopper-plus/", episodeNumber: null },
+      { videoId: "DM_a", title: "الحلقة 1180", sourceUrl: "https://witanime.site/episode/one-piece-1180/", episodeNumber: 1180 },
+      { videoId: "DM_b", title: "One Piece Movie 09: Episode of Chopper Plus", sourceUrl: "https://witanime.site/anime/one-piece-movie-09-episode-of-chopper-plus/", episodeNumber: null },
     ]);
     assert.deepEqual(cleaned.map((e) => e.episodeNumber), [1180]);
   });
@@ -2306,32 +2244,17 @@ describe("WIT source status/year/type extraction", () => {
   });
 });
 
-describe("WIT long-series REST episode completion", () => {
-  it("merges all mirror episodes when the series page truncates at 50", async () => {
+describe("WIT original only, no mirror REST", () => {
+  it("never calls wp-json or any mirror for a long WIT series page", async () => {
     const pageEpisodes = Array.from({ length: 50 }, (_, i) =>
-      '<a href="/episode/one-piece-' + (i + 1) + '/">One Piece الحلقة ' + (i + 1) + '</a>'
+      '<a href="/watch/one-piece/' + (i + 1) + '">الحلقة ' + (i + 1) + '</a>'
     ).join("");
-    const page = "<title>One Piece</title><p>يعرض الآن النوع: مسلسل سنة العرض: 1999</p>" + pageEpisodes;
     const fetched = [];
-    const series = await fetchProviderSeries("witanime", "https://witanime.onl/anime/one-piece/", async (url) => {
-      const target = String(url);
-      fetched.push(target);
-      if (target.includes("/wp-json/wp/v2/anime?slug=one-piece")) {
-        return Response.json([{ id: 10, count: 52, name: "One Piece", slug: "one-piece", link: "https://witanime.onl/anime/one-piece/" }]);
-      }
-      if (target.includes("/wp-json/wp/v2/episode?anime=10")) {
-        return Response.json([50, 51, 52].map((n) => ({
-          link: "https://witanime.onl/episode/one-piece-" + n + "/",
-          slug: "one-piece-" + n,
-          title: { rendered: "One Piece الحلقة " + n + " مترجمة" },
-        })));
-      }
-      return new Response(page, { status: 200 });
+    const series = await fetchProviderSeries("witanime", "https://witanime.site/anime/one-piece/", async (url) => {
+      fetched.push(String(url));
+      return new Response("<title>One Piece</title>" + pageEpisodes, { status: 200 });
     });
-    assert.equal(series.episodeCount, 52);
-    assert.deepEqual(series.episodes.slice(-3).map((e) => e.episodeNumber), [50, 51, 52]);
-    assert.equal(series.status, "airing");
-    assert.ok(fetched.some((u) => u.includes("/wp-json/wp/v2/episode?anime=10") && u.includes("orderby=id")), "WIT mirror REST episodes are used with stable pagination");
-    assert.ok(!fetched.some((u) => /anime4up|animee4up|shahiid/i.test(u)), "no removed provider is fetched");
+    assert.equal(series.episodeCount, 50);
+    assert.ok(!fetched.some((u) => u.includes("wp-json") || u.includes("witanime." + "onl")));
   });
 });

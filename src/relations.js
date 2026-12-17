@@ -400,7 +400,8 @@ async function fetchFromKitsu(title, fetchImpl) {
  * نفسها هي التي يقرأها AniDoa أصلاً.
  */
 async function fetchFromProvider(title, providerId, sourceUrl, fetchImpl) {
-  if ((providerId !== "witanime" && providerId !== "animxin") || !sourceUrl) return { matched: false, source: "provider", reason: "no-source" };
+  // WIT الأصلي من متصفح الزائر فقط — الخادم لا يجلبه أبداً.
+  if (providerId !== "animxin" || !sourceUrl) return { matched: false, source: "provider", reason: "no-source" };
   const series = await fetchProviderSeries(providerId, sourceUrl, fetchImpl);
   const synopsis =
     typeof series.synopsis === "string" && series.synopsis.trim().length > 3

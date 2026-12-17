@@ -15,6 +15,8 @@ import {
   recordCatalogLatest,
   INDEX_KEY,
   INDEX_META_KEY,
+  sanitizeWitIngest,
+  ingestWitCatalog,
 } from "../src/indexer.js";
 
 function makeKv(seed) {
@@ -43,50 +45,50 @@ function mockFetch(routes) {
 
 test("parseSitemapLocs extracts loc URLs", () => {
   const xml =
-    '<?xml version="1.0"?><urlset><url><loc>https://witanime.onl/anime/one-piece/</loc><lastmod>2026-01-01</lastmod></url>' +
-    '<url><loc>https://witanime.onl/anime/shinseiki-evangelion/</loc></url></urlset>';
+    '<?xml version="1.0"?><urlset><url><loc>https://witanime.site/anime/one-piece/</loc><lastmod>2026-01-01</lastmod></url>' +
+    '<url><loc>https://witanime.site/anime/shinseiki-evangelion/</loc></url></urlset>';
   assert.deepEqual(parseSitemapLocs(xml), [
-    "https://witanime.onl/anime/one-piece/",
-    "https://witanime.onl/anime/shinseiki-evangelion/",
+    "https://witanime.site/anime/one-piece/",
+    "https://witanime.site/anime/shinseiki-evangelion/",
   ]);
   assert.deepEqual(parseSitemapLocs(""), []);
   assert.deepEqual(parseSitemapLocs(null), []);
 });
 
 test("seriesEntryFromUrl humanizes slugs and rejects generic segments", () => {
-  const entry = seriesEntryFromUrl("witanime", "https://witanime.onl/anime/shinseiki-evangelion/");
+  const entry = seriesEntryFromUrl("witanime", "https://witanime.site/anime/shinseiki-evangelion/");
   assert.equal(entry.title, "Shinseiki Evangelion");
-  assert.equal(entry.url, "https://witanime.onl/anime/shinseiki-evangelion/");
+  assert.equal(entry.url, "https://witanime.site/anime/shinseiki-evangelion/");
   assert.equal(entry.kind, "series");
   assert.equal(entry.fromIndex, true);
-  const star = seriesEntryFromUrl("witanime", "https://witanime.onl/anime/yuu%e2%98%86yuu%e2%98%86hakusho/");
+  const star = seriesEntryFromUrl("witanime", "https://witanime.site/anime/yuu%e2%98%86yuu%e2%98%86hakusho/");
   assert.equal(star.title, "Yuu Yuu Hakusho");
   // حالة المسار تُطبَّع حتى لا ينشئ /Anime/ و/anime/ إدخالين.
-  const capital = seriesEntryFromUrl("witanime", "https://witanime.onl/Anime/one-piece/");
-  assert.equal(capital.url, "https://witanime.onl/anime/one-piece/");
-  assert.equal(seriesEntryFromUrl("witanime", "https://witanime.onl/anime/"), null);
-  assert.equal(seriesEntryFromUrl("witanime", "https://witanime.onl/anime/"), null);
+  const capital = seriesEntryFromUrl("witanime", "https://witanime.site/Anime/one-piece/");
+  assert.equal(capital.url, "https://witanime.site/anime/one-piece/");
+  assert.equal(seriesEntryFromUrl("witanime", "https://witanime.site/anime/"), null);
+  assert.equal(seriesEntryFromUrl("witanime", "https://witanime.site/anime/"), null);
 });
 
 test("seriesEntriesFromEpisodeSitemap derives WIT series from episode URLs", () => {
   const xml =
-    "<urlset><url><loc>https://witanime.onl/episode/shinseiki-evangelion-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-17-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/</loc></url>" +
-    "<url><loc>https://witanime.onl/episode/shinseiki-evangelion-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-18-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/</loc></url>" +
-    "<url><loc>https://witanime.onl/episode/dragon-ball-z-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/</loc></url>" +
-    "<url><loc>https://witanime.onl/anime/naruto/</loc></url></urlset>";
-  const entries = seriesEntriesFromEpisodeSitemap("witanime", xml, "https://witanime.onl");
+    "<urlset><url><loc>https://witanime.site/episode/shinseiki-evangelion-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-17-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/</loc></url>" +
+    "<url><loc>https://witanime.site/episode/shinseiki-evangelion-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-18-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/</loc></url>" +
+    "<url><loc>https://witanime.site/episode/dragon-ball-z-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/</loc></url>" +
+    "<url><loc>https://witanime.site/anime/naruto/</loc></url></urlset>";
+  const entries = seriesEntriesFromEpisodeSitemap("witanime", xml, "https://witanime.site");
   assert.equal(entries.length, 2);
   const eva = entries.find((e) => e.title === "Shinseiki Evangelion");
-  assert.equal(eva.url, "https://witanime.onl/anime/shinseiki-evangelion/");
+  assert.equal(eva.url, "https://witanime.site/anime/shinseiki-evangelion/");
   const dbz = entries.find((e) => e.title === "Dragon Ball Z");
-  assert.equal(dbz.url, "https://witanime.onl/anime/dragon-ball-z/");
+  assert.equal(dbz.url, "https://witanime.site/anime/dragon-ball-z/");
 });
 
 test("searchCatalogIndex matches by token prefix both ways", () => {
   const entries = {
-    "yuu yuu hakusho": { providerId: "witanime", title: "Yuu Yuu Hakusho", url: "https://witanime.onl/anime/yuu-hakusho/", thumbnail: "", kind: "series" },
-    "shinseiki evangelion": { providerId: "witanime", title: "Shinseiki Evangelion", url: "https://witanime.onl/anime/shinseiki-evangelion/", thumbnail: "", kind: "series" },
-    "dragon ball z": { providerId: "witanime", title: "Dragon Ball Z", url: "https://witanime.onl/anime/dragon-ball-z/", thumbnail: "", kind: "series" },
+    "yuu yuu hakusho": { providerId: "witanime", title: "Yuu Yuu Hakusho", url: "https://witanime.site/anime/yuu-hakusho/", thumbnail: "", kind: "series" },
+    "shinseiki evangelion": { providerId: "witanime", title: "Shinseiki Evangelion", url: "https://witanime.site/anime/shinseiki-evangelion/", thumbnail: "", kind: "series" },
+    "dragon ball z": { providerId: "witanime", title: "Dragon Ball Z", url: "https://witanime.site/anime/dragon-ball-z/", thumbnail: "", kind: "series" },
   };
   // "yu" بادئة من "yuu" — بحث WIT الحي يفشل هنا والفهرس ينجح.
   const hakusho = searchCatalogIndex(entries, "yu yu hakusho", 10);
@@ -103,8 +105,8 @@ test("searchCatalogIndex matches by token prefix both ways", () => {
 
 test("searchCatalogIndex tolerates doubled letters and rejects single-letter token matches", () => {
   const entries = {
-    "naruto shippuuden": { providerId: "witanime", title: "Naruto Shippuuden", url: "https://witanime.onl/anime/naruto-shippuuden-sgtfr/", thumbnail: "", kind: "series" },
-    "t p bon": { providerId: "witanime", title: "T P Bon", url: "https://witanime.onl/anime/t-p-bon/", thumbnail: "", kind: "series" },
+    "naruto shippuuden": { providerId: "witanime", title: "Naruto Shippuuden", url: "https://witanime.site/anime/naruto-shippuuden-sgtfr/", thumbnail: "", kind: "series" },
+    "t p bon": { providerId: "witanime", title: "T P Bon", url: "https://witanime.site/anime/t-p-bon/", thumbnail: "", kind: "series" },
   };
   // "shippuden" (حرف u واحد) تطابق "shippuuden" (حرفان) بعد طيّ المكرر.
   const shippuuden = searchCatalogIndex(entries, "naruto shippuden", 10);
@@ -119,11 +121,11 @@ test("searchCatalogIndex rejects short-token junk matches (2026-12-13)", () => {
     "futsutsuka na akujo dewa gozaimasu ga suuguu chouso torikae den": {
       providerId: "witanime",
       title: "Futsutsuka na Akujo dewa Gozaimasu ga: Suuguu Chouso Torikae Den مترجم",
-      url: "https://witanime.onl/anime/futsutsuka-na-akujo/",
+      url: "https://witanime.site/anime/futsutsuka-na-akujo/",
       thumbnail: "",
       kind: "series",
     },
-    "naruto shippuuden": { providerId: "witanime", title: "Naruto: Shippuuden مترجم", url: "https://witanime.onl/anime/naruto-shippuuden/", thumbnail: "", kind: "series" },
+    "naruto shippuuden": { providerId: "witanime", title: "Naruto: Shippuuden مترجم", url: "https://witanime.site/anime/naruto-shippuuden/", thumbnail: "", kind: "series" },
   };
   // "na" بادئة "naruto" و"den" داخل "shipuden" — لا يجوز أن يطابقا.
   const found = searchCatalogIndex(entries, "naruto shippuden", 10);
@@ -132,8 +134,8 @@ test("searchCatalogIndex rejects short-token junk matches (2026-12-13)", () => {
 
 test("searchCatalogIndex returns the same URL once even under two titles", () => {
   const entries = {
-    "naruto shippuuden": { providerId: "witanime", title: "Naruto Shippuuden", url: "https://witanime.onl/anime/naruto-shippuuden-sgtfr/", thumbnail: "", kind: "series" },
-    "naruto shippuuden sgtfr": { providerId: "witanime", title: "Naruto Shippuuden Sgtfr", url: "https://witanime.onl/anime/naruto-shippuuden-sgtfr/", thumbnail: "", kind: "series" },
+    "naruto shippuuden": { providerId: "witanime", title: "Naruto Shippuuden", url: "https://witanime.site/anime/naruto-shippuuden-sgtfr/", thumbnail: "", kind: "series" },
+    "naruto shippuuden sgtfr": { providerId: "witanime", title: "Naruto Shippuuden Sgtfr", url: "https://witanime.site/anime/naruto-shippuuden-sgtfr/", thumbnail: "", kind: "series" },
   };
   const found = searchCatalogIndex(entries, "naruto shippuden", 10);
   assert.equal(found.length, 1);
@@ -169,17 +171,13 @@ test("stepCatalogIndex walks the AnimXin sitemap file into KV", async () => {
   assert.equal(meta.next, 1);
 });
 
-test("stepCatalogIndex derives WIT series from episode sitemaps", async () => {
+test("stepCatalogIndex for WIT is client-only and fetches nothing", async () => {
   const env = { ANIDOA_KV: makeKv() };
-  const xml =
-    "<urlset><url><loc>https://witanime.onl/episode/dragon-ball-z-%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-1-%d9%85%d8%aa%d8%b1%d8%ac%d9%85%d8%a9/</loc></url></urlset>";
-  const fetchImpl = mockFetch({ "https://witanime.onl/episode-sitemap1.xml": xml });
-  const step = await stepCatalogIndex(env, "witanime", fetchImpl);
-  assert.equal(step.added, 1);
-  assert.equal(step.done, false);
-  assert.equal(step.next, 1);
-  const entries = await loadCatalogIndex(env, "witanime");
-  assert.equal(entries["dragon ball z"].url, "https://witanime.onl/anime/dragon-ball-z/");
+  let calls = 0;
+  const step = await stepCatalogIndex(env, "witanime", async () => { calls++; return new Response("", { status: 200 }); });
+  assert.equal(calls, 0);
+  assert.equal(step.skipped, "client-only");
+  assert.equal(step.done, true);
 });
 
 test("stepCatalogIndex builds the donghua title set from the AnimXin sitemap", async () => {
@@ -233,7 +231,7 @@ test("healIndexTitles corrects garbled slug titles and thumbnails from live sear
           "drdfagon bqsall fdz": {
             providerId: "witanime",
             title: "Drdfagon Bqsall Fdz",
-            url: "https://witanime.onl/anime/drdfagon-bqsall-fdz/",
+            url: "https://witanime.site/anime/drdfagon-bqsall-fdz/",
             thumbnail: "",
             kind: "series",
             fromIndex: true,
@@ -246,15 +244,15 @@ test("healIndexTitles corrects garbled slug titles and thumbnails from live sear
     {
       providerId: "witanime",
       title: "Dragon Ball Z",
-      url: "https://witanime.onl/anime/drdfagon-bqsall-fdz/",
-      thumbnail: "https://witanime.onl/wp-content/uploads/dbz.jpg",
+      url: "https://witanime.site/anime/drdfagon-bqsall-fdz/",
+      thumbnail: "https://witanime.site/wp-content/uploads/dbz.jpg",
       kind: "series",
     },
   ]);
   assert.equal(healed, 1);
   const entries = await loadCatalogIndex(env, "witanime");
   assert.equal(entries["dragon ball z"].title, "Dragon Ball Z");
-  assert.equal(entries["dragon ball z"].thumbnail, "https://witanime.onl/wp-content/uploads/dbz.jpg");
+  assert.equal(entries["dragon ball z"].thumbnail, "https://witanime.site/wp-content/uploads/dbz.jpg");
   assert.equal(entries["drdfagon bqsall fdz"], undefined, "the garbled key is replaced, not duplicated");
 });
 
@@ -267,8 +265,8 @@ test("healIndexTitles never replaces a clean Latin title with an Arabic-wrapped 
           "dragon ball z": {
             providerId: "witanime",
             title: "Dragon Ball Z",
-            url: "https://witanime.onl/anime/dragon-ball-z/",
-            thumbnail: "https://witanime.onl/dbz.jpg",
+            url: "https://witanime.site/anime/dragon-ball-z/",
+            thumbnail: "https://witanime.site/dbz.jpg",
             kind: "series",
             fromIndex: true,
           },
@@ -280,7 +278,7 @@ test("healIndexTitles never replaces a clean Latin title with an Arabic-wrapped 
     {
       providerId: "witanime",
       title: "انمي Dragon Ball Z مترجم اون لاين",
-      url: "https://witanime.onl/anime/dragon-ball-z/",
+      url: "https://witanime.site/anime/dragon-ball-z/",
       thumbnail: "",
       kind: "series",
     },
@@ -309,7 +307,7 @@ test("stepCatalogIndex rejects unknown providers", async () => {
 
 test("searchCatalogIndex strips a gibberish slug suffix from index titles (Batch C Push 3, 2026-12-08)", () => {
   const entries = {
-    "naruto shippuuden sgtfr": { providerId: "witanime", title: "Naruto Shippuuden Sgtfr", url: "https://witanime.onl/anime/naruto-shippuuden-sgtfr/", thumbnail: "", kind: "series" },
+    "naruto shippuuden sgtfr": { providerId: "witanime", title: "Naruto Shippuuden Sgtfr", url: "https://witanime.site/anime/naruto-shippuuden-sgtfr/", thumbnail: "", kind: "series" },
   };
   const found = searchCatalogIndex(entries, "naruto shippuden", 10);
   assert.equal(found.length, 1);
@@ -324,14 +322,14 @@ test("catalog database records WIT count/status and writes only on change", asyn
   const env = { ANIDOA_KV: kv };
   const found = {
     title: "Dragon Ball Z",
-    sourceUrl: "https://witanime.onl/anime/dragon-ball-z/",
-    thumbnail: "https://witanime.onl/dbz.jpg",
+    sourceUrl: "https://witanime.site/anime/dragon-ball-z/",
+    thumbnail: "https://witanime.site/dbz.jpg",
     status: "completed",
     year: 1989,
     type: "مسلسل",
     episodes: [
-      { title: "الحلقة 1", url: "https://witanime.onl/episode/dragon-ball-z-1/", episodeNumber: 1 },
-      { title: "الحلقة 2", url: "https://witanime.onl/episode/dragon-ball-z-2/", episodeNumber: 2 },
+      { title: "الحلقة 1", url: "https://witanime.site/episode/dragon-ball-z-1/", episodeNumber: 1 },
+      { title: "الحلقة 2", url: "https://witanime.site/episode/dragon-ball-z-2/", episodeNumber: 2 },
     ],
   };
   assert.equal(await recordCatalogSeries(env, "witanime", found), true);
@@ -352,19 +350,19 @@ test("catalog database latest comparison only updates genuinely newer episodes",
   const env = { ANIDOA_KV: makeKv() };
   await recordCatalogSeries(env, "witanime", {
     title: "One Piece",
-    sourceUrl: "https://witanime.onl/anime/one-piece/",
+    sourceUrl: "https://witanime.site/anime/one-piece/",
     status: "airing",
     year: 1999,
     type: "مسلسل",
-    episodes: [{ title: "الحلقة 10", url: "https://witanime.onl/episode/one-piece-10/", episodeNumber: 10 }],
+    episodes: [{ title: "الحلقة 10", url: "https://witanime.site/episode/one-piece-10/", episodeNumber: 10 }],
   });
   assert.deepEqual(await recordCatalogLatest(env, "witanime", [
-    { title: "One Piece الحلقة 10", seriesTitle: "One Piece", episodeNumber: 10, url: "https://witanime.onl/episode/one-piece-10/" },
+    { title: "One Piece الحلقة 10", seriesTitle: "One Piece", episodeNumber: 10, url: "https://witanime.site/episode/one-piece-10/" },
   ]), []);
   const changed = await recordCatalogLatest(env, "witanime", [
-    { title: "One Piece الحلقة 11", seriesTitle: "One Piece", episodeNumber: 11, url: "https://witanime.onl/episode/one-piece-11/" },
+    { title: "One Piece الحلقة 11", seriesTitle: "One Piece", episodeNumber: 11, url: "https://witanime.site/episode/one-piece-11/" },
   ]);
-  assert.deepEqual(changed, ["https://witanime.onl/anime/one-piece/"]);
+  assert.deepEqual(changed, ["https://witanime.site/anime/one-piece/"]);
   const entries = await loadCatalogIndex(env, "witanime");
   assert.equal(entries["one piece"].latestEpisode, 11);
   assert.equal(entries["one piece"].episodeCount, 11);
@@ -381,7 +379,7 @@ test("recordCatalogSeries does not let a truncated page lower known count/latest
         entries: {
           "one piece": {
             providerId: "witanime", slug: "one-piece", title: "One Piece",
-            url: "https://witanime.onl/anime/one-piece/", thumbnail: "", kind: "series",
+            url: "https://witanime.site/anime/one-piece/", thumbnail: "", kind: "series",
             episodeCount: 355, latestEpisode: 1175, status: "airing", year: 1999, type: "مسلسل",
             signature: "known", fromIndex: true,
           },
@@ -391,14 +389,14 @@ test("recordCatalogSeries does not let a truncated page lower known count/latest
   };
   await recordCatalogSeries(env, "witanime", {
     title: "One Piece",
-    sourceUrl: "https://witanime.onl/anime/one-piece/",
+    sourceUrl: "https://witanime.site/anime/one-piece/",
     thumbnail: "",
     status: null,
     year: null,
     type: null,
     episodeCount: 50,
     episodes: Array.from({ length: 50 }, (_, i) => ({
-      url: "https://witanime.onl/episode/one-piece-" + (i + 1) + "/",
+      url: "https://witanime.site/episode/one-piece-" + (i + 1) + "/",
       episodeNumber: i + 1,
     })),
   });
@@ -408,4 +406,35 @@ test("recordCatalogSeries does not let a truncated page lower known count/latest
   assert.equal(entries["one piece"].status, "airing");
   assert.equal(entries["one piece"].year, 1999);
   assert.equal(entries["one piece"].signature, "known");
+});
+
+test("sanitizeWitIngest accepts only original witanime.site and rejects mirror/foreign", () => {
+  const mirror = "https://witanime." + "onl/anime/one-piece/";
+  const clean = sanitizeWitIngest({
+    series: [
+      { title: "One Piece", url: "https://witanime.site/anime/one-piece", thumbnail: "https://images.witanime.site/posters/x.jpg", episodeCount: 1201, latestEpisode: 1180, status: "airing", year: 1999 },
+      { title: "Mirror", url: mirror },
+      { title: "Foreign", url: "https://example.com/anime/x" },
+    ],
+    latest: [
+      { title: "One Piece", url: "https://witanime.site/watch/one-piece/1180", episodeNumber: 1180 },
+      { title: "Bad", url: "https://witanime." + "onl/watch/bad/1", episodeNumber: 1 },
+    ],
+  });
+  assert.equal(clean.series.length, 1);
+  assert.equal(clean.series[0].url, "https://witanime.site/anime/one-piece/");
+  assert.equal(clean.latest.length, 1);
+});
+
+test("ingestWitCatalog writes only on actual change", async () => {
+  const env = { ANIDOA_KV: makeKv() };
+  const payload = { series: [{ title: "One Piece", url: "https://witanime.site/anime/one-piece", episodeCount: 1201, latestEpisode: 1180, status: "airing", year: 1999 }], latest: [] };
+  const first = await ingestWitCatalog(env, payload);
+  assert.equal(first.changed, true);
+  const sizeAfterFirst = env.ANIDOA_KV.store.size;
+  const second = await ingestWitCatalog(env, payload);
+  assert.equal(second.changed, false);
+  assert.equal(env.ANIDOA_KV.store.size, sizeAfterFirst);
+  const entries = await loadCatalogIndex(env, "witanime");
+  assert.equal(entries["one piece"].latestEpisode, 1180);
 });

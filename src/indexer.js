@@ -20,6 +20,7 @@ import {
   seriesSlugFromEpisodeUrl,
   normalizeProviderSeriesUrl,
   parseEpisodeNumber,
+  normalizeWitOriginalUrl,
 } from "./catalog.js";
 import {
   guardedKvPut,
@@ -70,12 +71,11 @@ async function kvPutJsonLocal(env, key, value) {
  * مصادر المشي: chunk = كم وحدة (ملف خريطة/صفحة أرشيف) في خطوة واحدة.
  */
 export const INDEX_SOURCES = {
+  // WIT الأصلي فقط ومن متصفح الزائر: لا مشي خادمي ولا مرآة.
+  // قاعدة الكتالوج تُبنى/تُحدَّث من إدخال المتصفح (ingestWitCatalog).
   witanime: {
-    kind: "episode-sitemap",
-    base: "https://witanime.onl/episode-sitemap",
-    suffix: ".xml",
-    count: 130,
-    chunk: 5,
+    kind: "client-only",
+    chunk: 0,
   },
   animxin: {
     kind: "sitemap",
@@ -190,7 +190,22 @@ function entryKey(entry) {
 
 async function loadIndexData(env, providerId) {
   const data = await kvGetJsonLocal(env, INDEX_KEY(providerId));
-  if (data && typeof data === "object" && data.entries && typeof data.entries === "object") return data;
+  if (data && typeof data === "object" && data.entries && typeof data.entries === "object") {
+    if (providerId === "witanime") {
+      // ترحيل قراءة: روابط المرآة المخزّنة قديماً تصبح أصلية،
+      // وبوسترات المرآة تُسقط (لا طلب للمرآة أبداً). تُحفظ مرة
+      // واحدة عند أول قراءة إن تغيّر شيء فعلاً.
+      let migrated = false;
+      for (const entry of Object.values(data.entries)) {
+        if (!entry || typeof entry !== "object") continue;
+        const url = normalizeWitOriginalUrl(entry.url || "");
+        if (url !== entry.url) { entry.url = url; migrated = true; }
+        if (String(entry.thumbnail || "").includes("witanime") && !/^https:\/\/(?:images\.)?witanime\.site\//i.test(String(entry.thumbnail || ""))) { entry.thumbnail = ""; migrated = true; }
+      }
+      if (migrated) await saveIndexData(env, providerId, data).catch(() => {});
+    }
+    return data;
+  }
   return { version: 1, entries: {}, updatedAt: null };
 }
 
@@ -372,6 +387,10 @@ export async function recordCatalogLatest(env, providerId, episodes) {
 export async function stepCatalogIndex(env, providerId, fetchImpl = fetch) {
   const source = INDEX_SOURCES[providerId];
   if (!source) throw new Error("مصدر فهرس غير معروف: " + providerId);
+  if (source.kind === "client-only") {
+    const data = await loadIndexData(env, providerId);
+    return { providerId, added: 0, total: Object.keys(data.entries || {}).length, done: true, next: 0, skipped: "client-only" };
+  }
   let meta = (await kvGetJsonLocal(env, INDEX_META_KEY(providerId))) || null;
   if (!meta || typeof meta !== "object") meta = { next: 0, done: false, total: 0 };
   if (meta.done && meta.completedAt) {
@@ -493,7 +512,7 @@ export async function stepCatalogIndex(env, providerId, fetchImpl = fetch) {
     try {
       origin = new URL(source.base).origin;
     } catch {
-      origin = "https://witanime.onl";
+      origin = "https://witanime.site";
     }
     const data = await loadIndexData(env, providerId);
     let changed = false;
@@ -550,6 +569,90 @@ async function saveIndexMeta(env, providerId, prevMeta, nextMeta, result) {
   }
   return result;
 }
+
+/**
+ * إدخال كتالوج WIT من متصفح الزائر (قرار المالك 2026-12-17):
+ * المتصفح يطلب witanime.site الأصلي طلباً صغيراً ويبعث خلاصة
+ * منظمة (أعمال/أحدث حلقات)؛ هنا تحقق صارم: روابط witanime.site
+ * فقط، حدود حجم، ومقارنة قبل الكتابة — كتابة KV واحدة إن تغيّر
+ * شيء فعلاً، وصفر إن لم يتغير. لا مرآة ولا مصدر آخر.
+ */
+export function sanitizeWitIngest(payload) {
+  const series = [];
+  const latest = [];
+  const cleanTitle = (v) => String(v || "").replace(/\s+/g, " ").trim().slice(0, 200);
+  const witUrl = (v, kind) => {
+    try {
+      const u = new URL(String(v || ""));
+      if (u.protocol !== "https:" || u.hostname !== "witanime.site") return "";
+      if (kind === "series" && !/^\/anime\/[^/]+\/?$/.test(u.pathname)) return "";
+      if (kind === "episode" && !/^\/watch\/[^/]+\/\d+\/?$/.test(u.pathname)) return "";
+      return u.origin + u.pathname.replace(/\/$/, "") + (kind === "series" ? "/" : "");
+    } catch { return ""; }
+  };
+  for (const item of (Array.isArray(payload && payload.series) ? payload.series : []).slice(0, 200)) {
+    const url = witUrl(item && item.url, "series");
+    const title = cleanTitle(item && item.title);
+    if (!url || title.length < 2) continue;
+    const slug = slugFromCatalogUrl(url);
+    if (!slug) continue;
+    let thumbnail = "";
+    try {
+      const th = new URL(String((item && item.thumbnail) || ""));
+      if (th.protocol === "https:" && (th.hostname === "images.witanime.site" || th.hostname === "witanime.site")) thumbnail = th.toString();
+    } catch { /* بلا بوستر */ }
+    const num = (v) => (Number.isInteger(v) && v > 0 && v <= 100000 ? v : null);
+    series.push({
+      providerId: "witanime", slug, title, url, thumbnail, kind: "series",
+      episodeCount: num(item.episodeCount), latestEpisode: num(item.latestEpisode),
+      status: item.status === "completed" || item.status === "airing" ? item.status : null,
+      year: Number.isInteger(item.year) && item.year >= 1900 && item.year <= 2100 ? item.year : null,
+      type: typeof item.type === "string" ? item.type.slice(0, 40) : null,
+      signature: "", fromIndex: true,
+    });
+  }
+  for (const item of (Array.isArray(payload && payload.latest) ? payload.latest : []).slice(0, 100)) {
+    const url = witUrl(item && item.url, "episode");
+    if (!url) continue;
+    const slug = seriesSlugFromEpisodeUrl("witanime", url);
+    const episodeNumber = parseEpisodeNumber("", url);
+    if (!slug || typeof episodeNumber !== "number") continue;
+    latest.push({
+      providerId: "witanime", url, slug, episodeNumber,
+      title: cleanTitle(item.title) || ("الحلقة " + episodeNumber),
+      seriesTitle: cleanTitle(item.seriesTitle),
+      seriesUrl: "https://witanime.site/anime/" + encodeURIComponent(slug) + "/",
+      thumbnail: "", kind: "episode",
+    });
+  }
+  return { series, latest };
+}
+
+export async function ingestWitCatalog(env, payload) {
+  const { series, latest } = sanitizeWitIngest(payload);
+  if (!series.length && !latest.length) return { ok: false, changed: false, series: 0, latest: 0 };
+  const data = await loadIndexData(env, "witanime");
+  const entries = data.entries || {};
+  // أحدث الحلقات تخلق/تحدّث إدخال عملها حتى لو لم يصل في series.
+  for (const ep of latest) {
+    if (!series.some((s) => s.slug === ep.slug)) {
+      series.push({
+        providerId: "witanime", slug: ep.slug,
+        title: ep.seriesTitle || humanizeSlug(ep.slug),
+        url: ep.seriesUrl, thumbnail: "", kind: "series",
+        episodeCount: ep.episodeNumber, latestEpisode: ep.episodeNumber,
+        status: null, year: null, type: null, signature: "", fromIndex: true,
+      });
+    }
+  }
+  const merged = mergeEntries(entries, series);
+  if (merged.changed) {
+    data.entries = entries;
+    await saveIndexData(env, "witanime", data);
+  }
+  return { ok: true, changed: merged.changed, added: merged.added, series: series.length, latest: latest.length, latestEpisodes: latest };
+}
+
 
 export async function loadCatalogIndex(env, providerId) {
   const data = await loadIndexData(env, providerId);

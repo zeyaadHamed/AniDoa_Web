@@ -3,8 +3,9 @@
  * Cloudflare Worker الرئيسي: التوجيه، كتالوج المصادر، التخزين في KV، الترجمة.
  *
  * قرار المالك 2026-12-17: الأنمي من WIT فقط بلا بدائل، والدونغهوا
- * من AnimXin فقط. WIT الأصلي يُجلب من متصفح الزائر عند فتح حلقة،
- * ومرآته للفهرس/المكتبة/البحث/الأحدث عند الحاجة خادمياً.
+ * من AnimXin فقط. WIT الأصلي witanime.site فقط بلا أي مرآة:
+ * بياناته من متصفح الزائر إلى قاعدة الكتالوج، والخادم يخدم من
+ * القاعدة/الكاش ولا يطلبه بنفسه.
  * قاعدة الكتالوج مجمّعة في KV لكل مصدر وتقارن عدد الحلقات
  * والحالة وتوقيع الروابط قبل أي كتابة؛ D1 غير لازم لهذا الحجم
  * ولا يُخاطر بهجرة الحسابات/المكتبة الشخصية.
@@ -18,7 +19,7 @@
 
 import { getEnglishSubtitles, findYouTubeVideoForEpisode, NoSubtitlesError, parseSRT, parseVTT, createSubtitleDebug, filterGarbageCues, fetchDmArabicCues, fetchDmSubtitleCues, computeCaptionOffset, SUB_CACHE_VERSION, normalizeCueTimings } from "./subtitles.js";
 import { checkProviderMirrors, publicProviderRegistry } from "./providers.js";
-import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, normalizeProviderSeriesUrl, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeSeriesIndexEntries, mergePlayerLists, isBadDefaultPlayer, latestEpisodeSeriesTitle, cleanCatalogTitle, seriesSearchQuery, stripSlugGibberishSuffix, ensureExactTitleSeries, ensureExactTitleFromIndex, filterIrrelevantLiveResults, deriveSeriesUrlFromEpisode } from "./catalog.js";
+import { searchProviderCatalog, fetchProviderSeries, fetchProviderEpisode, fetchAllProviderLatest, sanitizeStoredEpisodes, fetchProviderBrowse, fetchProviderSeriesFromCandidates, deriveSeriesUrlCandidates, getProvider, fetchProviderPopular, resolveSeriesUrlFromEpisodePage, seriesSlugFromEpisodeUrl, seriesSlugFromUrl, normalizeSeriesName, normalizeProviderSeriesUrl, baseSeriesTitle, parseSeasonFromSeries, groupSeasonEntries, collectSiblingSeasons, parseEpisodeNumber, dedupeCatalogItems, dedupeSeriesIndexEntries, mergePlayerLists, isBadDefaultPlayer, latestEpisodeSeriesTitle, cleanCatalogTitle, seriesSearchQuery, stripSlugGibberishSuffix, ensureExactTitleSeries, ensureExactTitleFromIndex, filterIrrelevantLiveResults, deriveSeriesUrlFromEpisode, normalizeWitOriginalUrl } from "./catalog.js";
 import { fetchSeriesRelations } from "./relations.js";
 import {
   stepCatalogIndex,
@@ -28,6 +29,7 @@ import {
   searchCatalogIndex,
   recordCatalogSeries,
   recordCatalogLatest,
+  ingestWitCatalog,
   isDonghuaTitle,
   INDEX_META_KEY,
   DONGHUA_TITLES_KEY,
@@ -1062,10 +1064,12 @@ async function importProviderSeries(env, providerId, sourceUrl, expectedTitle, o
   if (!isActiveProviderId(providerId)) throw importError("مصدر المسلسل غير معروف.", 422);
   let found;
   try {
-    found = await fetchProviderSeries(providerId, sourceUrl, fetch, true, { expectedTitle });
+    found = providerId === ANIME_PROVIDER_ID
+      ? await fetchProviderSeriesCached(env, providerId, sourceUrl)
+      : await fetchProviderSeries(providerId, sourceUrl, fetch, true, { expectedTitle });
     // خنق الأصل يرجع صفحة بلا حلقات أحياناً (One Piece على هاتف
     // المالك 2026-12-14) — إعادة محاولة واحدة بعد مهلة قصيرة.
-    if (!found.episodes.length) {
+    if (!found.episodes.length && providerId !== ANIME_PROVIDER_ID) {
       await new Promise((resolve) => setTimeout(resolve, 1500));
       found = await fetchProviderSeries(providerId, sourceUrl, fetch, true, { expectedTitle });
     }
@@ -1274,6 +1278,19 @@ async function refreshProviderCatalog(env) {
       seriesTitle: episode.seriesTitle || latestEpisodeSeriesTitle(episode),
     }));
     result.episodes = episodes;
+    if (result.clientOnly || !episodes.length) {
+      // WIT من متصفح الزائر: لا نتيجة خادمية تمسح أحدث مخزّن.
+      if (prev && Array.isArray(prev.episodes) && prev.episodes.length) {
+        result.episodes = prev.episodes.map((ep) => ({
+          ...ep,
+          url: normalizeWitOriginalUrl(ep.url || ""),
+          seriesUrl: ep.seriesUrl ? normalizeWitOriginalUrl(ep.seriesUrl) : ep.seriesUrl,
+          thumbnail: /witanime\.onl/i.test(String(ep.thumbnail || "")) ? "" : ep.thumbnail,
+        }));
+        continue;
+      }
+      continue;
+    }
     // مقارنة قاعدة الكتالوج قبل التسخين: لا تُجلب صفحة عمل إلا
     // إن ظهرت حلقة أكبر من العدد/الأحدث المخزّن فعلاً.
     const changedUrls = await recordCatalogLatest(env, result.providerId, episodes).catch(() => []);
@@ -1534,7 +1551,9 @@ async function refreshImportedProviderSeries(env) {
       return { playlistId: entry.playlistId, episodeCount: (existing.episodes || []).length, unchanged: true };
     }
     try {
-      const fresh = await fetchProviderSeries(existing.providerId, existing.sourceUrl);
+      const fresh = existing.providerId === ANIME_PROVIDER_ID
+        ? await fetchProviderSeriesCached(env, existing.providerId, existing.sourceUrl)
+        : await fetchProviderSeries(existing.providerId, existing.sourceUrl);
       if (!fresh.episodes.length) return { playlistId: entry.playlistId, skipped: true };
       await recordCatalogSeries(env, existing.providerId, fresh).catch(() => false);
       const oldByUrl = new Map((existing.episodes || []).map((episode) => [episode.sourceUrl, episode]));
@@ -2617,8 +2636,58 @@ function sameSeriesPage(prev, next) {
     ep && ep.sourceUrl === nextEps[i].sourceUrl && ep.title === nextEps[i].title);
 }
 
+async function witSeriesFromCatalogDb(env, sourceUrl) {
+  const normalized = normalizeProviderSeriesUrl(sourceUrl);
+  const slug = seriesSlugFromUrl(ANIME_PROVIDER_ID, normalized);
+  const entries = await loadCatalogIndex(env, ANIME_PROVIDER_ID).catch(() => ({}));
+  const list = Object.values(entries || {});
+  const entry = list.find((e) => e && e.slug && slug && String(e.slug).toLowerCase() === String(slug).toLowerCase())
+    || list.find((e) => e && normalizeProviderSeriesUrl(e.url || "") === normalized);
+  if (!entry) return null;
+  const count = Math.min(2000, Math.max(
+    typeof entry.latestEpisode === "number" ? entry.latestEpisode : 0,
+    typeof entry.episodeCount === "number" ? entry.episodeCount : 0
+  ));
+  const entrySlug = entry.slug || slug;
+  const episodes = [];
+  for (let n = 1; n <= count; n++) {
+    episodes.push({
+      url: "https://witanime.site/watch/" + encodeURIComponent(entrySlug) + "/" + n,
+      sourceUrl: "https://witanime.site/watch/" + encodeURIComponent(entrySlug) + "/" + n,
+      title: "الحلقة " + n,
+      episodeNumber: n,
+      position: n - 1,
+      kind: "episode",
+    });
+  }
+  return {
+    providerId: ANIME_PROVIDER_ID,
+    providerName: "WIT",
+    title: entry.title,
+    thumbnail: /witanime\.onl/i.test(String(entry.thumbnail || "")) ? "" : (entry.thumbnail || ""),
+    synopsis: "",
+    status: entry.status || null,
+    year: typeof entry.year === "number" ? entry.year : null,
+    type: entry.type || null,
+    related: [],
+    sourceUrl: normalizeProviderSeriesUrl(entry.url || normalized),
+    episodes,
+    episodeCount: count,
+    fetchedAt: entry.changedAt || entry.checkedAt || null,
+    fromCatalogDb: true,
+    clientOnly: true,
+  };
+}
+
 async function fetchProviderSeriesCached(env, providerId, sourceUrl) {
   if (!isActiveProviderId(providerId)) throw new Error("مصدر المسلسل غير معروف.");
+  if (providerId === ANIME_PROVIDER_ID) {
+    // WIT الأصلي فقط من متصفح الزائر؛ الخادم يخدم من قاعدة الكتالوج.
+    const fromDb = await witSeriesFromCatalogDb(env, sourceUrl);
+    if (fromDb && fromDb.episodes.length) return fromDb;
+    if (fromDb) return fromDb;
+    throw new Error("العمل ده لسه مش في قاعدة كتالوج WIT عندنا. افتح الرئيسية أو مكتبة الأنمي عشان متصفحك يحدّثها من WIT الأصلي، وبعدين جرّب تاني.");
+  }
   // مفتاح الكاش يستخدم الرابط المطبَّع (انظر normalizeProviderSeriesUrl)
   // حتى لا ينشئ /Anime/ و/anime/ إدخالين منفصلين لنفس الصفحة.
   const normalizedUrl = normalizeProviderSeriesUrl(sourceUrl);
@@ -3165,7 +3234,7 @@ async function handleSeries(env, url, user) {
             const search = await searchProviderCatalog(providerId, searchQuery);
             const seriesHit = (search.results || []).find((item) => item && item.kind === "series" && item.url);
             if (!seriesHit) throw candidateError;
-            found = await fetchProviderSeries(providerId, seriesHit.url);
+            found = await fetchProviderSeriesCached(env, providerId, seriesHit.url);
           }
         }
       }
@@ -4014,6 +4083,25 @@ export default {
         return jsonResponse({ entries: Array.isArray(stored.entries) ? stored.entries : [] });
       }
 
+      if (path === "/api/wit/ingest" && method === "POST") {
+        const body = await request.json().catch(() => null);
+        if (!body || typeof body !== "object") return errorResponse("بيانات غير صالحة.", 400);
+        const result = await ingestWitCatalog(env, body);
+        if (result.ok && Array.isArray(result.latestEpisodes) && result.latestEpisodes.length) {
+          const prev = await kvGetJson(env, "catalog:latest:" + ANIME_PROVIDER_ID);
+          const record = {
+            providerId: ANIME_PROVIDER_ID, providerName: "WIT",
+            checkedAt: new Date().toISOString(), source: "https://witanime.site",
+            episodes: result.latestEpisodes, error: null, clientOnly: true,
+          };
+          if (latestChanged(prev, record)) {
+            await kvPutNonEssential(env, "catalog:latest:" + ANIME_PROVIDER_ID, record).catch(() => {});
+          }
+        }
+        const { latestEpisodes, ...publicResult } = result;
+        return jsonResponse(publicResult);
+      }
+
       if (path === "/api/catalog/latest" && method === "GET") {
         const providers = [...ACTIVE_PROVIDER_IDS];
         let results = await Promise.all(providers.map((id) => kvGetJson(env, "catalog:latest:" + id)));
@@ -4051,7 +4139,9 @@ export default {
         for (const record of results) {
           if (!record || !Array.isArray(record.episodes)) continue;
           record.episodes = record.episodes.map((episode) => {
-            let out = episode;
+            let out = record.providerId === ANIME_PROVIDER_ID
+              ? { ...episode, url: normalizeWitOriginalUrl(episode.url || ""), seriesUrl: episode.seriesUrl ? normalizeWitOriginalUrl(episode.seriesUrl) : episode.seriesUrl, thumbnail: /^(?:https:\/\/(?:images\.)?witanime\.site\/|https:\/\/anidoa\.)/i.test(String(episode.thumbnail || "")) || !String(episode.thumbnail || "").includes("witanime") ? episode.thumbnail : "" }
+              : episode;
             if (typeof out.episodeNumber !== "number") {
               out = { ...out, episodeNumber: parseEpisodeNumber(out.title, out.url) };
             }

@@ -3,20 +3,20 @@
  * - الأنمي من WIT فقط، بلا أي مصدر بديل.
  * - الدونغهوا من AnimXin فقط.
  *
- * WIT الأصلي (witanime.site) يمنع طلبات السيرفر/مراكز البيانات،
- * فيُستخدم من متصفح الزائر عند فتح حلقة أنمي. مرآة witanime.onl
- * تُستخدم خادمياً للفهرس والمكتبة والبحث وأحدث الحلقات وصفحات
- * الأعمال والحلقات عند الحاجة؛ كتالوجها قد يتأخر عن الأصلي،
- * ولا يُعوَّض النقص من مصدر آخر.
+ * قرار المالك 2026-12-17 (الأخير): WIT الأصلي witanime.site فقط،
+ * بلا أي مرآة إطلاقاً. الأصلي يمنع طلبات السيرفر/مراكز البيانات،
+ * فكل بياناته تأتي من متصفح الزائر (طلبات صغيرة عند الحاجة)
+ * وتُخزَّن في قاعدة الكتالوج للمقارنة والتحديث؛ الخادم يخدم من
+ * القاعدة/الكاش ولا يطلب WIT بنفسه أبداً.
  */
 export const PROVIDERS = [
   {
     id: "witanime",
     name: "WIT",
     kind: "anime",
-    mirrors: ["https://witanime.onl", "https://witanime.site"],
+    mirrors: ["https://witanime.site"],
+    clientOnly: true,
     searchTemplate: "/search?q={q}",
-    searchTemplates: { "witanime.onl": "/?s={q}" },
     browseUrls: ["/"],
   },
   {
@@ -73,7 +73,9 @@ export async function checkProviderMirrors(fetchImpl = fetch) {
     PROVIDERS.map(async (provider) => ({
       id: provider.id,
       name: provider.name,
-      mirrors: await Promise.all(provider.mirrors.map((origin) => probeMirror(origin, fetchImpl))),
+      mirrors: provider.clientOnly
+      ? provider.mirrors.map((origin) => ({ origin, ok: null, status: 0, clientOnly: true, checkedAt: new Date().toISOString(), latencyMs: 0 }))
+      : await Promise.all(provider.mirrors.map((origin) => probeMirror(origin, fetchImpl))),
     }))
   );
   return { checkedAt: new Date().toISOString(), providers };
@@ -91,7 +93,7 @@ export function publicProviderRegistry(health) {
       name: provider.name,
       mirrors: provider.mirrors.map((origin) => ({
         origin,
-        status: results.has(origin) ? (results.get(origin).ok ? "online" : "offline") : "unchecked",
+        status: provider.clientOnly ? "client" : results.has(origin) ? (results.get(origin).ok ? "online" : "offline") : "unchecked",
         httpStatus: results.has(origin) ? results.get(origin).status : null,
         checkedAt: results.has(origin) ? results.get(origin).checkedAt : null,
       })),

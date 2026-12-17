@@ -56,9 +56,30 @@ function catalogFetchOptions() {
  * المقطع إلى صغيرة دائماً. باقي المسار يُترك كما هو (قد تحمل سلَغات
  * عربية/لاتينية حالةً مهمة).
  */
-export function normalizeProviderSeriesUrl(rawUrl) {
+/**
+ * قرار المالك 2026-12-17: لا مرآة WIT إطلاقاً. أي رابط مخزّن قديم
+ * على witanime.onl يُحوَّل عند القراءة إلى مقابله على الأصلي
+ * witanime.site (نفس السلَغ)، ولا يُطلب مضيف المرآة أبداً.
+ * /anime/<slug>/ تبقى، و/episode/<slug>-<n>/ تصبح /watch/<slug>/<n>.
+ */
+export function normalizeWitOriginalUrl(rawUrl) {
   try {
     const parsed = new URL(String(rawUrl || ""));
+    const host = parsed.hostname.toLowerCase();
+    if (host !== "witanime.onl" && host !== "www.witanime.onl") return String(rawUrl || "");
+    parsed.protocol = "https:";
+    parsed.hostname = "witanime.site";
+    const ep = parsed.pathname.match(/^\/episode\/(?:انمي-)?(.+?)-(\d+)\/?$/i);
+    if (ep) parsed.pathname = "/watch/" + ep[1] + "/" + ep[2];
+    return parsed.toString();
+  } catch {
+    return String(rawUrl || "");
+  }
+}
+
+export function normalizeProviderSeriesUrl(rawUrl) {
+  try {
+    const parsed = new URL(normalizeWitOriginalUrl(String(rawUrl || "")));
     const parts = parsed.pathname.split("/");
     if (parts.length > 1 && parts[1].toLowerCase() === "anime") parts[1] = "anime";
     if (parts.length > 1 && parts[1].toLowerCase() === "series") parts[1] = "series";
@@ -131,6 +152,8 @@ export function parseEpisodeNumber(title, url) {
   // الروابط العربية مشفّرة بالمئة (%d8%a7... = الحلقة): تُفكّ قبل المطابقة.
   let path = String(url || "");
   try { path = decodeURIComponent(path); } catch { /* يُستخدم المشفّر */ }
+  const watchMatch = path.match(/\/watch\/[^/]+\/(\d{1,4})(?:\/|$)/i);
+  if (watchMatch) return Number.parseInt(watchMatch[1], 10);
   const urlMatch = path.match(/(?:episode|ep|الحلقة|حلقة)[-_ ]?(\d{1,4})(?:[^\d]|$)/i);
   if (urlMatch) return Number.parseInt(urlMatch[1], 10);
   return null;
@@ -152,7 +175,7 @@ export function sanitizeStoredEpisodes(episodes) {
     if (!videoId || seen.has(videoId)) continue;
     const title = String(episode.title || "");
     if (looksLikeGarbageTitle(title)) continue;
-    const sourceUrl = String(episode.sourceUrl || "");
+    const sourceUrl = normalizeWitOriginalUrl(String(episode.sourceUrl || ""));
     if (sourceUrl) {
       let parsed = null;
       try { parsed = new URL(sourceUrl); } catch { parsed = null; }
@@ -170,8 +193,8 @@ export function sanitizeStoredEpisodes(episodes) {
       // صفحة عمل/فيلم WIT (/anime/<slug>/) ليست حلقة من المسلسل —
       // أفلام One Piece تسللت لقائمة الحلقات لأن عنوانها يحمل
       // "Episode of ..." فظهرت أرقام وهمية وضربت 502 عند فتحها.
-      // حلقات WIT الحقيقية تحت /episode/ فقط.
-      if (/^witanime\.(?:onl|site)$/i.test(parsed.hostname) && /^\/anime\//i.test(parsed.pathname)) continue;
+      // حلقات WIT الأصلية تحت /watch/<slug>/<n>.
+      if (/^witanime\.site$/i.test(parsed.hostname) && /^\/anime\//i.test(parsed.pathname)) continue;
       // سجلات مصادر أُزيلت جذرياً لا تُجلب ولا تُشغَّل؛ تُحفظ في
       // مكتبة المستخدم كما هي وتُربط ببديل WIT عند الفتح إن وُجد.
       if (/(?:^|\.)anime4up\.|animee4up\.com|shahiid-anime\.net/i.test(parsed.hostname)) continue;
@@ -181,7 +204,7 @@ export function sanitizeStoredEpisodes(episodes) {
       typeof episode.episodeNumber === "number" && Number.isFinite(episode.episodeNumber)
         ? episode.episodeNumber
         : parseEpisodeNumber(title, sourceUrl);
-    cleaned.push({ ...episode, episodeNumber });
+    cleaned.push({ ...episode, sourceUrl, episodeNumber });
   }
   // ترتيب واعٍ بالمواسم: حلقات الموسم 1 كلها قبل الموسم 2، حتى لو
   // تشابهت أرقام الحلقات (المصدر القديم) — بلا مواسم يعود لترتيب رقم الحلقة.
@@ -479,16 +502,17 @@ export async function searchProviderCatalog(providerId, query, fetchImpl = fetch
   const normalizedQuery = typeof query === "string" ? query.trim().slice(0, 100) : "";
   if (!provider) throw new Error("مصدر البحث غير معروف.");
   if (normalizedQuery.length < 2) throw new Error("اكتب اسم مسلسل من حرفين على الأقل.");
+  // WIT الأصلي فقط ومن متصفح الزائر: الخادم لا يطلبه أبداً، والبحث
+  // يُخدم من قاعدة الكتالوج (searchWithIndex) حتى يحدّثه المتصفح.
+  if (provider.clientOnly) {
+    return { providerId, providerName: provider.name, query: normalizedQuery, results: [], errors: [], clientOnly: true };
+  }
 
   const errors = [];
   let loadedWithoutResults = false;
   for (const origin of provider.mirrors) {
     try {
-      // WIT/AnimXin ووردبريس (/?s=)،
-      // أما WIT فمدونة Blogger (/search?q=) — قالب ?s= عليها يعيد الصفحة
-      // الرئيسية ويوهم بنتائج صفرية. والمرايا قد تختلف فيما بينها:
-      // مرآة WIT الووردبريس witanime.onl تستخدم /?s= بينما تستخدم
-      // مرايا Blogger /search?q= — يُختار القالب حسب مضيف المرآة.
+      // قالب بحث المصدر حسب إعداده.
       let mirrorHost = "";
       try { mirrorHost = new URL(origin).hostname; } catch { mirrorHost = ""; }
       const template =
@@ -746,7 +770,7 @@ export function extractSeriesEpisodes(html, pageUrl, providerId) {
     // Episode في العنوان فتضرب 502 (فحص حي 2026-12-17).
     .filter((item) => {
       if (providerId !== "witanime") return true;
-      try { return /^\/episode\//i.test(new URL(item.url).pathname); } catch { return false; }
+      try { return /^\/(?:episode|watch)\//i.test(new URL(item.url).pathname); } catch { return false; }
     })
     .filter((item) => !isArchiveOrNavLink(item.title, item.url))
     .filter((item) => !isPreviewLink(item.title, item.url))
@@ -1152,59 +1176,12 @@ export function extractProviderSeriesMeta(html, providerId) {
 }
 
 
-/**
- * مرآة WIT تعرض أول 50 حلقة فقط في صفحة العمل (One Piece مثالاً:
- * الصفحة 1-50 بينما الحلقات المنشورة 355 متفرقة حتى 1175).
- * WordPress REST العام على المرآة نفسها يعطي كل حلقات العمل
- * بتصنيف anime، فيُدمج عند بلوغ حد الخمسين بدل اختراع روابط
- * أو الرجوع لمصدر آخر. أي فشل يبقي حلقات الصفحة كما هي.
- */
-async function fetchWitRestEpisodes(finalUrl, fetchImpl) {
-  let parsed;
-  try { parsed = new URL(finalUrl); } catch { return []; }
-  if (parsed.hostname !== "witanime.onl") return [];
-  const slug = seriesSlugFromUrl("witanime", finalUrl);
-  if (!slug) return [];
-  const termUrl = parsed.origin + "/wp-json/wp/v2/anime?slug=" + encodeURIComponent(slug) + "&_fields=id,count,name,slug,link";
-  const termResponse = await fetchImpl(termUrl, catalogFetchOptions());
-  if (!termResponse || !termResponse.ok) return [];
-  const terms = await termResponse.json().catch(() => null);
-  const term = Array.isArray(terms)
-    ? terms.find((item) => item && String(item.slug || "").toLowerCase() === String(slug).toLowerCase())
-    : null;
-  if (!term || !Number.isInteger(term.id)) return [];
-  const total = typeof term.count === "number" && term.count > 0 ? term.count : 100;
-  const pages = Math.min(20, Math.max(1, Math.ceil(total / 100)));
-  const episodes = [];
-  for (let page = 1; page <= pages; page++) {
-    const url = parsed.origin + "/wp-json/wp/v2/episode?anime=" + term.id +
-      "&per_page=100&page=" + page + "&orderby=id&order=asc&_fields=link,slug,title,date";
-    const response = await fetchImpl(url, catalogFetchOptions());
-    if (!response || !response.ok) continue;
-    const items = await response.json().catch(() => null);
-    if (!Array.isArray(items)) continue;
-    for (const item of items) {
-      const link = String((item && item.link) || "");
-      if (!link || !/\/episode\//i.test(link)) continue;
-      const rawTitle = item.title && typeof item.title === "object" ? item.title.rendered : item.title;
-      const title = cleanCatalogTitle(stripTags(rawTitle || "")) || humanizeSlug(item.slug || "");
-      episodes.push({
-        url: link,
-        title,
-        episodeNumber: parseEpisodeNumber(title, link),
-        position: episodes.length,
-        kind: "episode",
-      });
-    }
-  }
-  return episodes;
-}
 
 export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fetch, allowCanonicalize = true, options = {}) {
   const provider = safeProvider(providerId);
   if (!provider) throw new Error("مصدر المسلسل غير معروف.");
   let requested;
-  try { requested = new URL(seriesUrl); } catch { throw new Error("رابط صفحة المسلسل غير صالح."); }
+  try { requested = new URL(normalizeWitOriginalUrl(seriesUrl)); } catch { throw new Error("رابط صفحة المسلسل غير صالح."); }
   if (requested.protocol !== "https:" || !isAllowedProviderHost(provider, requested.hostname)) {
     throw new Error("الرابط لا ينتمي إلى نطاق معروف لهذا المصدر.");
   }
@@ -1449,24 +1426,6 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
   } catch {
     // تُتجاهل — حلقات الصفحة الأولى كافية.
   }
-  if (providerId === "witanime" && episodes.length >= 50) {
-    try {
-      const restEpisodes = await fetchWitRestEpisodes(finalUrl, fetchImpl);
-      if (restEpisodes.length) {
-        const seenUrls = new Set(episodes.map((item) => item.url));
-        for (const item of restEpisodes) {
-          if (!seenUrls.has(item.url)) {
-            seenUrls.add(item.url);
-            episodes.push(item);
-          }
-        }
-        episodes.sort(compareSeasonedEpisodes);
-        episodes.forEach((item, index) => { item.position = index; });
-      }
-    } catch {
-      // REST تحسين لاكتمال القائمة — فشله لا يسقط صفحة العمل.
-    }
-  }
   const sourceMeta = extractProviderSeriesMeta(html, providerId);
   const synopsis = extractProviderSynopsis(html);
   const related = parseCatalogLinks(html, finalUrl, providerId, "", 100)
@@ -1505,6 +1464,9 @@ export async function fetchProviderSeries(providerId, seriesUrl, fetchImpl = fet
 export async function fetchProviderLatest(providerId, fetchImpl = fetch) {
   const provider = safeProvider(providerId);
   if (!provider) throw new Error("مصدر الحلقات غير معروف.");
+  if (provider.clientOnly) {
+    return { providerId, providerName: provider.name, checkedAt: new Date().toISOString(), episodes: [], error: null, clientOnly: true };
+  }
   const errors = [];
   for (const origin of provider.mirrors) {
     try {
@@ -1627,6 +1589,9 @@ export function parsePopularWidget(html) {
 export async function fetchProviderPopular(providerId, fetchImpl = fetch) {
   const provider = safeProvider(providerId);
   if (!provider) throw new Error("مصدر الرواج غير معروف.");
+  if (provider.clientOnly) {
+    return { providerId, providerName: provider.name, entries: [], fetchedAt: new Date().toISOString(), error: null, clientOnly: true };
+  }
   const errors = [];
   for (const origin of provider.mirrors) {
     try {
@@ -1704,8 +1669,7 @@ export function seriesSlugFromEpisodeUrl(providerId, episodeUrl) {
   if (providerId === "witanime") {
     const match = decoded.match(/^\/watch\/([^/]+)\/\d+/i);
     if (match) return match[1];
-    // مرآة ووردبريس witanime.onl:
-    // /episode/<slug>-الحلقة-<n>-مترجمة/.
+    // روابط مخزّنة قديمة: /episode/<slug>-الحلقة-<n>-مترجمة/.
     const wpMatch = decoded.match(/^\/episode\/(?:انمي-)?(.+?)-(?:الحلقة|episode)-/i);
     return wpMatch ? wpMatch[1] : "";
   }
@@ -1726,6 +1690,7 @@ export function deriveSeriesUrlFromEpisode(providerId, episodeUrl) {
   let origin = "";
   try { origin = new URL(episodeUrl).origin; } catch { return ""; }
   const encoded = encodeURIComponent(slug);
+  if (providerId === "witanime") return "https://witanime.site/anime/" + encoded + "/";
   return origin + "/anime/" + encoded + "/";
 }
 
@@ -1740,7 +1705,7 @@ export function deriveSeriesUrlCandidates(providerId, episodeUrl) {
   const slug = seriesSlugFromEpisodeUrl(providerId, episodeUrl);
   if (!slug) return [];
   const encoded = encodeURIComponent(slug);
-  if (providerId === "witanime") return [origin + "/anime/" + encoded];
+  if (providerId === "witanime") return ["https://witanime.site/anime/" + encoded];
   return [origin + "/" + encoded + "/", origin + "/anime/" + encoded + "/"];
 }
 
@@ -1773,7 +1738,7 @@ export async function fetchProviderSeriesFromCandidates(providerId, urls, fetchI
  */
 export async function resolveSeriesUrlFromEpisodePage(providerId, episodeUrl, fetchImpl = fetch) {
   const provider = safeProvider(providerId);
-  if (!provider) return null;
+  if (!provider || provider.clientOnly) return null;
   let requested;
   try { requested = new URL(episodeUrl); } catch { return null; }
   const orderedMirrors = [
@@ -2188,7 +2153,7 @@ export function extractSeriesBodyPoster(html) {
       if (resolved.protocol === "https:") return resolved.href;
     } catch { /* يُجرَّب الاحتياطي أدناه */ }
   }
-  // قالب WIT (witanime.onl): لا og:image ولا <img> للبوستر — الصورة
+  // قالب WIT القديم: لا og:image ولا <img> للبوستر — الصورة
   // background-image في الستايل (touch-92-215x300.webp)، فكانت
   // بطاقات WIT بلا بوستر دائماً (بلاغ المالك 2026-12-13). أول
   // background-image https بصيغة صورة وليس شعاراً.
@@ -2399,7 +2364,7 @@ export async function fetchSeriesMeta(providerId, seriesUrl, fetchImpl = fetch) 
           } catch { /* بلا بوستر */ }
         }
         if (!thumbnail) {
-          // WIT .onl: صفحة المسلسل بلا og:image — البوستر خلفية CSS على
+          // WIT: صفحة المسلسل بلا og:image — البوستر خلفية CSS على
           // <div class="image"> داخل بطاقة <div class="anime-card"> في
           // الشريط الجانبي (215×300)، بينما صور الحلقات بانر 270×165.
           const cardBg = html.match(/<div[^>]*class=["'][^"']*anime-card[^"']*["'][\s\S]{0,800}?background-image\s*:\s*url\(\s*['"]?(https?:[^'")]+)['"]?\s*\)/i);
@@ -2439,6 +2404,10 @@ export async function fetchSeriesMeta(providerId, seriesUrl, fetchImpl = fetch) 
 export async function fetchProviderBrowse(providerId, fetchImpl = fetch) {
   const provider = safeProvider(providerId);
   if (!provider) throw new Error("مصدر التصفح غير معروف.");
+  if (provider.clientOnly) {
+    // المكتبة تُخدم من قاعدة الكتالوج (mergeIndexIntoBrowse).
+    return { providerId, providerName: provider.name, series: [], fetchedAt: new Date().toISOString(), error: null, clientOnly: true };
+  }
   const errors = [];
   // إزالة التكرار بالسلَغ لا بالرابط الكامل: المسلسل نفسه يظهر بصيغ
   // مختلفة (/slug/ و /anime/slug/ وعلى مرايا مختلفة) فتتكرر بطاقته.
@@ -3164,7 +3133,7 @@ export function extractMirrorSelectPlayers(html, finalUrl, maxPlayers = 8) {
 
 /**
  * استخراج مشغّلات من قائمة خوادم <a data-url="…"> في صفحة حلقة.
- * قالب ووردبريس الأنمي (مرآة WIT ‏witanime.onl): لا <iframe> مباشراً
+ * قالب ووردبريس الأنمي: لا <iframe> مباشراً
  * ولا قائمة مرايا <select>، بل <ul class="server-list"> فيه روابط
  * data-url إلى مشغّلات مدعومة (Videa). تُزال كتل <script> أولاً حتى
  * لا تُلتقط قوالب JS تحمل data-url وهمية. أي رابط لا يطابق مشغّلاً
@@ -3195,7 +3164,11 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
   const provider = safeProvider(providerId);
   if (!provider) throw new Error("مصدر الحلقة غير معروف.");
   let requested;
-  try { requested = new URL(episodeUrl); } catch { throw new Error("رابط الحلقة غير صالح."); }
+  try { requested = new URL(normalizeWitOriginalUrl(episodeUrl)); } catch { throw new Error("رابط الحلقة غير صالح."); }
+  // WIT الأصلي من متصفح الزائر فقط: لا طلب خادمي ولا مرآة.
+  if (provider.clientOnly) {
+    return { providerId, providerName: provider.name, episodeUrl: requested.toString(), players: [], clientOnly: true };
+  }
   if (requested.protocol !== "https:" || !isAllowedProviderHost(provider, requested.hostname)) {
     throw new Error("رابط الحلقة لا ينتمي إلى نطاق معروف لهذا المصدر.");
   }
@@ -3254,8 +3227,7 @@ export async function fetchProviderEpisode(providerId, episodeUrl, fetchImpl = f
           players.push(mirrorPlayer);
         }
       }
-      // قوائم خوادم data-url (قالب ووردبريس الأنمي — مرآة WIT
-      // ‏witanime.onl): <a data-url="https://videa.hu/player?v=…"> في
+      // قوائم خوادم data-url (قالب ووردبريس الأنمي): <a data-url="https://videa.hu/player?v=…"> في
       // ‎.server-list — بلا <iframe> وبلا قائمة مرايا.
       if (players.length < 8) {
         for (const serverPlayer of extractServerListPlayers(html, finalUrl, 8 - players.length)) {

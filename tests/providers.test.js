@@ -6,9 +6,10 @@ describe("provider mirror registry", () => {
   it("registers WIT as the only anime source and AnimXin as the only donghua source", () => {
     assert.deepEqual(PROVIDERS.map((provider) => provider.id), ["witanime", "animxin"]);
     assert.equal(PROVIDERS[0].kind, "anime");
-    assert.deepEqual(PROVIDERS[0].mirrors, ["https://witanime.onl", "https://witanime.site"]);
+    assert.deepEqual(PROVIDERS[0].mirrors, ["https://witanime.site"]);
+    assert.equal(PROVIDERS[0].clientOnly, true);
     assert.equal(PROVIDERS[1].kind, "donghua");
-    for (const provider of PROVIDERS) assert.ok(provider.mirrors.length > 1);
+    assert.ok(PROVIDERS[1].mirrors.length > 1);
   });
 
   it("checks mirror reachability and records HTTP status", async () => {
@@ -18,13 +19,13 @@ describe("provider mirror registry", () => {
     const animxin = result.providers.find((provider) => provider.id === "animxin");
     const wit = result.providers.find((provider) => provider.id === "witanime");
     assert.equal(animxin.mirrors[0].ok, true);
-    assert.equal(wit.mirrors[0].ok, false);
-    assert.equal(wit.mirrors[0].status, 503);
+    assert.equal(wit.mirrors[0].ok, null);
+    assert.equal(wit.mirrors[0].clientOnly, true);
   });
 
   it("does not expose unchecked mirrors as online", () => {
     const registry = publicProviderRegistry(null);
-    assert.equal(registry[0].mirrors[0].status, "unchecked");
+    assert.equal(registry[0].mirrors[0].status, "client");
   });
 });
 
