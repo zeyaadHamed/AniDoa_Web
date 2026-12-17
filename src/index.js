@@ -2622,7 +2622,7 @@ async function fetchProviderSeriesCached(env, providerId, sourceUrl) {
   // مفتاح الكاش يستخدم الرابط المطبَّع (انظر normalizeProviderSeriesUrl)
   // حتى لا ينشئ /Anime/ و/anime/ إدخالين منفصلين لنفس الصفحة.
   const normalizedUrl = normalizeProviderSeriesUrl(sourceUrl);
-  const key = "seriespage:v3:" + (await stableSourceId("", providerId + ":" + normalizedUrl));
+  const key = "seriespage:v4:" + (await stableSourceId("", providerId + ":" + normalizedUrl));
   const cached = await kvGetJson(env, key);
   const cacheTtl = cached && cached.found && cached.found.status === "completed"
     ? 7 * 24 * 60 * 60 * 1000

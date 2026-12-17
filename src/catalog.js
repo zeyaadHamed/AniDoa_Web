@@ -1178,7 +1178,7 @@ async function fetchWitRestEpisodes(finalUrl, fetchImpl) {
   const episodes = [];
   for (let page = 1; page <= pages; page++) {
     const url = parsed.origin + "/wp-json/wp/v2/episode?anime=" + term.id +
-      "&per_page=100&page=" + page + "&_fields=link,slug,title,date";
+      "&per_page=100&page=" + page + "&orderby=id&order=asc&_fields=link,slug,title,date";
     const response = await fetchImpl(url, catalogFetchOptions());
     if (!response || !response.ok) continue;
     const items = await response.json().catch(() => null);

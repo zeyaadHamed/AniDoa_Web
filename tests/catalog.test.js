@@ -2331,7 +2331,7 @@ describe("WIT long-series REST episode completion", () => {
     assert.equal(series.episodeCount, 52);
     assert.deepEqual(series.episodes.slice(-3).map((e) => e.episodeNumber), [50, 51, 52]);
     assert.equal(series.status, "airing");
-    assert.ok(fetched.some((u) => u.includes("/wp-json/wp/v2/episode?anime=10")), "WIT mirror REST episodes are used");
+    assert.ok(fetched.some((u) => u.includes("/wp-json/wp/v2/episode?anime=10") && u.includes("orderby=id")), "WIT mirror REST episodes are used with stable pagination");
     assert.ok(!fetched.some((u) => /anime4up|animee4up|shahiid/i.test(u)), "no removed provider is fetched");
   });
 });
