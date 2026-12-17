@@ -1317,7 +1317,7 @@ async function recordSyncState(env, state) {
   try {
     // Free-tier (2026-12-09): حالة المزامنة متطابقة معظم الساعات —
     // تُكتب فقط عندما يتغير مضمونها (لا الطوابع الزمنية).
-    const prev = await kvGetJson(env, SYNC_STATE_KEY);
+    const prev = sanitizeSyncState(await kvGetJson(env, SYNC_STATE_KEY));
     if (prev && !syncStateChanged(prev, state)) return;
     await kvPutNonEssential(env, SYNC_STATE_KEY, { ...state, recordedAt: new Date().toISOString() });
   } catch (e) {
@@ -1335,8 +1335,30 @@ function syncStateChanged(prev, next) {
   return pick(prev) !== pick(next);
 }
 
+function sanitizeSyncState(state) {
+  if (!state || typeof state !== "object") return null;
+  const clean = { ...state };
+  if (clean.health && Array.isArray(clean.health.providers)) {
+    clean.health = {
+      ...clean.health,
+      providers: clean.health.providers.filter((provider) => provider && isActiveProviderId(provider.id)),
+    };
+  }
+  for (const key of ["catalog", "index"]) {
+    if (Array.isArray(clean[key])) {
+      clean[key] = clean[key].filter((entry) => entry && (!entry.providerId || isActiveProviderId(entry.providerId)));
+    }
+  }
+  if (Array.isArray(clean.series)) {
+    clean.series = clean.series.filter((entry) =>
+      !entry || !/anime4up|animee4up|shahiid/i.test(String(entry.error || ""))
+    );
+  }
+  return clean;
+}
+
 async function getSyncState(env) {
-  return (await kvGetJson(env, SYNC_STATE_KEY)) || null;
+  return sanitizeSyncState(await kvGetJson(env, SYNC_STATE_KEY));
 }
 
 /**

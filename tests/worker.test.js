@@ -4113,3 +4113,28 @@ test("old watch recovery with missing playlist maps to WIT series instead of dea
     globalThis.fetch = originalFetch;
   }
 });
+
+test("/api/catalog/latest sanitizes old sync state to WIT and AnimXin only", async () => {
+  const now = new Date().toISOString();
+  const env = {
+    ANIDOA_KV: makeKv({
+      "catalog:latest:witanime": JSON.stringify({ providerId: "witanime", providerName: "WIT", episodes: [], fetchedAt: now }),
+      "catalog:latest:animxin": JSON.stringify({ providerId: "animxin", providerName: "AnimXin", episodes: [], fetchedAt: now }),
+      "catalog:sync-state": JSON.stringify({
+        ranAt: now,
+        health: { ok: true, providers: [{ id: "anime4up", online: 1, total: 1 }, { id: "witanime", online: 1, total: 2 }, { id: "shahiid", online: 1, total: 1 }, { id: "animxin", online: 2, total: 2 }] },
+        catalog: [{ providerId: "anime4up", episodes: 30 }, { providerId: "witanime", episodes: 12 }, { providerId: "animxin", episodes: 24 }],
+        index: [{ providerId: "shahiid", total: 1694 }, { providerId: "witanime", total: 1766 }, { providerId: "animxin", total: 310 }],
+        series: [{ playlistId: PLAYLIST_ID, error: "https://shahiid-anime.net unreachable" }],
+      }),
+    }),
+  };
+  const response = await worker.fetch(new Request("https://anidoa.test/api/catalog/latest"), env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.providers.map((p) => p.providerId).sort(), ["animxin", "witanime"]);
+  assert.deepEqual(body.sync.health.providers.map((p) => p.id).sort(), ["animxin", "witanime"]);
+  assert.deepEqual(body.sync.catalog.map((p) => p.providerId).sort(), ["animxin", "witanime"]);
+  assert.deepEqual(body.sync.index.map((p) => p.providerId).sort(), ["animxin", "witanime"]);
+  assert.ok(!/anime4up|animee4up|shahiid/i.test(JSON.stringify(body)), "removed providers must not leak from old sync state");
+});
