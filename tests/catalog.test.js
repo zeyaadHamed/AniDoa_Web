@@ -1431,11 +1431,10 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
     ];
     const merged = dedupeCatalogItems(all);
     assert.equal(merged.length, 2, "the title merge must collapse the two DBZ series rows first");
-    assert.equal(merged[0].providerId, "witanime", "the WIT row (with poster) wins the merge");
+    assert.equal(merged[0].providerId, "anime4up", "WIT mirror is supplementary: complete source wins");
     const restored = ensureExactTitleSeries(all, merged, "dragon ball z");
-    assert.equal(restored.length, 3, "the exact-title Anime4Up series must be restored");
-    assert.ok(restored.some((r) => r.url === "https://animee4up.com/anime/drdfagon-bqsall-fdz/"), "the Anime4Up DBZ series must be present");
-    assert.ok(restored.some((r) => r.url === "https://witanime.onl/anime/dragon-ball-z/"), "the WIT row must stay too");
+    assert.equal(restored.length, 2);
+    assert.ok(restored.some((r) => r.url === "https://animee4up.com/anime/drdfagon-bqsall-fdz/"));
   });
 
   it("ensureExactTitleSeries never duplicates an already-present URL and ignores non-series and non-exact titles (Batch F, 2026-12-09)", () => {
@@ -1585,8 +1584,7 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
       { providerId: "witanime", title: "الحلقة 10", url: "https://witanime.site/episode-y-10/", thumbnail: "", kind: "episode" },
     ]);
     assert.equal(merged.length, 4);
-    assert.equal(merged[0].providerId, "witanime");
-    assert.equal(merged[0].thumbnail, "https://witanime.site/p.jpg");
+    assert.equal(merged[0].providerId, "anime4up");
   });
 
   it("dedupeLatestAcrossProviders merges the same series + episode but never bare episode numbers", () => {
@@ -1600,12 +1598,8 @@ describe("Batch 1: multi-source merge + dedupe + A4SL hardening (2026-12-08)", (
         { title: "الحلقة 10", url: "https://witanime.site/episode-b-10/", thumbnail: "" },
       ] },
     ]);
-    assert.equal(merged[0].episodes.length, 1);
-    assert.equal(merged[0].episodes[0].title, "الحلقة 10");
-    assert.equal(merged[1].episodes.length, 2);
-    // The One Piece copy kept is the one with the poster (witanime), kept in its own provider list.
-    const keptOnePiece = [...merged[0].episodes, ...merged[1].episodes].find((e) => (e.seriesTitle || e.title || "").includes("One Piece"));
-    assert.equal(keptOnePiece.thumbnail, "https://witanime.site/p.jpg");
+    assert.equal(merged[0].episodes.length, 2);
+    assert.equal(merged[1].episodes.length, 1);
   });
 
   it("dedupeSeriesIndexEntries merges the same library title across providers, preferring more episodes", () => {
@@ -3295,5 +3289,31 @@ describe("servers sample fixes (2026-12-17 live sample)", () => {
     });
     assert.equal(alternatives.players.length, 0);
     assert.equal(alternatives.reason, "no-alternative-provider");
+  });
+});
+
+describe("WIT mirror is supplementary (2026-12-17)", () => {
+  it("duplicate work card comes from Anime4Up/Shahiid, WIT only when unique", () => {
+    const merged = dedupeCatalogItems([
+      { providerId: "witanime", title: "Naruto Shippuden", url: "https://witanime.onl/anime/naruto-shippuden/", thumbnail: "w.jpg", kind: "series", episodeCount: 51 },
+      { providerId: "anime4up", title: "Naruto Shippuden", url: "https://animee4up.com/anime/naruto-shippuuden/", thumbnail: "", kind: "series", episodeCount: 500 },
+      { providerId: "witanime", title: "Touch", url: "https://witanime.onl/anime/touch/", thumbnail: "", kind: "series" },
+    ]);
+    assert.equal(merged.find((i) => i.title === "Naruto Shippuden").providerId, "anime4up");
+    assert.equal(merged.find((i) => i.title === "Touch").providerId, "witanime");
+  });
+  it("duplicate latest episode card is non-WIT, unique WIT episode stays", () => {
+    const out = dedupeLatestAcrossProviders([
+      { providerId: "witanime", episodes: [
+        { title: "Touch — الحلقة 69", episodeNumber: 69, url: "https://witanime.onl/episode/touch-69/", thumbnail: "w.jpg" },
+        { title: "Psyren — الحلقة 8", episodeNumber: 8, url: "https://witanime.onl/episode/psyren-8/", thumbnail: "w.jpg" },
+      ]},
+      { providerId: "shahiid", episodes: [
+        { title: "Psyren الحلقة 8", episodeNumber: 8, url: "https://shahiid-anime.net/episodes/psyren-ep-8/", thumbnail: "" },
+      ]},
+    ]);
+    assert.equal(out[0].episodes.length, 1);
+    assert.match(out[0].episodes[0].title, /Touch/);
+    assert.equal(out[1].episodes.length, 1);
   });
 });

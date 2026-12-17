@@ -2406,7 +2406,7 @@ async function handleLibrary(kind, env, page, user, filters) {
   // نفسها لكل الزوار عدا أفاتار الهيدر، فتُكاشَج 30 دقيقة لكل
   // حالة مستخدم — قراءة KV واحدة بدل عشرات وحساب ثقيل.
   const cacheFilters = filters || {};
-  const cacheKey = "libpage:v3:" + kind + ":" + (page || 1) + ":" +
+  const cacheKey = "libpage:v4:" + kind + ":" + (page || 1) + ":" +
     (Array.isArray(cacheFilters.genre) ? cacheFilters.genre.join(",") : cacheFilters.genre || "") + ":" +
     (cacheFilters.source || "") + ":" + (cacheFilters.order || "") + ":" +
     (user ? user.username : "guest");

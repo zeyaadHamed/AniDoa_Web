@@ -3585,7 +3585,7 @@ test("GET /api/catalog/search keeps the exact-title Anime4Up series when a WIT l
     const a4Series = body.results.filter((r) => r.providerId === "anime4up" && r.title === "Dragon Ball Z" && r.kind === "series");
     assert.equal(a4Series.length, 1, "the exact-title Anime4Up series must survive the merge: " + JSON.stringify(body.results.map((r) => r.providerId + ":" + r.title)));
     assert.equal(a4Series[0].url, "https://animee4up.com/anime/drdfagon-bqsall-fdz/");
-    assert.ok(body.results.some((r) => r.providerId === "witanime" && r.url === "https://witanime.onl/anime/dragon-ball-z/"), "the WIT row must stay too — same work, different coverage");
+    assert.ok(!body.results.some((r) => r.providerId === "witanime"), "WIT mirror duplicate is supplementary only");
   } finally {
     globalThis.fetch = originalFetch;
   }

@@ -2390,6 +2390,10 @@ export function fixBareEpisodeTitles(results, providerId) {
  */
 function catalogItemRank(item) {
   return [
+    // مرآة WIT (witanime.onl) ناقصة/بيتا (المالك 2026-12-17): العمل
+    // المكرر بطاقته من Anime4Up/Shahiid الأكمل، وWIT يبقى لما يضيف
+    // عملاً/حلقة مش عند غيره أو سيرفر شغال في بدائل المشاهدة.
+    item && item.providerId === "witanime" ? 0 : 1,
     item && item.thumbnail ? 1 : 0,
     typeof item.episodeCount === "number" ? item.episodeCount : -1,
     -String((item && item.title) || "").length,
@@ -2773,13 +2777,15 @@ export function dedupeLatestAcrossProviders(results) {
       }
       const prev = seen.get(key);
       if (!prev) {
-        seen.set(key, episode);
+        seen.set(key, { episode, providerId: result.providerId });
         kept.add(episode);
         continue;
       }
-      if (!prev.thumbnail && episode.thumbnail) {
-        seen.set(key, episode);
-        kept.delete(prev);
+      const prevWit = prev.providerId === "witanime";
+      const thisWit = result.providerId === "witanime";
+      if ((prevWit && !thisWit) || (prevWit === thisWit && !prev.episode.thumbnail && episode.thumbnail)) {
+        seen.set(key, { episode, providerId: result.providerId });
+        kept.delete(prev.episode);
         kept.add(episode);
       }
     }
@@ -2814,9 +2820,12 @@ export function dedupeSeriesIndexEntries(entries) {
     }
     const prevCount = typeof prev.episodeCount === "number" ? prev.episodeCount : 0;
     const nextCount = typeof entry.episodeCount === "number" ? entry.episodeCount : 0;
+    const prevWit = prev.providerId === "witanime";
+    const nextWit = entry.providerId === "witanime";
     const better =
-      nextCount > prevCount ||
-      (nextCount === prevCount && entry.thumbnail && !prev.thumbnail);
+      (prevWit && !nextWit) ||
+      (prevWit === nextWit && (nextCount > prevCount ||
+        (nextCount === prevCount && entry.thumbnail && !prev.thumbnail)));
     if (better) {
       seen.set(key, entry);
       out[out.indexOf(prev)] = entry;
